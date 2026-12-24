@@ -4,7 +4,7 @@
 
 **Language goal:** A team can define a domain language in Forma, compose it with other domain languages, export portable IR, and implement its pure decision engine and tests in Forma. The same source and inputs must mean the same thing across implementations.
 
-**Current priority:** Make Forma practical for daily, interactive application development. Start with [incremental definition replacement](#next-goal--live-forma-development). Keep the language, libraries and development environment under the Forma name.
+**Current priority:** Make Forma practical for daily, interactive application development. The five [live development milestones](#next-goal--live-forma-development) have reproducible checks. See the scorecard for remaining limitations. Keep the language, libraries and development environment under the Forma name.
 
 ## Next goal · Live Forma development
 
@@ -25,7 +25,7 @@
 - [x] **2. Projects and reusable libraries.** Open the same multi-file project from the CLI and browser using an explicit source map. Load `preludes/sequence.lisp` through normal module exports without rewriting its source in JavaScript. Check private names, cycles, missing dependencies and edits to imported definitions. Add library functions when a real example needs them; cover empty inputs, boundaries and budget exhaustion.
 - [x] **3. Portable workspaces.** Specify a versioned snapshot of source, dependency identities, selected revision and data-only model. Save a filtered, toggled task list, close the process and restore it in a fresh native or Wasm session. Check the next event against uninterrupted execution. Reject incompatible or corrupt snapshots atomically. Require fresh host grants; exclude credentials, handles and live resources.
 - [x] **4. Shared native and browser UI.** Run the same Forma view and update code through Blood UI on desktop and `ui.web` in the browser. Render the browser scene on canvas and retain accessible keyboard and text input. Verify search, selection, counts, reload and error recovery across hosts. Keep the DOM preview available for comparison until the canvas path passes.
-- [ ] **5. Explore behavior.** Compare two revisions of the lending rules over a finite set of account states. Generate and replay a minimal example of a changed decision. Report the exploration bounds.
+- [x] **5. Explore behavior.** Compare two revisions of the lending rules over a finite set of account states. Generate and replay a minimal example of a changed decision. Report the exploration bounds.
 
 ### Completion rules
 
@@ -53,7 +53,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP | Some generated sites still use printed positions; shared contracts live in `forma`. |
-| Library lending | Two rules and 3/3 journeys exported by `./forma emit-json examples/lending.lisp` | Independent implementation comparison |
+| Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
 | Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons | Native persistent database integration, concurrent workers and deployment checks |
 
 ## 1. Library acceptance
@@ -124,6 +124,8 @@ node bench/parity.mjs ../forma-lang --wasm
 ./forma emit-json examples/lending.lisp
 node bench/aot-domain.mjs
 node experiments/web/verify.mjs
+node experiments/web/snapshots.mjs
+node bench/lending.mjs
 ./forma run examples/lending.lisp
 ./forma run examples/sequence.lisp
 ```

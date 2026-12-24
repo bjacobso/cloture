@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · [Lending exploration](examples/lending-explore.lisp).
+`./forma emit-json examples/lending-explore.lisp` compared book limits 5
+and 4 for borrowed 0–6, today 0, 1 or 100 and both overdue flags. Three
+of 42 decisions changed. The lexicographically smallest by borrowed, day,
+then overdue (false first) was `(4, 0, false)`: approved with due day 21
+became limit with due 0. `node bench/lending.mjs` replayed the generated
+account in a fresh Wasm project, checked the native report and enumerated
+all 42 inputs again. The original three journeys still pass. This comparison
+addresses only the listed bounds and the Books rule.
+
 2026-12-24 · Shared scene. `BLOOD=blood sh experiments/blood-ui/build.sh`
 and `python3 experiments/blood-ui/verify.py` passed eight native snapshots
 and live watching. Follow the [canvas build](experiments/web/README.md#blood-ui-canvas)
