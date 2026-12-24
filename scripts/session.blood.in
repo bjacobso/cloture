@@ -56,7 +56,8 @@ priv fn exchange_request(mut script: Script, input: [u8], capacity: u64) -> str 
     if !wasm && (req.op == "load" || req.op == "revise" || req.op == "project" || req.op == "reviseProject") {
         let empty: Vec<u8> = []
         let reply: Vec<u8> = []
-        let _ = SessionHost.exchange(mut empty, reply, -2147483646)
+        let status: i32 = if req.checkpoint != 0 || req.op == "project" { -2147483645 } else { -2147483646 }
+        let _ = SessionHost.exchange(mut empty, reply, status)
     }
     provide { SessionCheckpoint(interruptible) } {
         let result = try session_request(mut script, req, capacity)

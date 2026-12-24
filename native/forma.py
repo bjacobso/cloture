@@ -119,6 +119,7 @@ class Session:
         self._defaults = _limits(_DEFAULTS, limits)
         self._lock = threading.Lock()
         self._ceiling = physical_memory_bytes
+        self._revision = (None, 0)
         if physical_memory_bytes is None:
             handle = _lib.forma_v1_open()
         else:
@@ -195,14 +196,20 @@ class Session:
         if not isinstance(name, str) or not name or not isinstance(source, str):
             raise TypeError("Expected a name and source text")
         limits = _limits(self._defaults, options)
-        message = json.dumps(dict(op=op, name=name, source=source, args=args, limits=list(limits.values()), structured=True),
-                             ensure_ascii=False, separators=(",", ":")).encode()
+        request = dict(op=op, name=name, source=source, args=args, limits=list(limits.values()), structured=True)
         reply, size = c.c_void_p(), c.c_size_t()
         # ctypes releases the GIL. Keep the lock until the borrowed reply is copied.
         with self._lock:
             if self.disposed:
                 raise FormaError(op, "Session disposed")
+            last, number = self._revision
+            number = number + 1 if last == op else 1
+            if op in ("revise", "reviseProject") and number % 30 == 0:
+                request["checkpoint"] = number
+            message = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
             status = _lib.forma_v1_request(self._handle, message, len(message), c.byref(reply), c.byref(size))
+            if status == 0 and op in ("load", "project", "revise", "reviseProject"):
+                self._revision = (op, number)
             if status == 3:
                 self._dispose()
                 raise FormaError(op, "Native session stopped")

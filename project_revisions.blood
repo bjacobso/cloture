@@ -11,10 +11,13 @@ priv struct ProjectIndex {
 }
 
 priv fn revise_project(mut script: Script, project: Project, mut budget: Budget) -> str needs { Checkpoint } fails { Problem } {
-    let candidate = script.clone()
     let revision = script.linked.revision + 1
+    let compact = revision % 30 == 0
+    let candidate = if compact { new_script() } else { script.clone() }
     let summary = ""
-    let reason = project_delta(mut candidate, project, mut budget, mut summary)?
+    let reason = if compact { "revision checkpoint" } else {
+        project_delta(mut candidate, project, mut budget, mut summary)?
+    }
     let report = "project $revision: reused graph; $summary"
     if !reason.is_empty() {
         candidate = new_script()

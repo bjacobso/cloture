@@ -103,6 +103,11 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         let report = "revision $revision: rebuilt ${book.cells.len()} cells: initial files or unsupported declaration"
         let pure = book.initial.session.nodes.len() == 0
         for old in book.cells { if old.binding.is_empty() { pure = false; break } }
+        // Replay cells individually at checkpoints to preserve sequential scope.
+        if pure && revision % 30 == 0 {
+            pure = false
+            report = "revision $revision: rebuilt ${book.cells.len()} cells: revision checkpoint"
+        }
         if pure {
             candidate = book.current.clone()
             let file = LiveFile { path: "repl", revision: book.revision, sequential: true }

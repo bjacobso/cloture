@@ -65,7 +65,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **LIVE-2. Incremental equals clean, by search. Finding.** [Results and reuse by edit kind](findings/0002-generated-revisions.md). `node bench/revise-fuzz.mjs --seed 1 --count 1000` compared types, values, diagnostics and rollback after replacement, addition, deletion, undo and reorder on native and Wasm. No divergence needed a fixture.
 
-- [ ] **LIVE-10. Reclaim old revisions.** Old syntax stays allocated until a full rebuild, so long sessions grow without bound. Release syntax and closures that no retained revision can reach, keeping the history limit. **Accept:** 10,000 alternating revisions of the README example hold native memory and Wasm linear memory within a fixed bound, undo still works across the retained window, and LIVE-2 stays clean.
+- [x] **LIVE-10. Reclaim old revisions.** `node bench/revision-memory.mjs 10000` passed with 32 MiB caps, forced recovery and retained undo. LIVE-2 remained clean. [Periodic rebuilds](EMBEDDING.md#editing-a-project) require full-check budgets every 30th revision.
 
 - [ ] **CORE-1. Write `CORE.md`.** Give the core grammar, typing rules and evaluation rules as inference rules for B1–2, N1, D1–2 and T1–T2. List every surface form and primitive in the implementation and mark each as core, elaboration into core, or primitive operation. **Accept:** every form `core_expr` in `core.blood` recognizes appears in the table, each rule cites the `SPEC.md` rule it formalizes, and the form and primitive counts fill the first row of the [core-size table](#min--minimality-experiments).
 
@@ -164,7 +164,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
-| Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); task heading reused 29 bindings and rechecked 2 | Reclaim old syntax; wider project changes |
+| Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
@@ -239,6 +239,7 @@ node scripts/gate.mjs --full
 node bench/gate-failures.mjs
 node bench/fuzz.mjs --seed 1 --count 10000
 node bench/revise-fuzz.mjs --seed 1 --count 1000
+node bench/revision-memory.mjs 10000
 node conformance/run.mjs
 node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py

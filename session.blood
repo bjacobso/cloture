@@ -10,6 +10,7 @@ priv struct SessionRequest {
     args: Vec<str>
     limits: Vec<u32>
     structured: bool = false
+    checkpoint: u32 = 0
 }
 
 priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) -> str needs { Checkpoint } fails { Problem } {
@@ -27,6 +28,29 @@ priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) 
     if l.len() >= 11 { budget.solver_steps = l[10].to_u64() }
     if l.len() == 12 { budget.temporary_bytes = l[11].to_u64() }
     if budget.output_bytes > capacity { budget.output_bytes = capacity }
+    // A checkpoint is self-contained on replay. Restore its sequence number
+    // in a private candidate so failures never advance the active revision.
+    if req.checkpoint != 0 {
+        let revision = req.checkpoint.to_u64()
+        if revision % 30 != 0 || (req.op != "revise" && req.op != "reviseProject") {
+            fail Problem { message: "session: invalid checkpoint" }
+        }
+        let fresh = new_script()
+        let report = ""
+        if req.op == "revise" {
+            if script.session.nodes.len() > 0 && script.live.revision + 1 != revision {
+                fail Problem { message: "session: invalid file checkpoint" }
+            }
+            fresh.live.revision = revision - 1
+            report = revise(mut fresh, req.name, req.source, mut budget)?
+        } else {
+            scratch(mut budget.temporary_bytes, req.source.len(), 2, req.name, "project bundle")?
+            fresh.linked.revision = revision - 1
+            report = revise_project(mut fresh, decode_project(req.source)?, mut budget)?
+        }
+        script = fresh
+        return report
+    }
     if req.op == "outline" { return source_outline(req.name, req.source, mut budget)? }
     if req.op == "revise" { return revise(mut script, req.name, req.source, mut budget)? }
     let cancel = Atomic.new<bool>(false)

@@ -91,6 +91,7 @@ uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *outpu
                            size_t output_size, int32_t status) {
     static int load;
     if (status == -2147483646) { load = 1; return 0; }
+    if (status == -2147483645) { load = 2; return 0; }
     size_t bytes = status < 0 ? (size_t)-(int64_t)status : (size_t)status;
     if (bytes > output_size) _exit(FAILED);
     int64_t header[] = {status, (int64_t)used, load};

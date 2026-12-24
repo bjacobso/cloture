@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-10. `node bench/revision-memory.mjs 10000` alternated
+the signed README example under 32 MiB per engine. Wasm peaked at
+15,138,816 bytes of linear capacity and 8,508 bytes of replay messages.
+The isolated native worker peaked at 8,241,152 mapped bytes sampled after
+calls (excludes process overhead and host allocations). Both survived a
+failed checkpoint and forced allocation failure with numbering intact.
+One CLI undo and all 29 browser undo steps passed. Every 30th revision
+requires a full check; dead syntax can survive until then. The session
+adapters trim recovery history on success. Raw native clients need the
+[checkpoint field](native/README.md#isolated-workers) for log trimming.
+`node bench/revise-fuzz.mjs --seed 1 --count 1000` remained clean.
+
 2026-12-24 · LIVE-2. `node bench/revise-fuzz.mjs --seed 1 --count 1000`
 matched clean sessions for 4,203 accepted edits and 797 rejections on
 both targets. No divergence required a fixture. The full gate samples

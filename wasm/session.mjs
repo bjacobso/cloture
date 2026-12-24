@@ -123,6 +123,19 @@ export async function createSession(bytes, defaults = {}) {
   // validated wire messages, never caller-owned options or AbortSignals.
   const committed = [];
   let committedBytes = 0;
+  let lastOp, revision = 0;
+  const checkpointFor = op => (op === "revise" || op === "reviseProject") &&
+    lastOp === op && (revision + 1) % 30 === 0;
+  function commit(op, message) {
+    if (op === "project" || checkpointFor(op)) {
+      committed.length = 0;
+      committedBytes = 0;
+    }
+    revision = lastOp === op ? revision + 1 : 1;
+    lastOp = op;
+    committed.push(message);
+    committedBytes += message.length;
+  }
   let e, stack, input, output, status, reply, pending, busy = false;
   function grow(pages) {
     // The engine enforces the maximum. Only a failed grow takes the
@@ -227,10 +240,11 @@ export async function createSession(bytes, defaults = {}) {
     for (const arg of args) encode(arg, tokens);
     const message = encoder.encode(JSON.stringify({
       op: interruptible ? op + "Async" : op, name, source, args:tokens, limits:limits(config), structured:true,
+      checkpoint: checkpointFor(op) ? revision + 1 : undefined,
     }));
     if (message.length > capacity) throw new RangeError("Session request exceeds 1 MiB");
     if (config.signal?.aborted) throw new FormaError(op, "execution cancelled");
-    if ((op === "load" || op === "revise" || op === "project" || op === "reviseProject") && message.length > ceiling - committedBytes)
+    if ((op === "load" || op === "revise" || op === "reviseProject") && !checkpointFor(op) && message.length > ceiling - committedBytes)
       throw new FormaError(op, "Session recovery log limit exhausted");
     send(message);
     return {signal:config.signal, message};
@@ -245,8 +259,7 @@ export async function createSession(bytes, defaults = {}) {
       throw new FormaError(op,status===-1?"Diagnostic exceeds buffer":diagnostic?.message??text,diagnostic);
     }
     if (op === "load" || op === "revise" || op === "project") {
-      committed.push(message);
-      committedBytes += message.length;
+      commit(op,message);
       return text;
     }
     if (op === "outline") return JSON.parse(text);
@@ -284,8 +297,7 @@ export async function createSession(bytes, defaults = {}) {
           throw error;
         } finally { active = false; }
       }
-      committed.push(message);
-      committedBytes += message.length;
+      commit(op,message);
       return report;
     } catch (error) { recover(op,error); }
     finally { busy = false; }
@@ -357,6 +369,7 @@ export async function createSession(bytes, defaults = {}) {
     version,
     physicalMemoryBytes: ceiling,
     get linearMemoryBytes() { return memory?.buffer.byteLength ?? 0; },
+    get recoveryBytes() { return committedBytes; },
     get disposed() { return !e; },
     outline: (path, source, options) => request("outline", path, source, [], options),
     inspect: (path, source, options) => request("inspect", path, source, [], options),

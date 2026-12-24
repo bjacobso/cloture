@@ -46,6 +46,14 @@ reply buffer. If a new load cannot be recorded, the host restores the prior
 state. Unexpected worker failure or unsuccessful recovery returns
 `FORMA_V1_STOPPED`. The host must allow the library to reap its own children.
 
+The Python adapter marks every 30th consecutive file or project revision
+with the optional `checkpoint` field (positive multiple of 30, unsigned
+32-bit revision number). Such requests rebuild from the complete source.
+After successful allocation of the new record the isolated host discards
+earlier records. A full `project` also replaces the recovery log. Raw
+clients omitting `checkpoint` still get periodic arena rebuilds but retain
+the earlier recovery records until a marked checkpoint or full project load.
+
 ## Requests
 
 The [read-only operations](../EMBEDDING.md#read-only-session-operations)

@@ -60,7 +60,7 @@ static int exchange(isolated *s, const uint8_t *input, uint32_t length,
     size_t bytes = (size_t)llabs(h[0]);
     if (bytes && (!output || !transfer(s->fd, output, bytes, 0))) return FORMA_V1_STOPPED;
     s->used = (size_t)h[1];
-    *load = h[2] != 0;
+    *load = (int)h[2];
     if (h[0] == -1) return FORMA_V1_TOO_LARGE;
     *size = bytes;
     return h[0] < 0 ? FORMA_V1_DIAGNOSTIC : FORMA_V1_OK;
@@ -129,13 +129,19 @@ isolated *isolated_open(const char *path, size_t ceiling) {
 
 size_t isolated_bytes(const isolated *s) { return s->used; }
 
-void isolated_close(isolated *s) {
-    stop(s);
+static void clear_history(isolated *s) {
     while (s->first) {
         struct message *m = s->first;
         s->first = m->next;
         free(m);
     }
+    s->last = NULL;
+    s->history = 0;
+}
+
+void isolated_close(isolated *s) {
+    stop(s);
+    clear_history(s);
     free(s->path);
     free(s);
 }
@@ -151,7 +157,8 @@ int isolated_request(isolated *s, const uint8_t *input, size_t length,
     }
     if (code != FORMA_V1_OK || !load) return code;
     size_t cost = sizeof(struct message) + length;
-    struct message *m = cost <= s->ceiling - s->history ? malloc(cost) : NULL;
+    size_t retained = load == 2 ? 0 : s->history;
+    struct message *m = cost <= s->ceiling - retained ? malloc(cost) : NULL;
     if (!m) {
         // The worker committed, but the host cannot retain the recovery
         // record. Restore the last acknowledged state before returning.
@@ -162,6 +169,7 @@ int isolated_request(isolated *s, const uint8_t *input, size_t length,
     m->length = (uint32_t)length;
     m->next = NULL;
     memcpy(m->data, input, length);
+    if (load == 2) clear_history(s);
     if (s->last) s->last->next = m;
     else s->first = m;
     s->last = m;

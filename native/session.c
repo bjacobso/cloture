@@ -27,7 +27,7 @@ __attribute__((visibility("hidden")))
 uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *output,
                            size_t output_size, int32_t status) {
     forma_v1_session *s = current;
-    if (status == -2147483646) return 0;
+    if (status == -2147483646 || status == -2147483645) return 0;
     size_t bytes = status < 0 ? (size_t)-(int64_t)status : (size_t)status;
     if (!s || bytes > output_size || bytes > sizeof s->reply) return 0;
     pthread_mutex_lock(&s->lock);

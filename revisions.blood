@@ -149,7 +149,8 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     reserve(mut budget, source.len(), path)?
     let file = live_file(path, source, mut budget)?
     file.revision = old.revision + 1
-    let pending = if old.names.len() == 0 { new_script() } else { script.clone() }
+    let compact = file.revision % 30 == 0 && !old.sequential
+    let pending = if compact || old.names.len() == 0 { new_script() } else { script.clone() }
     pending.limits = script.limits.clone()
     let roots = read_script(mut pending.session.nodes, path, source, mut budget)?
     let definitions: Vec<u64> = []
@@ -168,6 +169,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
             if !signature_head(head) && head != "define" { reason = "$reason: $head"; break }
         }
     }
+    else if compact { reason = "revision checkpoint" }
     else if old.names.len() == 0 { reason = "no reusable definitions" }
     else if old.path != path { reason = "file changed" }
     else {
@@ -198,7 +200,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
             if annotations[i] is .Some(annotation) { work.push(annotation) }
             work.push(definitions[i])
         }
-    } else if old.names.len() > 0 {
+    } else if !compact && old.names.len() > 0 {
         pending = new_script()
         pending.limits = script.limits.clone()
         work = read_script(mut pending.session.nodes, path, source, mut budget)?

@@ -217,9 +217,15 @@ definition and its transitive callers. The reader and resolver visit the whole f
 The checker and evaluator receive only changed forms and their transitive
 dependents. Eager values are evaluated in source order. Forward references
 across eager initializers require checking the full sequence. Reused
-closures keep their original source locations. Old syntax
-remains in the arena until a full rebuild or disposal. Use a fresh session
-periodically for long editing runs. Projects and UI contracts require a
+closures keep their original source locations until a rebuild. Every 30th
+successful file or project revision checks the full source in a fresh arena.
+This releases old syntax and closures in batches. Allow enough per-request
+budget for a full check. A failed checkpoint keeps the previous revision
+and retries the checkpoint on the next edit. The Python and Wasm adapters
+start a new recovery log at each checkpoint; `session.recoveryBytes` reports
+encoded log bytes in Wasm. Linear memory can keep its high-water capacity.
+The CLI retains one undo and the browser keeps 30 sources independently.
+Projects and UI contracts require a
 full check on initial load. A file submitted with `revise` may define mutually recursive
 functions. Interactive REPL cells retain their sequential scope: a replacement
 cannot start using a name introduced by a later cell.
