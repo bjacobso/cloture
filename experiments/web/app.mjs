@@ -162,6 +162,39 @@ try {
   const workspace = new Workspace(()=>createSession(module),prelude,desk.name,"","",desk.modules);
   await workspace.apply(desk.source);
   apps.set("desk",workspace);
+  const dialog = byId("rules"), rules = byId("rules-source"), comparison = byId("comparison");
+  let pending;
+  byId("policy").onclick = () => {
+    if (workspace.busy) return;
+    rules.value = workspace.modules.find(f=>f.path.endsWith("/policy.lisp")).source;
+    comparison.textContent = "";
+    dialog.showModal();
+  };
+  byId("compare").onclick = async () => {
+    if (workspace.busy) return;
+    workspace.busy = true;
+    try {
+      const {preview} = await import("./preview.mjs");
+      if (!dialog.open) return;
+      pending = preview(workspace,rules.value);
+      comparison.textContent = [...(pending.changes.length ? pending.changes : ["No changed decisions"]),
+        "",pending.report].join("\n");
+      rules.readOnly = byId("compare").disabled = true;
+      byId("cancel-policy").textContent = "Undo and close";
+    } catch (e) { comparison.textContent = e.message; }
+    finally { workspace.busy = !!pending; }
+  };
+  dialog.oncancel = e=>{ e.preventDefault(); byId("cancel-policy").click(); };
+  byId("cancel-policy").onclick = () => {
+    try {
+      if (pending) workspace.record("Undo policy preview",pending.undo());
+      pending = undefined;
+      workspace.busy = rules.readOnly = byId("compare").disabled = false;
+      byId("cancel-policy").textContent = "Close";
+      dialog.close();
+      showLog();
+    } catch (e) { comparison.textContent = e.message; }
+  };
   async function loadBatch(input) {
     try {
       const value = await input;

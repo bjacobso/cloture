@@ -63,11 +63,13 @@ priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budge
         budget = graph.source_budget
         if loaded is .Err(e) { fail e }
     }
+    let program = expand_program(mut pending.session, graph.roots, mut budget)?
     if graph.track_modules {
         pending.linked.modules = graph.modules
-        pending.linked.roots = graph.roots.clone()
+        pending.linked.authored = graph.roots
+        pending.linked.roots = program.clone()
     }
-    expand_program(mut pending.session, graph.roots, mut budget)?
+    program
 }
 
 pub fn check_project(script: Script, project: Project) -> str fails { Problem } {

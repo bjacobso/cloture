@@ -29,6 +29,21 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-9. [Live policy finding](findings/0012-live-policy.md).
+`node bench/desk-edit.mjs` compared incremental and clean models and views,
+invalid input and undo. The declaration rechecked six definitions and
+the label function three. Preview replays the original batch without
+manual decisions. Macro edits still rebuild. `git diff --numstat 3a866d1 HEAD
+-- embed.blood project_revisions.blood` at this commit gives +39/−13.
+`wc -l examples/expenses/{desk.lisp,preview.mjs} bench/desk-edit.mjs`:
+153 application (+7), 16 host and 56 test lines; no library change.
+`node scripts/gate.mjs` passed before and after (213 per target). Rebuilt
+with `node scripts/build-session.mjs` and `node scripts/build-native.mjs`.
+Passed `node bench/sessions.mjs`, `python3 bench/native.py`, `node
+bench/revision-memory.mjs 60`, the web verify, snapshot and data-workspace
+scripts, `node bench/desk.mjs`, `node bench/lending.mjs`, `node bench/expenses.mjs`
+and `PORT=48376 node experiments/web/verify-desk.mjs` with the server on that port.
+
 2026-12-24 · APP-8b. `sh experiments/blood-ui/build.sh` then `python3
 experiments/blood-ui/verify-desk.py` and `python3 experiments/blood-ui/verify.py`
 passed. With `PORT=48376 node experiments/web/serve.mjs` running, `PORT=48376

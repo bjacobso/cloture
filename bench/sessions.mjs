@@ -59,6 +59,14 @@ try {
   transaction.reviseProject(bundle(macro));
   assert.match(transaction.reviseProject(bundle(macro.replace("1","2"))), /rebuilt graph.*macro/);
   assert.equal(transaction.call("f",[5]),7);
+  const eager = "(macro (inc x) `(+ ~x 1)) (define n (inc 4)) (define f [] n) (define other [] 9)";
+  transaction.reviseProject(bundle(eager));
+  assert.match(transaction.reviseProject(bundle(eager.replace("4","6"))),/reused 1, rechecked 2/);
+  assert.equal(transaction.call("f"),7);
+  assert.throws(()=>transaction.reviseProject(bundle(eager.replace("4","true"))),FormaError);
+  assert.equal(transaction.call("f"),7);
+  assert.match(transaction.reviseProject(bundle(eager)),/reused 1, rechecked 2/);
+  assert.equal(transaction.call("f"),5);
 } finally { transaction.dispose(); }
 
 // Exhaust deletion subsets, including deleting every definition, keeping a

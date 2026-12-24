@@ -103,6 +103,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Import | Quoted fields and located row errors | `delimited.lisp` | 0 | 60 library, 31 app | Single-line fields, one-based scalar columns |
 | Desk restart | Arbitrary checked models and imported modules | Web workspace | 0 | 17 app | `ui-accept` checks the model; grants never persist |
 | Review, navigation | Momentary command | Shared `button` | 0 | 4 UI | A toggle persists a Boolean; a command sends its key once. Also usable for lending renewals. |
+| Live rule edit | Recheck a value built by stable macros | Project revisions | 26 | 7 app | `node bench/desk-edit.mjs` originally rebuilt 14 modules on a literal edit |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -130,7 +131,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-8b. Both UI hosts.** [Run and verify](examples/expenses/README.md#run-the-desk) the same source in Chrome and Blood UI. Both scripts review the sample and restore after closing the process.
 
-- [ ] **APP-9. Edit a rule while the desk is open. Finding.** With a batch loaded, lower one category's limit in the running session. Report which definitions were reused, which lines changed decision and why, and undo. **Accept:** the edit rechecks the policy and its dependents without a full rebuild, shown by counters; the changed lines match a clean reload of the edited source; a policy edit that does not check leaves the queue untouched; the note says what a declaration edit costs compared with a function edit.
+- [x] **APP-9. Edit a rule while the desk is open. Finding.** [Six rechecks versus three](findings/0012-live-policy.md). Lines 17 and 31 changed, matching clean execution. Invalid edit and undo preserved the queue.
 
 - [ ] **LIVE-12. Exploration as a library.** As specified under [Later](#live--live-forma-development). **Accept:** as written there, with the expense policy as the second domain: two policy revisions compared over stated bounds and over the imported sample, changed decisions listed with a minimal case first.
 
@@ -233,7 +234,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21/21 journeys, review and restart in Chrome and Blood UI; 25 primitives, 588 library lines | Live policy edits (APP-9) |
+| Expense desk · RQ5 | 21/21 journeys, live rule edit reused 93 of 99 definitions; 25 primitives, 588 library lines | Bounded exploration (LIVE-12) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

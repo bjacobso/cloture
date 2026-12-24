@@ -242,10 +242,14 @@ cannot start using a name introduced by a later cell.
 Use `session.reviseProject(bundle)` in Wasm or `session.revise_project(bundle)`
 in Python, starting with the initial `forma-source/v1` bundle. Each call
 returns a report. The first call links the project and caches the resolved
-module scopes and roots. Single-module function body changes can reuse them,
-including edits to imported functions. Adding global dependencies, changing
-declarations, imports, exports or multiple files, and projects with macros,
-instances or top-level expressions conservatively rebuild. `session.project`
+module scopes, authored roots and expanded roots. Single-module function
+body and eager initializer changes can reuse them, including edits to imported
+definitions. An edited definition after the last macro declaration expands
+again in the saved environment. The report lists rechecked and retained names.
+Adding global dependencies, changing macros, imports, exports or multiple
+files, editing before later macro declarations, and projects with instances
+or top-level computations conservatively rebuild. A bare binding lookup is
+allowed because revisions return counters only. `session.project`
 remains the clean execution path and returns the program result.
 
 Wasm accepts a synchronous validator as the second argument. It receives a

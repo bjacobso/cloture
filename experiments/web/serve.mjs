@@ -18,6 +18,7 @@ const routes = new Map([
   ["/sequence.lisp", ["../../preludes/sequence.lisp", "text/plain; charset=utf-8"]],
   ["/text.lisp", ["../../preludes/text.lisp", "text/plain; charset=utf-8"]],
   ["/desk.lisp", ["../../examples/expenses/desk.lisp", "text/plain; charset=utf-8"]],
+  ["/preview.mjs", ["../../examples/expenses/preview.mjs", "text/javascript"]],
   ["/sample.txt", ["../../examples/expenses/sample.txt", "text/plain; charset=utf-8"]],
   ...["ui", "tasks", "light"].map(name =>
     [`/${name}.lisp`, [`../ui/${name}.lisp`, "text/plain; charset=utf-8"]])

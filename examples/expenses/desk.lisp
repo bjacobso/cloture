@@ -29,6 +29,13 @@
         result (reduce (enqueue today) {:rows [] :spent []} batch.records)]
     (assoc (assoc (assoc (init) :today today) :batch batch) :queue result.rows)))
 
+; Preview the policy against the original input, before manual review.
+(signature replay-batch (-> Model Model))
+(define replay-batch [m]
+  (let [batch m.batch
+        result (reduce (enqueue m.today) {:rows [] :spent []} batch.records)]
+    (assoc m :queue result.rows)))
+
 (define matches-claim [query status category]
   (fn [item]
     (let [line item.line]

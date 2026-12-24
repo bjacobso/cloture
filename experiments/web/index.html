@@ -28,6 +28,10 @@
   section button[data-key="reject"] {color:#9f3120;background:#fff0ec}
   section h1:not(:first-child) {font-size:16px;letter-spacing:0;overflow-wrap:anywhere}
   #imports {border-bottom:1px solid #e7ebe6}
+  dialog {width:min(720px,94%);border:0;border-radius:16px;padding:22px;color:inherit}
+  dialog::backdrop {background:#102d2980}
+  dialog textarea {padding:12px;background:#f4f6f2;resize:vertical}
+  dialog pre {max-height:25vh;overflow:auto}
   #imports label {cursor:pointer;padding:6px;color:#194f43;font-weight:600;font-size:14px}
   .scene {position:relative;max-width:400px;margin:auto}
   .scene canvas {width:100%;display:block}
@@ -95,6 +99,7 @@
     </nav>
     <div class="bar" id="imports" hidden>
       <button id="sample">Load sample</button>
+      <button id="policy">Preview policy</button>
       <label>Import file<input id="upload" type="file" hidden accept=".txt,.csv,text/plain,text/csv"></label>
     </div>
     <div id="preview"><canvas hidden aria-hidden="true"></canvas><section aria-label="Running application"></section></div>
@@ -107,5 +112,13 @@
   </div>
   </div>
 </main>
+<dialog id="rules" aria-label="Policy preview">
+  <b>Policy preview</b>
+  <p>Compare automatic decisions before manual reviews. Close to undo.</p>
+  <textarea id="rules-source" rows="14" aria-label="Policy source" spellcheck="false"></textarea>
+  <div class="bar"><button class="primary" id="compare">Compare</button>
+    <button id="cancel-policy">Close</button></div>
+  <pre id="comparison" aria-live="polite"></pre>
+</dialog>
 <script type="module" src="app.mjs"></script>
 </html>

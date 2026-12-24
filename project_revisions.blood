@@ -6,6 +6,7 @@ priv struct LinkedModule { path: str, start: u64, scope: Map<str,str> }
 priv struct ProjectIndex {
     project: Option<Project> = .None
     modules: Vec<LinkedModule> = []
+    authored: Vec<u64> = []
     roots: Vec<u64> = []
     revision: u64 = 0
 }
@@ -50,7 +51,7 @@ priv fn project_delta(mut candidate: Script, project: Project, mut budget: Budge
     if path.is_empty() { summary = "unchanged project"; return "" }
     for id in candidate.linked.roots {
         let head = form_head(candidate.session.nodes, id)
-        if head != "define" && !signature_head(head) && head != "type" {
+        if head != "define" && !signature_head(head) && head != "type" && !(candidate.session.nodes[id].core is .Lookup) {
             return "unsupported declaration or expression: $head"
         }
     }
@@ -98,30 +99,51 @@ priv fn relink_bodies(mut script: Script, unit: LinkedModule, before: str, after
             if edited { return "import or export changed" }
             continue
         }
-        if slot >= script.linked.roots.len() { return "module structure changed" }
+        if slot >= script.linked.authored.len() { return "module structure changed" }
         if edited {
-            let prior = script.linked.roots[slot]
+            let prior = script.linked.authored[slot]
             let xs = script.session.nodes[id].children
             if old.heads[i] != "define" || head != "define" || xs.len() != 3 || form_head(script.session.nodes, prior) != "define" {
                 return "declaration changed: $head"
             }
             let former = script.session.nodes[prior].children
             let key = script.session.nodes[xs[1]].text
-            if !(script.session.nodes[xs[2]].core is .Lambda(_, _)) ||
-               !(script.session.nodes[former[2]].core is .Lambda(_, _)) ||
-               (unit.scope.lookup(key) ?? "") != script.session.nodes[former[1]].text {
+            let binding = unit.scope.lookup(key) ?? ""
+            if binding != script.session.nodes[former[1]].text ||
+               (script.session.nodes[xs[2]].core is .Lambda(_, _)) != (script.session.nodes[former[2]].core is .Lambda(_, _)) {
                 return "binding or initializer changed"
             }
-            let old_body = former[2]
+            // Only use the saved expansion environment at sites where it
+            // matches the original prefix. Declarations can emit many roots.
+            for j in slot..script.linked.authored.len() {
+                let later = form_head(script.session.nodes, script.linked.authored[j])
+                if later == "macro" || later == "form" || later == "define-for-syntax" || later == "declarations" {
+                    return "later expansion declaration"
+                }
+            }
+            let .Some(global) = script.session.globals.lookup(binding) else { return "missing definition" }
+            let position = script.linked.roots.len()
+            for j in 0..script.linked.roots.len() {
+                if script.linked.roots[j] == global.id { position = j; break }
+            }
+            if position == script.linked.roots.len() { return "missing expanded root" }
+            if form_head(script.session.nodes, global.id) != "define" { return "generated binding" }
+            let old_body = script.session.nodes[global.id].children[2]
             let linked = resolve_expr(mut script.session.nodes, id, unit.scope, mut walk)?
             budget.lower_steps = walk.remaining
             budget.temporary_bytes = walk.temporary
+            let expanded = expand_program(mut script.session, [linked], mut budget)?
+            walk.temporary = budget.temporary_bytes
+            if expanded.len() != 1 || form_head(script.session.nodes, expanded[0]) != "define" {
+                return "expansion shape changed"
+            }
             let previous: Map<str,bool> = Map.new()
             let next: Map<str,bool> = Map.new()
             globals_in(script.session.nodes, old_body, mut previous)
-            globals_in(script.session.nodes, script.session.nodes[linked].children[2], mut next)
+            globals_in(script.session.nodes, script.session.nodes[expanded[0]].children[2], mut next)
             for name in next.keys_view() { if !previous.contains(name) { return "new global dependency" } }
-            script.linked.roots[slot] = linked
+            script.linked.authored[slot] = linked
+            script.linked.roots[position] = expanded[0]
         }
         slot += 1
     }
@@ -139,7 +161,7 @@ priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut s
     for id in script.linked.roots {
         let head = form_head(script.session.nodes, id)
         if signature_head(head) { signature = .Some(id); continue }
-        if head == "type" { continue }
+        if head == "type" || script.session.nodes[id].core is .Lookup { continue }
         let key = script.session.nodes[script.session.nodes[id].children[1]].text
         let .Some(binding) = script.session.globals.lookup(key) else { return "unknown linked binding" }
         previous.insert(key.clone(), definitions.len())
@@ -156,9 +178,10 @@ priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut s
     let dirty = affected(prior, file, script.session.nodes, definitions, previous, mut budget)?
     let work: Vec<u64> = []
     let names: Vec<str> = []
+    let reused: Vec<str> = []
     let slot: u64 = 0
     for i in 0..definitions.len() {
-        if !dirty.contains(i) { continue }
+        if !dirty.contains(i) { reused.push(file.names[i].clone()); continue }
         let key = file.names[i]
         let _ = script.checker.env.remove(key)
         let _ = script.session.globals.remove(key)
@@ -174,5 +197,6 @@ priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut s
     let checked = forma.checker.check_interruptible(mut script.checker, mut script.session.nodes, work, mut budget)?
     let _ = execute_checked(mut script.session, checked.steps, mut budget, Atomic.new<bool>(false))?
     summary = "edited $path; reused ${definitions.len() - names.len()}, rechecked ${names.len()}: ${std.json.encode(names)}"
+    summary.push("; retained: ${std.json.encode(reused)}")
     ""
 }

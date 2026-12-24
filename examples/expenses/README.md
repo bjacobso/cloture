@@ -118,6 +118,12 @@ before closing and **Resume workspace** on return. Browser snapshots include
 source history and require matching dependencies. The desk uses DOM controls;
 the optional 400×320 canvas remains available for tasks and the lamp.
 
+With the sample loaded, choose **Preview policy**, change the meals limit
+from `5000` to `3000` cents and click **Compare**. The preview shows changed
+claim IDs and the definitions rechecked and retained. It evaluates the
+original batch before manual reviews. **Undo and close** restores the policy;
+the preview never replaces review notes. See [the experiment](../../findings/0012-live-policy.md).
+
 Verify both flows with `python3 experiments/blood-ui/verify-desk.py` and,
 with the server running, `node experiments/web/verify-desk.mjs` (Chrome and
 `npm install --prefix build/web-tools --no-save playwright@1.58.2`).
