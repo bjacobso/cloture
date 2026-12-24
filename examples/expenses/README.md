@@ -1,0 +1,40 @@
+# Expense desk
+
+Ana files meals and travel. Her manager Sam reports to Lee, the director.
+A reviewer needs every reason a line failed and the next person who can
+approve it. Each case in `journeys.lisp` starts fresh. Run from the repo root:
+
+```sh
+./forma check examples/expenses/journeys.lisp
+./forma emit-json examples/expenses/journeys.lisp
+node examples/expenses/run.mjs
+```
+
+The runner checks the Forma source and reads the exported cases. At this
+stage it reports each case as unimplemented. A successful exit verifies
+the data only. The policy engine and importer are still to come.
+
+## Sample policy
+
+All amounts are integer cents. `prior` is the claimant's spending in that
+category for the month before this submission. `today` is supplied as a
+day number. Reject unknown people or categories, amounts at or below
+zero and purchases after today.
+
+| Category | Line limit | Receipt required from | Monthly cap | Approval |
+| --- | ---: | ---: | ---: | --- |
+| meal | 5,000 | 2,000 | 10,000 | automatic |
+| travel | 50,000 | 2,000 | 100,000 | director |
+
+Equality is allowed at both limits. Report category violations in order:
+line limit, receipt, monthly cap. A required receipt marked `no` fails;
+`unknown` means the reviewer needs a fact. Ignore the receipt below the
+threshold. For travel, walk up from the claimant's manager to the first
+director. Lee cannot approve Lee's own trip. An empty approver means no
+reviewer was assigned.
+
+`lines` contains normalized submissions. The importer case instead supplies
+one raw semicolon-delimited row (person, category, amount, date, receipt).
+The amount `€12,50` is invalid under the desk's decimal-point convention.
+An empty batch has neither raw text nor lines. These two cases exercise
+the batch boundary separately from the single-line rules.

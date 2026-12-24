@@ -98,9 +98,12 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 **Items in order.** Starting point: the commit that adds this section.
 
-- [ ] **APP-1. Journeys before code.** Write `examples/expenses/README.md` describing the scenario, and `examples/expenses/journeys.lisp` holding at least 16 cases as data: inputs, expected decision, expected reasons. Cover an approved line, each kind of rejection, a missing receipt, a missing fact as distinct from a failing one, a line exactly on a limit, a manager chain of two, a foreign-looking malformed line and an empty batch. **Accept:** the journeys load and check as data, and a runner reports all of them as unimplemented rather than failing to start.
+- [x] **APP-1. Journeys before code.** [Scenario](examples/expenses/README.md) and [20 journeys](examples/expenses/journeys.lisp) cover approvals, rejections, absent and unknown receipts, exact limits, two reporting links, malformed input and an empty batch. `node examples/expenses/run.mjs` checked the data and reported 20 unimplemented.
 
 - [ ] **APP-2. Text. Finding.** Find the smallest set of string primitives from which a Forma library can build `split`, `join`, `trim`, `index-of`, `slice`, `starts-with?`, `ends-with?`, `upper`, `lower`, `pad-left`, `parse-int` and `format-int`. Decide and specify what a position counts (bytes, code points or something else) and what happens at an invalid position. Write `preludes/text.lisp` over those primitives. **Accept:** fixtures for each primitive on all three implementations, including non-ASCII text and boundaries; library tests for empty input, no match and repeated separators; the task list stores titles as plain strings and its `matches` uses the library; the note reports the primitive count and what a pure-library version without them would have cost.
+  - [ ] APP-2a. Expose Unicode scalar values as a vector of strings. Specify and test the primitive on all targets.
+  - [ ] APP-2b. Build and test the twelve text operations in Forma and document their boundaries and cost.
+  - [ ] APP-2c. Move the task list to string titles and library search; verify workspace compatibility and finish the finding.
 
 - [ ] **APP-3. Keyed collections. Finding.** Records have literal keys only. Write `preludes/dict.lisp` and `preludes/set.lisp` with keys computed at run time (`dict-get`, `dict-put`, `dict-remove`, `dict-keys`, `dict-merge-with`, membership, union) and `sort-by` in `preludes/sequence.lisp`, first as plain Forma over vectors. Measure them at 10, 1,000 and 100,000 entries on native and Wasm with time and logical budget. Only then decide whether a primitive is justified. **Accept:** the types infer without annotations at use sites; the measurements are in the note; `group-by` and `frequencies` in the sequence library are rebuilt on the dictionary if that is faster.
 
@@ -222,6 +225,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
+| Expense desk | 20 typed journeys exported as portable data | Decisions and import still unimplemented |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors. EV-7: 51 standalone binaries across 17 rules | More result types; standalone `quot`; rules without generators |
@@ -335,6 +339,7 @@ node bench/aot-domain.mjs
 node experiments/web/verify.mjs
 node experiments/web/snapshots.mjs
 node bench/lending.mjs
+node examples/expenses/run.mjs
 ./forma run examples/lending.lisp
 ./forma run examples/sequence.lisp
 ```

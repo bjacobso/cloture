@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-1. `node examples/expenses/run.mjs` checks and exports
+20 journeys through `forma-data/v1`. Each reports `unimplemented`.
+The examples reuse `preludes/journeys.lisp`; no domain behavior lives
+in the host. The sample limits and two reporting links are assumptions
+documented in `examples/expenses/README.md`. An unknown receipt, a
+confirmed absence and an irrelevant unknown have separate outcomes.
+
 2026-12-24 · CORE-3c. Action construction, execution and standalone
 generation use `ActionOp`. Blood code constructing `Action` directly
 must now supply an enum variant for `kind`. The syntax interpreter and

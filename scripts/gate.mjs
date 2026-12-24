@@ -42,6 +42,7 @@ if (full) {
   stage("web", node, "experiments/web/verify.mjs");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
+  stage("expense journeys", node, "examples/expenses/run.mjs");
   stage("generated programs and core model", node, "bench/fuzz.mjs", "--model", "--seed", "1", "--count", "100");
   stage("generated standalone executables", node, "bench/fuzz.mjs", "--standalone");
   stage("standalone primitive calls and effects", node, "bench/standalone.mjs");
