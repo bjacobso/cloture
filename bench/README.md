@@ -1,3 +1,27 @@
+# Generated agreement checks
+
+Run `node scripts/gate.mjs --full` to build both session adapters and
+exercise the short checks, then:
+
+```sh
+node bench/fuzz.mjs --seed 1 --count 10000
+node bench/fuzz.mjs --seed 1 --count 100 --plant
+```
+
+The generator cycles through R1, B1, B2, N1, D1, D2 and T1–4. Each template
+uses a closed Int expression with at most `--size` recursive production
+steps (default 8, maximum 32) plus literals and the outer template. It
+avoids overflow and uses explicit optional constructors. Native session
+inspection and probing, Wasm check/run, Python and unchecked Wasm must
+agree on the printed Int, including its checked type where available.
+The digest covers the ordered UTF-8 sources separated by zero bytes.
+
+`--plant` changes addition in a private copy of the Python evaluator.
+The shrinker tries closed children, zero and smaller subtrees, keeping
+the same disagreeing targets. It reports a local minimum. The test counts
+parenthesized forms, including nested calls. A real disagreement exits
+nonzero and prints the reduced source and observations for review.
+
 # Interpreter baseline · 2026-12-22
 
 Can we keep interactive evaluation fast as we port the checker? This measures **source to printed value**, using fresh bindings on every call. Neither path requests static type checking. V1 is Forma's TypeScript `Engine.evaluate` using Effect, not code generated for an Effect application. V2 is the Blood interpreter compiled to WebAssembly, not Lisp compiled to WebAssembly.

@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-4. `node bench/fuzz.mjs --seed 1 --count 10000` twice
+produced `dbf3c50ad0eee84472599066081f481e3b1f77c776355067b352d6c99befb736`.
+All 10,000 checked Int results agreed on native, Wasm and Python, and
+matched unchecked Wasm. The round-robin templates cover R1, B1–2, N1,
+D1–2 and T1–4 (1,000 each). `node bench/fuzz.mjs --seed 1 --count 100 --plant`
+found the private Python addition mutation at index 2 and reduced 14
+parenthesized forms to `(+ 0 0)` (0 versus 1). No real discrepancy
+needed a fixture. [Generator bounds](bench/README.md#generated-agreement-checks)
+exclude overflow, implicit T3 conversion and non-Int final values.
+
 2026-12-24 · EV-2. `node scripts/gate.mjs` passed 122 Blood tests, lint
 and 161/161 checked cases per implementation. `node bench/independent.mjs`
 passed all 161 relocated cases. `node bench/agreement.mjs` found 74 equal

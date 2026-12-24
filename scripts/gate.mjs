@@ -37,4 +37,6 @@ if (full) {
   stage("web", node, "experiments/web/verify.mjs");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
+  stage("generated programs", node, "bench/fuzz.mjs", "--seed", "1", "--count", "100");
+  stage("evaluator negative control", node, "bench/fuzz.mjs", "--plant", "--count", "100");
 }

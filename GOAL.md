@@ -52,9 +52,16 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **EV-2. Checked versus dynamic agreement. Finding.** [A1 and T3 results](findings/0001-checked-and-dynamic.md). `node bench/agreement.mjs` reports same values, differences and failures per rule on native and Wasm. Four A1 fixtures exercise both sides of the type-directed construction boundary.
 
-- [ ] **EV-4. Program generator.** Generate well-typed programs for R1, B1–2, N1, D1–2 and T1–T4 from a seed, with a size bound. Run each on native, Wasm, Python and unchecked evaluation and compare observations. Shrink any disagreement and commit it as a fixture. **Accept:** `node bench/fuzz.mjs --seed 1 --count 10000` is deterministic and clean, and a planted evaluator bug is found and shrunk to under ten forms.
+- [x] **EV-4. Program generator.** Generate well-typed programs for R1, B1–2, N1, D1–2 and T1–T4 from a seed, with a size bound. Run each on native, Wasm, Python and unchecked evaluation and compare observations. Shrink any disagreement and commit it as a fixture. **Accept:** `node bench/fuzz.mjs --seed 1 --count 10000` is deterministic and clean, and a planted evaluator bug is found and shrunk to under ten forms.
 
-- [ ] **LIVE-9. Widen incremental replacement.** Today `revise` reuses work only for a file made entirely of unsigned function definitions with the same names and order; a signature, a value definition, an added or removed name, a project or a UI contract forces a full check. Extend reuse, one case per commit, to: signed functions whose signature is unchanged; a changed signature (recheck callers); eager value definitions (re-evaluate dependents in order); added, removed and reordered definitions; and an edit to one module of a project without rebuilding the graph. Keep the fallback for macros, instances and imports and report its reason. **Accept:** each case added to `bench/revisions.json` and compared with a fresh native and Wasm session; the README REPL example with a `signature` reports reuse instead of a rebuild; the browser task list edits one function without a full check, shown by counters.
+- [ ] **LIVE-9. Widen incremental replacement.** Keep the fallback for macros, instances and imports and report its reason. Add each case to `bench/revisions.json` and compare with a fresh native and Wasm session. One commit per case:
+  - [ ] **LIVE-9a.** Signed functions with unchanged signatures, including reuse counters in the README REPL example.
+  - [ ] **LIVE-9b.** Changed signatures recheck callers.
+  - [ ] **LIVE-9c.** Eager value definitions re-evaluate dependents in order.
+  - [ ] **LIVE-9d.** Added definitions.
+  - [ ] **LIVE-9e.** Removed definitions.
+  - [ ] **LIVE-9f.** Reordered definitions.
+  - [ ] **LIVE-9g.** Edit one project module without rebuilding the graph; show browser task function reuse with counters.
 
 - [ ] **LIVE-2. Incremental equals clean, by search. Finding.** The eight revision cases are hand-written. Using EV-4, generate edit sequences: replace, add, delete, reorder, undo. After each step compare types, values and diagnostics with a clean rebuild of the same source. **Accept:** `node bench/revise-fuzz.mjs --seed 1 --count 1000` is clean on native and Wasm, the reuse rate is reported per edit kind, and any divergence is shrunk into `bench/revisions.json`.
 
@@ -156,6 +163,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
+| Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
 | Live development | CLI undo and dependency counts; eight revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Broader model support; reclaim old syntax in long sessions |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
@@ -229,6 +237,7 @@ After building the CLI and combined Wasm module as described in [README.md](READ
 ```sh
 node scripts/gate.mjs --full
 node bench/gate-failures.mjs
+node bench/fuzz.mjs --seed 1 --count 10000
 node conformance/run.mjs
 node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py
