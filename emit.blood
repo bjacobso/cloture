@@ -341,8 +341,13 @@ priv fn emit_operation(direct: Direct, args: Vec<str>, site: str, boxed: bool, a
             a = "as_int($a, $site)?"
             b = "as_int($b, $site)?"
         }
-        if direct is .Add || direct is .Sub || direct is .Mul {
-            let method = if direct is .Add { "checked_add" } else if direct is .Sub { "checked_sub" } else { "checked_mul" }
+        if direct is .Add || direct is .Sub || direct is .Mul || direct is .Quot {
+            let method = if direct is .Add { "checked_add" } else if direct is .Sub { "checked_sub" }
+                else if direct is .Mul { "checked_mul" } else { "checked_div" }
+            if direct is .Quot {
+                prefix.push("let divisor = $b\nif divisor == 0 { fail Problem { message: diagnostic($site, \"division by zero\") } }\n")
+                b = "divisor"
+            }
             prefix.push("let value: Option<i64> = try ($a).$method($b)\n")
             prefix.push("let .Some(result) = value else { fail Problem { message: diagnostic($site, \"integer overflow\") } }\n")
             if boxed { return "${prefix}num(result) }" }

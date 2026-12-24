@@ -82,7 +82,7 @@ function shrink(tree,result) {
 
 for (let start=0; start<count; start+=250) {
   const batch = Array.from({length:Math.min(250,count-start)},(_,i) =>
-    generate(rand,selected[(start+i)%selected.length],size,values));
+    generate(rand,selected[(start+i)%selected.length],size));
   for (const t of batch) hash.update(t.source).update("\0");
   const results = compare(batch);
   const i = results.findIndex(o => o.mismatch);
@@ -95,5 +95,5 @@ for (let start=0; start<count; start+=250) {
   process.exit(1);
 }
 if (values.plant) throw Error("Planted bug escaped detection");
-if (values.standalone) console.log(`Standalone: ${selected.slice(0,count).join(", ")}; unsupported operation: quot`);
+if (values.standalone) console.log(`Standalone: ${selected.slice(0,count).join(", ")}`);
 console.log(`${count} programs agreed; seed ${seed}, size ${size}, SHA-256 ${hash.digest("hex")}`);

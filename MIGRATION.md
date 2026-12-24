@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-6a. The decision runner passed in the interpreter but
+`./forma emit-blood examples/expenses/run.lisp` stopped at
+`preludes/money.lisp:52:13`. The standalone target now lowers existing
+N1 `quot` through checked division. `node bench/aot-quot.mjs` compared
+output, diagnostics and status for signed, first-class, zero and overflow
+cases. The standalone generator now uses the original B2 and N1 roots.
+The runner itself belongs to APP-6b. `node scripts/gate.mjs` before and
+`node scripts/gate.mjs --full` after passed, including 17 generated
+executables. Lint advice concerned a temporary generated `build/app6.blood`
+file; moved that capture out of the Blood source scan.
+
 2026-12-24 · APP-5. `./forma check examples/expenses/policy.lisp`
 first stopped at the missing org library. Adapted `eb1e423` for Ana,
 Sam and Lee with the APP-1 thresholds. `node bench/expense-policy.mjs`

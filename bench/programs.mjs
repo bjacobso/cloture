@@ -17,7 +17,7 @@ const form = (render,...children) => ({
   source:render(...children.map(c => c.source)), render, children
 });
 
-export function generate(rand, rule, size, {standalone=false}={}) {
+export function generate(rand, rule, size) {
   const literal = () => leaf(rand(41)-20);
   function expr(n) {
     if (n <= 0) return literal();
@@ -37,8 +37,8 @@ export function generate(rand, rule, size, {standalone=false}={}) {
   switch (rule) {
     case "R1": return form(x => `; π\n(let [s "λ\\n"] ${x})`,a);
     case "B1": return form((x,y) => `(let [v ${x} f (fn [n] (+ v n)) v ${y}] (f v))`,a,b);
-    case "B2": return form(x => `(if true ${x} ${standalone ? "(nth [0] 1)" : "(quot 1 0)"})`,a);
-    case "N1": return form((x,y) => standalone ? `(* ${x} ${y})` : `(quot (* ${x} ${y}) -3)`,a,b);
+    case "B2": return form(x => `(if true ${x} (quot 1 0))`,a);
+    case "N1": return form((x,y) => `(quot (* ${x} ${y}) -3)`,a,b);
     case "D1": return form((x,y) => `(let [r {:n ${x}} s (assoc r :n ${y})] (- r.n s.n))`,a,b);
     case "D2": return form((x,y) => `(reduce - ${y} (filter (fn [x] (< x 10)) (conj [${x}] ${y})))`,a,b);
     case "T1": return form(x => `(define id [x] x) (if (id true) (id ${x}) 0)`,a);

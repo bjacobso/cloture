@@ -94,6 +94,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
+| APP-6a | Compile the money library | Standalone lowering of existing N1 `quot` | 7 | 0 | `emit-blood` rejected `money.lisp:52:13` |
 | APP-5 | Typed policies with cross-references | Organization and expense macros | 0 | 64 | A typed declaration sees only its own arguments. The enclosing template checks sibling syntax; it cannot inspect a runtime organization value. |
 | APP-4 | Render and validate submissions | Money and Gregorian date libraries | 0 | 105 | Checked cents, ISO weekdays, explicit epoch |
 | APP-3 | Count and rank reasons by computed key | Dictionary, set and stable sort libraries | 0 | 61 | [Vector costs](findings/0013-keyed-collections.md); added lines include sequence helpers |
@@ -127,7 +128,9 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-5. The policy language.** [Policy and org](examples/expenses/policy.lisp) export as `forma-data/v1`; `node bench/expense-policy.mjs` checks four located errors.
 
-- [ ] **APP-6. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
+- [x] **APP-6a. Standalone checked division.** `node bench/aot-quot.mjs` checks signed results and N1 error sites for zero and overflow.
+
+- [ ] **APP-6b. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
 
 - [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
 
@@ -160,7 +163,7 @@ Tracks in default priority order. Items within a track are ordered.
   - [x] EV-6b. Typeclasses (T5–T6, T9).
   - [x] EV-6c. Template macros (L2).
   - [x] EV-6d. Actions with local handlers (E1–E2).
-- [x] **EV-7. Standalone agreement.** 51 generated executables agreed across 17 rule templates. The [standalone profile](bench/README.md#standalone-executables) lists the unsupported `quot` operation and rules without templates.
+- [x] **EV-7. Standalone agreement.** 51 generated executables agreed across 17 rule templates. The [standalone profile](bench/README.md#standalone-executables) now includes N1 division.
 - [x] **EV-8. Clean-room implementation. Finding.** The [spec-only JavaScript implementation](findings/0009-first-contact.md) passed 171/192 on first contact. Addressed all 35 questions in the draft and added 15 fixtures.
 - [x] **EV-9. Deterministic budgets. Finding.** [All 182 allowances](findings/0010-step-boundaries.md) agreed across native, Wasm and standalone. Exact costs remain implementation-defined across releases.
 
@@ -248,7 +251,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Expense desk | 20 typed journeys, 10 ranked reasons, 73,414 dates, 10,000 amounts and four policy diagnostics checked | Decisions and import still unimplemented |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
-| Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit | More result types; standalone `quot`; rules without generators |
+| Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks and 34 text checks; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
