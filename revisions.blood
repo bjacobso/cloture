@@ -6,6 +6,7 @@ priv struct LiveFile {
     sequential: bool = false
     names: Vec<str> = []
     forms: Vec<str> = []
+    signatures: Vec<str> = []
 }
 
 @derive(Copy)
@@ -46,13 +47,30 @@ priv fn live_file(path: str, source: str, mut budget: Budget) -> LiveFile needs 
     file
 }
 
-priv fn live_functions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile) -> bool {
-    for id in roots {
+priv fn live_functions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
+                       mut definitions: Vec<u64>, mut annotations: Vec<Option<u64>>) -> bool {
+    let forms: Vec<str> = []
+    let i: u64 = 0
+    while i < roots.len() {
+        if signature_head(form_head(nodes, roots[i])) {
+            annotations.push(.Some(roots[i]))
+            file.signatures.push(file.forms[i].clone())
+            i += 1
+            if i == roots.len() { return false }
+        } else {
+            annotations.push(.None)
+            file.signatures.push("")
+        }
+        let id = roots[i]
         let xs = nodes[id].children
         if form_head(nodes, id) != "define" || xs.len() != 3 ||
             !(nodes[xs[2]].core is .Lambda(_, _)) { return false }
         file.names.push(nodes[xs[1]].text.clone())
+        definitions.push(id)
+        forms.push(file.forms[i].clone())
+        i += 1
     }
+    file.forms = forms
     roots.len() > 0
 }
 
@@ -111,7 +129,9 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let pending = if old.names.len() == 0 { new_script() } else { script.clone() }
     pending.limits = script.limits.clone()
     let roots = read_script(mut pending.session.nodes, path, source, mut budget)?
-    let pure = live_functions(pending.session.nodes, roots, mut file)
+    let definitions: Vec<u64> = []
+    let annotations: Vec<Option<u64>> = []
+    let pure = live_functions(pending.session.nodes, roots, mut file, mut definitions, mut annotations)
     let reason = ""
     if !pure { file.names = []; reason = "non-function declaration or expression" }
     else if old.revision == 0 { reason = "initial file" }
@@ -119,20 +139,22 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     else {
         for i in 0..file.names.len() {
             if old.names[i] != file.names[i] { reason = "binding order changed"; break }
+            if old.signatures[i] != file.signatures[i] { reason = "signature changed"; break }
         }
     }
     let work: Vec<u64> = []
     let names: Vec<str> = []
     let reused: Vec<str> = []
     if reason.is_empty() {
-        let dirty = affected(old, file, pending.session.nodes, roots, mut budget)?
-        for i in 0..roots.len() {
+        let dirty = affected(old, file, pending.session.nodes, definitions, mut budget)?
+        for i in 0..definitions.len() {
             let key = file.names[i]
             if !dirty.contains(i) { reused.push(key.clone()); continue }
             let _ = pending.checker.env.remove(key)
             let _ = pending.session.globals.remove(key)
             names.push(key.clone())
-            work.push(roots[i])
+            if annotations[i] is .Some(annotation) { work.push(annotation) }
+            work.push(definitions[i])
         }
     } else if old.names.len() > 0 {
         pending = new_script()
@@ -143,7 +165,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let checked = forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
     let _ = execute_checked(mut pending.session, checked.steps, mut budget, Atomic.new<bool>(false))?
     let report = if reason.is_empty() {
-        "revision ${file.revision}: reused ${reused.len()}, rechecked ${work.len()} (edited functions and callers): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
+        "revision ${file.revision}: reused ${reused.len()}, rechecked ${names.len()} (edited functions and callers): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
     } else { "revision ${file.revision}: rebuilt ${work.len()} forms: $reason" }
     output_cost(mut budget, report.len(), path)?
     pending.live = file

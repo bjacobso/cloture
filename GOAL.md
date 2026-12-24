@@ -55,7 +55,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - [x] **EV-4. Program generator.** Generate well-typed programs for R1, B1–2, N1, D1–2 and T1–T4 from a seed, with a size bound. Run each on native, Wasm, Python and unchecked evaluation and compare observations. Shrink any disagreement and commit it as a fixture. **Accept:** `node bench/fuzz.mjs --seed 1 --count 10000` is deterministic and clean, and a planted evaluator bug is found and shrunk to under ten forms.
 
 - [ ] **LIVE-9. Widen incremental replacement.** Keep the fallback for macros, instances and imports and report its reason. Add each case to `bench/revisions.json` and compare with a fresh native and Wasm session. One commit per case:
-  - [ ] **LIVE-9a.** Signed functions with unchanged signatures, including reuse counters in the README REPL example.
+  - [x] **LIVE-9a.** Signed functions with unchanged signatures, including reuse counters in the README REPL example.
   - [ ] **LIVE-9b.** Changed signatures recheck callers.
   - [ ] **LIVE-9c.** Eager value definitions re-evaluate dependents in order.
   - [ ] **LIVE-9d.** Added definitions.
@@ -164,7 +164,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
-| Live development | CLI undo and dependency counts; eight revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Broader model support; reclaim old syntax in long sessions |
+| Live development | Signed REPL reuse and undo; 11 revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Changed signatures and eager values; reclaim old syntax |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |

@@ -120,7 +120,12 @@ Run `./forma repl examples/customer.lisp` and enter one form per line:
 :quit
 ```
 
-Only definitions entered interactively can be replaced. Failed updates preserve the previous working state. `:compare` evaluates one expression on two revisions; it does not establish equivalence for every input.
+Only definitions entered interactively can be replaced. A `signature` line
+returns `pending`; the REPL checks it together with the next definition.
+Replacing only the body retains the signature. `:source` shows both lines.
+Failed updates preserve the previous working state. `:compare` evaluates
+one expression on two revisions; it does not establish equivalence for every
+input. `:changes` reports reuse and rechecking or the reason for replay.
 
 ## Functions, optional fields and tagged types
 

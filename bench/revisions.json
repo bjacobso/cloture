@@ -6,5 +6,8 @@
   ["(define even? [n] (if (= n 0) true (odd? (- n 1)))) (define odd? [n] (if (= n 0) false (even? (- n 1)))) (define other [n] n)", "(odd? 3)", "true", "revision 4: rebuilt 3"],
   ["(define even? [n] (if (= n 0) false (odd? (- n 1)))) (define odd? [n] (if (= n 0) false (even? (- n 1)))) (define other [n] n)", "(odd? 3)", "false", "revision 5: reused 1, rechecked 2"],
   ["(signature fee (-> Int Int)) (define fee [n] (+ n 9))", "(fee 5)", "14", "revision 6: rebuilt 2"],
-  ["(define fee [n] (+ n 10)) (quot 1 0)", "(fee 5)", "14", null]
+  ["(define fee [n] (+ n 10)) (quot 1 0)", "(fee 5)", "14", null],
+  ["(signature fee (-> Int Int)) (define fee [n] (+ n 1)) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "12", "revision 7: rebuilt 4"],
+  ["(signature fee (-> Int Int)) (define fee [n] (+ n 2)) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "14", "revision 8: reused 1, rechecked 2"],
+  ["(signature fee (-> Int Int)) (define fee [n] true) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "14", null]
 ]

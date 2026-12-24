@@ -1,7 +1,10 @@
 namespace forma
 
 // A line is one submission. Keep successful declaration cells in source order.
-priv struct Cell { path: str, source: str, function: str = "" }
+priv struct Cell { path: str, source: str, function: str = "", signature: str = "" }
+priv fn cell_text(cell: Cell) -> str {
+    if cell.signature.is_empty() { cell.source.clone() } else { "${cell.signature}\n${cell.source}" }
+}
 priv struct Notebook {
     limits: Budget = Budget {}
     initial: Script
@@ -13,6 +16,7 @@ priv struct Notebook {
     cells: Vec<Cell> = []
     definitions: Map<str, u64> = Map.new()
     serial: u64 = 0
+    pending_signature: str = ""
 }
 
 priv fn inspect_cell(script: Script, path: str, text: str, mut budget: Budget) -> str fails { Problem } {
@@ -46,7 +50,7 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         let .Some(index) = book.definitions.lookup(key) else {
             fail Problem { message: "no REPL definition named $key" }
         }
-        let text = book.cells[index].source
+        let text = cell_text(book.cells[index])
         output_cost(mut budget, text.len(), path)?
         return text.clone()
     }
@@ -76,12 +80,25 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
     if roots.len() != 1 { fail problem_at(path, "enter one form per line", .General) }
     let id = roots[0]
     let head = form_head(nodes, id)
+    if head == "signature" {
+        if nodes[id].children.len() != 3 { fail problem_at(path, "expected a name and type", .General) }
+        output_cost(mut budget, 7, path)?
+        book.pending_signature = source.clone()
+        return "pending"
+    }
     let key = if head == "define" && nodes[id].children.len() == 3 {
         name(nodes[nodes[id].children[1]])?
     } else { "" }
     let cell = Cell { path: path.clone(), source: source.clone() }
+    if !book.pending_signature.is_empty() {
+        cell.signature = book.pending_signature.clone()
+        book.pending_signature = ""
+        if key.is_empty() { fail problem_at(path, "signature requires a definition", .General) }
+    }
     if !key.is_empty() && nodes[nodes[id].children[2]].core is .Lambda(_, _) { cell.function = key.clone() }
     if book.definitions.lookup(key) is .Some(index) {
+        if cell.signature.is_empty() { cell.signature = book.cells[index].signature.clone() }
+        let replacement = cell_text(cell)
         let candidate = book.initial.clone()
         let revision = book.revision + 1
         let report = "revision $revision: rebuilt ${book.cells.len()} cells: initial files or non-function declaration"
@@ -95,7 +112,8 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
                 let old = book.cells[i]
                 file.names.push(old.function.clone())
                 file.forms.push(old.source.clone())
-                if i == index { text.push(source) } else { text.push(old.source) }
+                file.signatures.push(old.signature.clone())
+                if i == index { text.push(replacement) } else { text.push(cell_text(old)) }
                 text.push("\n")
             }
             candidate.live = file
@@ -104,10 +122,10 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
             }
         } else {
             for i in 0..book.cells.len() {
-                if i == index { let _ = load_script_with_budget(mut candidate, path, source, mut budget, cancel)? }
+                if i == index { let _ = load_script_with_budget(mut candidate, path, replacement, mut budget, cancel)? }
                 else {
                     let old = book.cells[i]
-                    let _ = load_script_with_budget(mut candidate, old.path, old.source, mut budget, cancel)?
+                    let _ = load_script_with_budget(mut candidate, old.path, cell_text(old), mut budget, cancel)?
                 }
             }
         }
@@ -130,7 +148,7 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         return load_script_with_budget(mut transient, path, source, mut budget, cancel)?
     }
     let candidate = book.current.clone()
-    let result = load_script_with_budget(mut candidate, path, source, mut budget, cancel)?
+    let result = load_script_with_budget(mut candidate, path, cell_text(cell), mut budget, cancel)?
     if result.is_empty() { output_cost(mut budget, 2, path)? }
     book.current = candidate
     book.previous = .None
@@ -199,4 +217,18 @@ test "replacement preserves sequential REPL scope across a later full replay" {
     assert submit(mut book, "(define g [x] (+ x 2))")? == "updated g"
     assert submit(mut book, ":changes")?.contains("rebuilt 3 cells")
     assert submit(mut book, "(g (f a))")? == "3"
+}
+
+test "signed REPL replacements retain their signature and reuse unrelated functions" {
+    let book = Notebook { initial: new_script(), current: new_script() }
+    assert submit(mut book, "(signature fee (-> Int Int))")? == "pending"
+    let _ = submit(mut book, "(define fee [n] (+ n 1))")?
+    let _ = submit(mut book, "(define total [n] (* 2 (fee n)))")?
+    let _ = submit(mut book, "(define other [x] x)")?
+    let _ = submit(mut book, "(define fee [n] (+ n 2))")?
+    assert submit(mut book, ":changes")?.contains("reused 1, rechecked 2")
+    assert submit(mut book, ":compare (total 5)")? == "previous: 12\ncurrent: 14"
+    assert submit(mut book, ":source fee")?.starts_with("(signature fee")
+    let bad = try submit(mut book, "(define fee [n] true)")
+    assert bad.is_err()
 }

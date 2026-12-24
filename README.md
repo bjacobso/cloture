@@ -42,8 +42,10 @@ blood build
 Enter one form per line. Parentheses call a function. In a `define`, the vector after the function name lists its parameters. The last expression is the result.
 
 ```lisp
+(signature fee (-> Int Int))
 (define fee [n] (+ n 1))
 (define total [n] (* 2 (fee n)))
+(define other [n] (+ n 10))
 :type total
 ; (-> Int Int)
 (total 5)
@@ -54,12 +56,14 @@ Change `fee` while the session is running, then ask how the change affected `tot
 
 ```lisp
 (define fee [n] (+ n 2))
+:changes
+; revision 2: reused 1, rechecked 2 (edited functions and callers): ["fee","total"]; reused: ["other"]
 :compare (total 5)
 ; previous: 12
 ; current: 14
 ```
 
-Use `:changes` to see which functions were rechecked and how many were reused. Try `(define fee [n] false)`. The checker rejects it because `total` multiplies the result by an integer. `(total 5)` still returns `14`. Use `:source fee` to see the active definition, `:undo` to restore the previous replacement (`12`), and `:quit` to exit. Adding a declaration clears the one-step undo history.
+The REPL holds a `signature` line until the next definition and retains it when you replace the body. Try `(define fee [n] false)`. The checker rejects it because `fee` promises an integer. `(total 5)` still returns `14`. Use `:source fee` to see the active definition and signature, `:undo` to restore the previous replacement (`12`), and `:quit` to exit. Adding a declaration clears the one-step undo history.
 
 ## Read and run a program
 

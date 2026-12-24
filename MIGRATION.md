@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9a. Run the signed `./forma repl` example in README.
+`:changes` reported `fee` and `total` rechecked, `other` reused; `:compare`
+gave 12 and 14. The invalid Boolean edit kept the signature and undo
+restored 12. `node scripts/gate.mjs --full` includes the shared signed
+revision cases in both session suites. Signatures travel with their
+definitions; the unit counted is one binding even when two forms are checked.
+
 2026-12-24 · EV-4. `node bench/fuzz.mjs --seed 1 --count 10000` twice
 produced `dbf3c50ad0eee84472599066081f481e3b1f77c776355067b352d6c99befb736`.
 All 10,000 checked Int results agreed on native, Wasm and Python, and
