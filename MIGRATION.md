@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · CORE-2. `node bench/fuzz.mjs --model --seed 1 --count 10000`
+agreed with native, Wasm, Python and unchecked Wasm on the original EV-4
+corpus (`dbf3c50ad0eee84472599066081f481e3b1f77c776355067b352d6c99befb736`).
+`node bench/core-cases.mjs` checked 47 fixture values or error categories,
+a rejected overgeneral signature and 10,000 recursive calls. The
+[model](CORE.md#executable-model) has its own reader and type checker.
+Source spans and resource counters are outside this comparison.
+
 2026-12-24 · EV-9. `node bench/step-sweep.mjs` compared every allowance
 from zero through first success on ten programs. Native, Wasm and standalone
 agreed at 182 boundaries, including identical exhaustion sites for shared

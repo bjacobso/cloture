@@ -33,6 +33,7 @@ stage("fixture coverage", node, "conformance/run.mjs", "--coverage");
 for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
+stage("core judgments", node, "bench/core-cases.mjs");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 if (full) {
   stage("isolated Python", node, "bench/independent.mjs");
@@ -41,7 +42,7 @@ if (full) {
   stage("web", node, "experiments/web/verify.mjs");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
-  stage("generated programs", node, "bench/fuzz.mjs", "--seed", "1", "--count", "100");
+  stage("generated programs and core model", node, "bench/fuzz.mjs", "--model", "--seed", "1", "--count", "100");
   stage("generated standalone executables", node, "bench/fuzz.mjs", "--standalone");
   stage("execution step boundaries", node, "bench/step-sweep.mjs");
   for (const feature of Object.keys(features)) {

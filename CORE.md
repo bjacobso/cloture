@@ -178,6 +178,37 @@ vectors pointwise at equal lengths, records recursively by identical key
 sets, and primitives and constructors by name. Closure comparison is
 always false, including inside data. No truthiness coercion applies.
 
+## Executable model
+
+`node bench/fuzz.mjs --model --seed 1 --count 10000` adds the independent
+[JavaScript model](bench/core-model.mjs) to the original EV-4 comparison.
+It reads source directly. Its checker replaces shared type variables by
+unification links, instantiates schemes at lookup, and checks signatures
+with rigid variables. It groups adjacent recursive functions by mutual
+reachability. Checking finishes before execution begins.
+
+The machine state consists of a global environment, pending instructions
+and a value stack. One loop iteration consumes one instruction. For CALL,
+`visit` schedules a `collect` continuation below the function and argument
+visits. `collect` consumes their values and schedules `apply`. Applying a
+closure visits its body under the saved environment extended by the arguments.
+For MAP, FILTER and FOLD, `loop` consumes one callback result before
+scheduling the next application. The branch continuation schedules only
+the chosen expression. No recursive call to the evaluator is needed.
+
+The EV-4 corpus also needs two extensions. T3 uses explicit `Some`, `None`,
+nullable literals and strict `nullable-or`. T4 adds closed nominal families
+and exhaustive constructor arms. The model checks payloads against constructor
+arrows and selects an arm by tag. It has no implicit optional insertion,
+indexed types, macro expansion, effects or typeclasses.
+
+`node bench/core-cases.mjs` checks R1, B1–2, N1, D1–2 and T1–2 fixture
+results or error categories, plus a rigid signature and 10,000 recursive
+calls. This is a model for well-formed core syntax. It does not validate
+all malformed inputs, carry source positions, or model resource limits.
+Generated results are integers; the comparison does not establish
+canonical printing of all open types or nested data.
+
 ## Implementation inventory
 
 Count one core form per successful [Core](core.blood) expression variant,

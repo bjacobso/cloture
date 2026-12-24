@@ -94,7 +94,7 @@ Tracks in default priority order. Items within a track are ordered.
 
 ### CORE · A stated core
 
-- [ ] **CORE-2. Executable model.** Implement `CORE.md` directly as a small-step interpreter and a declarative checker, as close to the rules as the host language allows and with no code shared with `reference.py`. Run it against the EV-4 generator. **Accept:** agreement on 10,000 generated programs, and every disagreement resolved in the model, the spec or an implementation.
+- [x] **CORE-2. Executable model.** The [independent checker and small-step evaluator](CORE.md#executable-model) agreed on all 10,000 EV-4 programs and 47 core fixture results or error categories.
 - [ ] **CORE-3. Resolve before evaluating.** `core_expr` selects special forms by token text. Lower once to a resolved core: binding identities, core tags and origins. The evaluator, checker and emitters consume that and never compare spellings. **Accept:** conformance unchanged, `node bench/compare.mjs` within 10% on each workload, and a test that fails if evaluation reads a node's text for dispatch.
 - [ ] **CORE-4. Rows, stated. Finding.** Write the typing rules for open records and for effect rows with `has` and `without`. Test the principal-type claim in T1: for generated programs, every signature the checker accepts must be an instance of the inferred type. **Accept:** rules in `CORE.md`, a generator property, and a comparison with Rémy rows, scoped labels and Koka's effect rows.
 - [ ] **CORE-5. Instance resolution terminates. Finding.** T10 and T11 claim each prerequisite is structurally smaller. Write the argument, relate it to the Paterson conditions, and try to break it with generated adversarial instance sets. **Accept:** a proof sketch or a counterexample fixed in the spec, plus the adversarial cases as fixtures.
@@ -169,7 +169,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality | Prove the pure fragment's properties and measure further library alternatives |
+| Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors. EV-7: 51 standalone binaries across 17 rules | More result types; standalone `quot`; rules without generators |
 | Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7); typeclasses: 10,000 (3,334 T5, 3,333 each T6 and T9); template macros: 10,000 L2; local actions: 10,000 (5,000 each E1 and E2) | More varied declarations and host interactions |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
@@ -248,6 +248,8 @@ After building the CLI and combined Wasm module as described in [README.md](READ
 node scripts/gate.mjs --full
 node bench/gate-failures.mjs
 node bench/fuzz.mjs --seed 1 --count 10000
+node bench/fuzz.mjs --model --seed 1 --count 10000
+node bench/core-cases.mjs
 node bench/fuzz.mjs --feature tagged --seed 1 --count 10000
 node bench/fuzz.mjs --feature classes --seed 1 --count 10000
 node bench/fuzz.mjs --feature templates --seed 1 --count 10000

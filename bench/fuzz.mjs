@@ -5,12 +5,14 @@ import {isDeepStrictEqual, parseArgs} from "node:util";
 import {load} from "./wasm.mjs";
 import {features, generate, random, rules, smaller} from "./programs.mjs";
 import {compiled} from "./standalone.mjs";
+import {model} from "./core-model.mjs";
 
 const {values} = parseArgs({options:{
   seed:{type:"string",default:"1"}, count:{type:"string"}, standalone:{type:"boolean"},
-  size:{type:"string",default:"8"}, plant:{type:"boolean"}, feature:{type:"string"}
+  size:{type:"string",default:"8"}, plant:{type:"boolean"}, feature:{type:"string"}, model:{type:"boolean"}
 }});
 if (values.feature !== undefined && !Object.hasOwn(features,values.feature)) throw Error("Unknown feature");
+if (values.model && (values.feature || values.standalone)) throw Error("Model uses the base EV-4 suite");
 const selected = values.feature !== undefined ? features[values.feature] :
   values.standalone ? [...new Set([...rules,...Object.values(features).flat()])] : rules;
 const seed = Number(values.seed), count = Number(values.count ?? (values.standalone ? selected.length : 10000)), size = Number(values.size);
@@ -58,7 +60,9 @@ function compare(trees) {
       }
       if (standalone !== native[i].value) mismatch.push("standalone");
     }
-    return {mismatch:mismatch.join(","),native:native[i],wasm,python:py,dynamic,standalone};
+    const core=values.model ? observe(()=>model(source)) : undefined;
+    if (values.model && !isDeepStrictEqual(native[i],core)) mismatch.push("model");
+    return {mismatch:mismatch.join(","),native:native[i],wasm,python:py,dynamic,standalone,core};
   });
 }
 
