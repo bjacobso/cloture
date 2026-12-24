@@ -14,7 +14,7 @@ def capture(name, app, *actions):
     png = out / f"{name}.png"
     png.unlink(missing_ok=True)
     result = subprocess.run(
-        [root / "build/forma-ui", ui / "ui.lisp", app, *actions,
+        [root / "build/forma-ui", root / "build/blood-ui/ui.lisp", app, *actions,
          "--dump", "--headless-render", png, "--frames", "3"],
         capture_output=True, text=True, timeout=20,
     )
@@ -52,7 +52,7 @@ assert "Light on" in reset and "Tasks" not in reset, reset
 watched = out / "watched.lisp"
 watched.write_text(tasks.read_text())
 with subprocess.Popen(
-    [root / "build/forma-ui", ui / "ui.lisp", watched, *search, "--watch", "--dump",
+    [root / "build/forma-ui", root / "build/blood-ui/ui.lisp", watched, *search, "--watch", "--dump",
      "--headless-render", out / "watch.png", "--frames", "60"],
     stderr=subprocess.PIPE, text=True,
 ) as proc:

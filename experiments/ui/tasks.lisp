@@ -1,33 +1,25 @@
-(type Task {:id String :letters (Vector String) :done Bool})
+(type Task {:id String :title String :done Bool})
 (type Model {:query String :selected String :tasks (Vector Task)})
 
 (signature init (-> Model))
 (define init []
   {:query "" :selected ""
-   :tasks [{:id "book" :letters ["b" "o" "o" "k" " " "t" "r" "a" "i" "n"] :done false}
-           {:id "pack" :letters ["p" "a" "c" "k" " " "b" "a" "g"] :done false}
-           {:id "call" :letters ["c" "a" "l" "l" " " "s" "a" "m"] :done true}]})
+   :tasks [{:id "book" :title "book train" :done false}
+           {:id "pack" :title "pack bag" :done false}
+           {:id "call" :title "call sam" :done true}]})
 
-; Compare each suffix ending at the current letter with the query.
 (signature matches (-> String Task Bool))
 (define matches [query task]
-  (let [result
-        (reduce (fn [acc letter]
-                  (let [tails (map (fn [s] (str s letter)) (conj acc.tails ""))]
-                    {:tails tails
-                     :hit (if acc.hit true (> (count (filter (fn [s] (= s query)) tails)) 0))}))
-                {:tails [] :hit (= query "")} task.letters)]
-    result.hit))
+  (>= (index-of task.title query) 0))
 
 (signature view (-> Model View))
 (define view [model]
   (let [visible (filter (fn [task] (matches model.query task)) model.tasks)
         done (filter (fn [task] task.done) visible)]
     (reduce (fn [widgets task]
-              (let [name (reduce (fn [a b] (str a b)) "" task.letters)]
-                (conj widgets (toggle task.id
-                  (if (= model.selected task.id) (str name "  ·  selected") name)
-                  task.done))))
+              (conj widgets (toggle task.id
+                (if (= model.selected task.id) (str task.title "  ·  selected") task.title)
+                task.done)))
             [(heading "count" (str (str "Tasks   " (count done))
                                    (str " / " (str (count visible) " complete"))))
              (field "search" "Search tasks" model.query)]

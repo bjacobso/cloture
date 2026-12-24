@@ -17,13 +17,19 @@ const library = `(import "./preludes/sequence.lisp" :as seq)
 (define frequencies-by seq/frequencies-by)
 (define group-by seq/group-by)`;
 
-export function uiProject(name, source, prelude, sequence="") {
+export function uiProject(name, source, prelude, sequence="", textLibrary="") {
   const files = [
     {path:"/ui.lisp", source:prelude},
     {path:`/${name}.lisp`, source},
     {path:"/contract.lisp", source:contract}
   ];
   const preludes = ["/ui.lisp", `/${name}.lisp`];
+  if (textLibrary) {
+    files.push({path:"/preludes/text.lisp", source:textLibrary},
+      {path:"/search.lisp", source:`(import "./preludes/text.lisp" :as text)
+(define index-of text/index-of)`});
+    preludes.unshift("/search.lisp");
+  }
   if (sequence) {
     files.push({path:"/preludes/sequence.lisp", source:sequence}, {path:"/library.lisp", source:library});
     preludes.unshift("/library.lisp");
@@ -44,7 +50,7 @@ function fields(record, names) {
 
 // This is the expanded type returned by inspecting the original task init.
 // Only this known type can enter the generated contract.
-const oldTasks = "{:query String :selected String :tasks (Vector {:id String :letters (Vector String) :done Bool})}";
+const oldTasks = "{:query String :selected String :tasks (Vector {:id String :title String :done Bool})}";
 function checkModel(name, model, extended=false) {
   if (name === "light" && typeof model === "boolean") return;
   const keys = ["query","selected","tasks"];
@@ -52,9 +58,8 @@ function checkModel(name, model, extended=false) {
   if (name === "tasks" && fields(model, keys) &&
       typeof model.query === "string" && typeof model.selected === "string" &&
       Array.isArray(model.tasks) && model.tasks.every(t =>
-        fields(t, ["id","letters","done"]) && typeof t.id === "string" &&
-        typeof t.done === "boolean" && Array.isArray(t.letters) &&
-        t.letters.every(s => typeof s === "string"))) return;
+        fields(t, ["id","title","done"]) && typeof t.id === "string" &&
+        typeof t.done === "boolean" && typeof t.title === "string")) return;
   throw new Error("Unsupported workspace model");
 }
 function slice(bytes, start, end) {
@@ -78,14 +83,15 @@ function view(session, model) {
 
 // Keep source revisions and one session with the active module graph.
 export class Workspace {
-  constructor(openSession, prelude, name, sequence="") {
+  constructor(openSession, prelude, name, sequence="", textLibrary="") {
     Object.assign(this, {openSession, prelude, name, revisions:[], transitions:[], index:-1, log:[]});
     this.sequence = sequence;
+    this.textLibrary = textLibrary;
   }
   get source() { return this.revisions[this.index]; }
 
   dependencies() {
-    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence)));
+    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence, this.textLibrary)));
   }
 
   async snapshot() {
@@ -127,7 +133,7 @@ export class Workspace {
         checkModel(this.name,edge.after,true);
       }
     }
-    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence);
+    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.textLibrary);
     staged.revisions = data.revisions;
     staged.transitions = data.transitions ?? data.revisions.map(() => null);
     staged.model = data.model;
@@ -144,7 +150,7 @@ export class Workspace {
   }
 
   load(session, source) {
-    session.project(uiProject(this.name, source, this.prelude, this.sequence));
+    session.project(uiProject(this.name, source, this.prelude, this.sequence, this.textLibrary));
   }
 
   async apply(source, {reset=false, index, retain=false, migrate=false} = {}) {
@@ -152,7 +158,7 @@ export class Workspace {
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       let model, rows;
-      const bundle = uiProject(this.name,source,this.prelude,this.sequence);
+      const bundle = uiProject(this.name,source,this.prelude,this.sequence,this.textLibrary);
       const previous = this.model;
       const edge = index === undefined || retain ? null : this.transitions[Math.max(index,this.index)];
       if (migrate) {

@@ -11,7 +11,7 @@ rune = root / "experiments/rune/target/debug/forma-rune"
 lib = root / "build/libforma-v1.dylib"
 png = root / "build/blood-ui/compare.png"
 cases = {
-    "Blood": ([blood, "experiments/ui/ui.lisp", "experiments/ui/tasks.lisp",
+    "Blood": ([blood, "build/blood-ui/ui.lisp", "experiments/ui/tasks.lisp",
                "--headless-render", png, "--frames", "1"], [blood]),
     "Rune": ([rune, "--snap", png, "--settle"], [rune, lib]),
 }

@@ -1,6 +1,7 @@
 # Forma on Rune: native session experiment
 
-The Rust executable loads [ui.lisp](../ui/ui.lisp) and a Forma application at startup.
+The Rust executable embeds [text.lisp](../../preludes/text.lisp) and loads
+[ui.lisp](../ui/ui.lisp) and a Forma application at startup.
 [tasks.lisp](../ui/tasks.lisp) owns the tasks, substring search, count, widget order
 and completion toggles. [light.lisp](../ui/light.lisp) exercises the same host with
 a Boolean model. Edit either file and relaunch the same executable.

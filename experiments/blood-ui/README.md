@@ -6,7 +6,7 @@ build needs network access for the pinned Blood packages.
 
 ```sh
 sh experiments/blood-ui/build.sh
-build/forma-ui experiments/ui/ui.lisp experiments/ui/tasks.lisp --watch
+build/forma-ui build/blood-ui/ui.lisp experiments/ui/tasks.lisp --watch
 build/forma-ui experiments/ui/ui.lisp experiments/ui/light.lisp
 ```
 
@@ -22,7 +22,7 @@ without carrying state forward. There is no automatic migration.
 
 ## How it works
 
-The build stages a separate entry point and manifest in `build/blood-ui`.
+The build stages a separate entry point, manifest and combined text and UI prelude in `build/blood-ui`.
 This keeps UI dependencies out of the standard Forma package. The executable
 calls `load_script` and `call_script` directly. No Rust toolchain, C session
 protocol, JavaScript runtime or separate Forma library is required.

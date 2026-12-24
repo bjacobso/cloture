@@ -146,10 +146,10 @@ async function asset(path) {
 }
 
 try {
-  const [module, prelude, tasks, light, sequence] = await Promise.all(
-    ["session.wasm","ui.lisp","tasks.lisp","light.lisp","sequence.lisp"].map(asset));
+  const [module, prelude, tasks, light, sequence, textLibrary] = await Promise.all(
+    ["session.wasm","ui.lisp","tasks.lisp","light.lisp","sequence.lisp","text.lisp"].map(asset));
   for (const [name,text] of Object.entries({tasks,light})) {
-    const app = new Workspace(() => createSession(module), prelude, name, sequence);
+    const app = new Workspace(() => createSession(module), prelude, name, sequence, name === "tasks" ? textLibrary : "");
     await app.apply(text);
     apps.set(name, app);
   }

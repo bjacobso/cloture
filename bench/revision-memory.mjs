@@ -42,7 +42,7 @@ assert.match(execFileSync("./forma",["repl"],{input,encoding:"utf8"}),
 
 const read = path => readFileSync(path,"utf8");
 const app = new Workspace(() => createSession(module), read("experiments/ui/ui.lisp"),
-  "tasks",read("preludes/sequence.lisp"));
+  "tasks",read("preludes/sequence.lisp"),read("preludes/text.lisp"));
 const tasks = read("experiments/ui/tasks.lisp");
 try {
   for (let i=0; i<35; i++) await app.apply(tasks.replace("Tasks   ",`Tasks ${i}   `));

@@ -9,7 +9,7 @@ import {createSession} from "../../wasm/session.mjs";
 const read = path => readFileSync(path,"utf8");
 const module = await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
 const open = () => new Workspace(() => createSession(module), read("experiments/ui/ui.lisp"),
-  "tasks", read("preludes/sequence.lisp"));
+  "tasks", read("preludes/sequence.lisp"), read("preludes/text.lisp"));
 const app = open();
 const event = {target:"book",value:""};
 const state = () => JSON.stringify([app.index,app.revisions,app.rows,app.model]);

@@ -29,6 +29,22 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2b. [Text finding](findings/0010-text.md). The new
+`matches` first failed at `tasks.lisp:13:8` with unbound `index-of`.
+`node bench/text.mjs` passed 37 cases per Blood target. `wc -l
+preludes/text.lisp experiments/ui/tasks.lisp bench/text.mjs` gives 92
+library lines, 37 task lines (−8) and 40 test lines. No new Blood or
+expense lines. Case conversion is ASCII; the changed dependencies reject
+old task snapshots. `node scripts/gate.mjs` passed before and after
+(213 per target). `node experiments/web/verify.mjs` and `node
+experiments/web/snapshots.mjs` passed. `sh experiments/blood-ui/build.sh`
+then `python3 experiments/blood-ui/verify.py` passed eight snapshots.
+After `node scripts/build-native.mjs`, `node bench/revision-memory.mjs 60`
+passed all 29 undo steps, `python3 bench/native.py` passed ten tests and
+`cargo test --locked --no-default-features --lib` in `experiments/rune`
+passed native transitions. `node bench/sessions.mjs`, `node bench/expenses.mjs`
+and `node bench/lending.mjs` also passed.
+
 2026-12-24 · APP-2a. `./forma check examples/expenses/scan.lisp` first
 stopped at `6:6: unbound symbol chars`. D2 now decomposes a string into
 Unicode scalar strings. This allocates the entire vector even to read a

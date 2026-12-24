@@ -157,6 +157,13 @@ pub struct App {
 impl App {
     pub fn load(path: &Path) -> Result<Self> {
         let mut session = Session::open()?;
+        // The session loader accepts definitions without module directives.
+        let text = include_str!("../../../preludes/text.lisp")
+            .lines()
+            .filter(|line| !line.starts_with("(export "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        session.exchange("load", "text.lisp", &text, &[])?;
         for p in [
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/ui.lisp"),
             path.to_owned(),

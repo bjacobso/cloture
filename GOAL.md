@@ -95,6 +95,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
 | Quoted import row, task search | Inspect arbitrary strings | `chars` (APP-2a) | 35 | 6 app | `str` builds strings and `=` compares whole values. Neither can extract an unknown field. The task list required pre-split input. |
+| Task search, import fields | Search, split, case, integers | `text.lisp` | 0 | 92 library | [Scalar positions and ASCII case](findings/0010-text.md); task list −8 lines |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -102,7 +103,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-2a. Text inspection.** [D2](SPEC.md#d2--vectors) defines `chars`, scalar positions and invalid indices. Six new fixtures passed on all three implementations.
 
-- [ ] **APP-2b. Text. Finding.** Write `preludes/text.lisp` over those primitives with `split`, `join`, `trim`, `index-of`, `slice`, `starts-with?`, `ends-with?`, `upper`, `lower`, `pad-left`, `parse-int` and `format-int`. **Accept:** library tests for empty input, no match and repeated separators; the task list stores titles as plain strings and its `matches` uses the library; the note reports the primitive count and what a pure-library version without them would have cost.
+- [x] **APP-2b. Text. Finding.** [One primitive for twelve operations](findings/0010-text.md). `node bench/text.mjs` passes 37 cases per target. Task titles are strings and `matches` uses `index-of`.
 
 - [ ] **APP-3. Keyed collections. Finding.** Records have literal keys only. Write `preludes/dict.lisp` and `preludes/set.lisp` with keys computed at run time (`dict-get`, `dict-put`, `dict-remove`, `dict-keys`, `dict-merge-with`, membership, union) and `sort-by` in `preludes/sequence.lisp`, first as plain Forma over vectors. Measure them at 10, 1,000 and 100,000 entries on native and Wasm with time and logical budget. Only then decide whether a primitive is justified. **Accept:** the types infer without annotations at use sites; the measurements are in the note; `group-by` and `frequencies` in the sequence library are rebuilt on the dictionary if that is faster.
 
@@ -221,7 +222,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21 pending journeys; scalar scan of the quoted row; 25 primitives, 217 library lines | Text library and task search (APP-2b) |
+| Expense desk · RQ5 | 21 pending journeys; quoted row scan and task search; 25 primitives, 309 library lines | Keyed collections (APP-3) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
