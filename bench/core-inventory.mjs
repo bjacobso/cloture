@@ -15,10 +15,10 @@ const variants = section(core,"enum Core {","}").replace(/\([^)]*\)/g,"")
   .split(",").map(s => s.trim()).filter(Boolean);
 const table = section(doc,"| Core variant","| Classification");
 assert.deepEqual(rows(table).slice(1),variants);
-const recognized = section(core,"pub fn core_expr","// A plan");
+const recognized = section(core,"pub fn core_expr","\n}");
 for (const tag of variants) assert.ok(recognized.includes(`.${tag}`),tag);
-for (const text of [recognized,section(read("effects.blood"),"fn action_form","}"),
-  section(read("syntax_tree.blood"),"fn tree_op","}")]) {
+for (const text of [recognized,section(read("effects.blood"),"fn action_op","pub fn action_form"),
+  section(read("syntax_tree.blood"),"fn tree_op","pub fn infer_tree")]) {
   for (const [,op] of text.matchAll(/(?:op|s|key) == "([^"]+)"/g))
     assert.ok(names(table).includes(op),op);
 }
@@ -39,5 +39,16 @@ for (const [file,start,end] of [
     assert.ok(!primitives.includes(name),`${file}: dispatch on ${name}`);
 }
 const forms = variants.filter(v => v !== "Invalid").length;
+// Quoted syntax is data; tests and the expansion pass use written names.
+// Executing or inferring an action/tree operation must use its tag.
+for (const [file,start,end] of [
+  ["actions.blood","priv fn eval_action","priv fn scoped_reply"],
+  ["effects.blood","priv fn infer_action",null],
+  ["syntax_tree.blood","pub fn infer_tree","test \"syntax selection"],
+  ["emit_effects.blood","priv fn emit_action",null]
+]) {
+  const body=section(read(file),start,end);
+  assert.doesNotMatch(body,/(?:\bop|\.kind)\s*[!=]=\s*"|nodes\[xs\[0\]\]\.text/,file);
+}
 assert.ok(read("GOAL.md").includes(`| ${forms} | ${primitives.length} |`));
 console.log(`${forms} expression variants, ${primitives.length} primitives`);

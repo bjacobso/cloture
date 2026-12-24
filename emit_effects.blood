@@ -2,11 +2,10 @@ namespace forma
 
 // Lowered do! and catch already contain lexical continuations. Construct
 // those closures now, but invoke them only when the action is performed.
-priv fn emit_action(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+priv fn emit_action(nodes: Vec<Node>, id: u64, op: ActionOp, mut globals: Target, locals: Map<str, str>,
                     level: u64, site: str) -> str fails { Problem } {
     let xs = nodes[id].children
-    let op = nodes[xs[0]].text
-    let end = if op == "F#catch" { 3 } else { xs.len() }
+    let end = if op is .Catch { 3 } else { xs.len() }
     let src = "{ scratch(mut budget, $site, ${(end - 1) * 32}, \"effect arguments\")?\n"
     let args: Vec<str> = []
     for i in 1..end {
@@ -15,14 +14,19 @@ priv fn emit_action(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<
         src.push("let $label = $code\n")
         args.push(label)
     }
-    if op == "run-effect" {
+    if op is .Run {
         globals.runs_effects = true
         src.push("let outcome$id = perform(${args[0]}, [], false, depth + ${level + 1}, $site, ${global_argument(globals)}mut budget)?\n")
         src.push("if !outcome$id.error.is_empty() { fail Problem { message: diagnostic($site, \"unhandled $${outcome$id.error}\") } }\n")
         return "${src}outcome$id.value }"
     }
-    let key = if op == "F#catch" { nodes[xs[3]].text.clone() } else { "" }
-    "${src}action(${location(op)}, ${location(key)}, [${std.text.join(args, ", ")}], $site) }"
+    let key = if op is .Catch { nodes[xs[3]].text.clone() } else { "" }
+    let tag = match op {
+        .Succeed => ".Succeed", .Fail => ".Fail", .Provide => ".Provide", .Handle => ".Handle",
+        .Bind => ".Bind", .Catch => ".Catch", .Scope => ".Scope", .Request => ".Request",
+        .Run => fail Problem { message: "unexpected run-effect constructor" }
+    }
+    "${src}action($tag, ${location(key)}, [${std.text.join(args, ", ")}], $site) }"
 }
 
 // Only the outer host invocation may fall back to the granted dispatcher.
@@ -56,13 +60,13 @@ priv fn effect_runtime(globals: Target) -> str {
         let at = a.at
         tick(mut budget, cancel, at, depth, 32, "effect execution")?
         let args = a.args
-        if a.kind == "succeed" || a.kind == "fail" {
+        if a.kind is .Succeed || a.kind is .Fail {
             copy_cost(mut budget, at, args[0])?
-            if a.kind == "succeed" { return Outcome { value: args[0].clone() } }
+            if a.kind is .Succeed { return Outcome { value: args[0].clone() } }
             let .Tagged(tag) = args[0] else { fail Problem { message: "$$at: expected a declared error" } }
             return Outcome { value: args[0].clone(), error: tag.key.clone() }
         }
-        if a.kind == "F#scope" {
+        if a.kind is .Scope {
             let acquired = perform(args[0], providers, external, depth + 1, at, ${masked}mut budget)?
             if !acquired.error.is_empty() {
                 if cancel.load(std.sync.Ordering.Acquire) { fail Problem { message: "$$at: execution cancelled" } }
@@ -76,11 +80,11 @@ priv fn effect_runtime(globals: Target) -> str {
             if !closed.error.is_empty() { return closed }
             return done
         }
-        if a.kind == "provide" || a.kind == "handle" {
+        if a.kind is .Provide || a.kind is .Handle {
             let .Record(fields) = materialize(budget.versions, args[0]) else { fail Problem { message: "$$at: expected provider record" } }
             let scope = outer_frames(providers, providers.len(), at, mut budget)?
             frame_cost(mut budget, at, fields)?
-            let effectful = a.kind == "handle"
+            let effectful = a.kind is .Handle
             scope.push(HandlerFrame { fields: fields.clone(), effectful })
             let done = perform(args[1], scope, external, depth + 1, at, ${values}mut budget)?
             if !effectful || done.error.is_empty() { return done }
@@ -89,7 +93,7 @@ priv fn effect_runtime(globals: Target) -> str {
             let next = invoke_item(recover, [done.value.clone()], false, at, depth + 1, ${values}mut budget)?
             return perform(next, providers, external, depth + 1, at, ${values}mut budget)?
         }
-        if a.kind == "request" {
+        if a.kind is .Request {
             if budget.limits.requests == 0 { fail Problem { message: "$$at: service request budget exhausted", exhausted: true } }
             budget.limits.requests -= 1
             let key = ":$${a.key}"
@@ -107,8 +111,8 @@ priv fn effect_runtime(globals: Target) -> str {
             fail Problem { message: "$$at: missing provider $${a.key}" }
         }
         let previous = perform(args[0], providers, external, depth + 1, at, ${values}mut budget)?
-        if a.kind == "F#bind" && !previous.error.is_empty() { return previous }
-        if a.kind == "F#catch" && previous.error != a.key { return previous }
+        if a.kind is .Bind && !previous.error.is_empty() { return previous }
+        if a.kind is .Catch && previous.error != a.key { return previous }
         copy_cost(mut budget, at, previous.value)?
         let next = invoke_item(args[1], [previous.value.clone()], false, at, depth + 1, ${values}mut budget)?
         perform(next, providers, external, depth + 1, at, ${values}mut budget)?

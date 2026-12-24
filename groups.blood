@@ -24,7 +24,7 @@ priv fn dependencies(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, 
         }
         return
     }
-    if forma.form_head(nodes, id) == "quote" { return }
+    if nodes[id].core is .Quote { return }
     for child in n.children { dependencies(mut solver, nodes, child, source, positions, mut uses, mut callers)? }
 }
 

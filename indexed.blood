@@ -2,8 +2,8 @@ namespace forma.checker
 
 priv fn infer_definition(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, rhs: u64,
                          annotation: Option<u64>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
-    if solver.indexed && annotation is .Some(id) && forma.form_head(nodes, rhs) == "fn" &&
-        nodes[rhs].children.len() == 3 && forma.form_head(nodes, nodes[rhs].children[2]) == "match" {
+    if solver.indexed && annotation is .Some(id) && nodes[rhs].core is .Lambda(_, body) &&
+        nodes[body].core is .Match {
         let spec = nodes[id].children[2]
         if forma.form_head(nodes, spec) == "->" {
             let names: Set<str> = Set.new()

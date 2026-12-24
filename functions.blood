@@ -28,7 +28,7 @@ namespace forma.evaluator
 pub fn closure(nodes: Vec<forma.Node>, params_id: u64, body: u64,
                 locals: Map<str, forma.Value>, limit: u64) -> forma.Value fails { forma.Problem } {
     let vector = nodes[params_id]
-    if vector.text != "[" { fail forma.problem_at(vector.at, "expected parameter vector", .General) }
+    if !(vector.core is .Vector) { fail forma.problem_at(vector.at, "expected parameter vector", .General) }
     let params: Vec<str> = []
     let rest = forma.rest_parameter(nodes, vector)?
     for p in vector.children {
@@ -100,7 +100,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
     }
     if f is .Operation(op) {
         forma.reserve_values(mut budget, args, at)?
-        return .Action(forma.Action { kind: "request", key: op.key.clone(), args: args.clone(), at: at.clone() })
+        return .Action(forma.Action { kind: .Request, key: op.key.clone(), args: args.clone(), at: at.clone() })
     }
     if f is .Constructor(c) {
         forma.reserve_values(mut budget, args, at)?

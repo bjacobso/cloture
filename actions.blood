@@ -3,7 +3,7 @@ namespace forma
 // Effects are inert values until run-effect or explicit invocation by a host.
 // A Lisp run-effect expression never inherits ambient host services.
 pub struct Action {
-    kind: str
+    kind: ActionOp
     key: str = ""
     args: Vec<Value>
     at: str
@@ -15,29 +15,27 @@ pub struct HandlerFrame { fields: Map<str, Value>, effectful: bool }
 namespace forma.evaluator
 
 priv fn eval_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, locals: Map<str, forma.Value>,
-                    limit: u64, depth: u64, id: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+                    limit: u64, depth: u64, id: u64, op: forma.ActionOp, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
     let n = nodes[id]
     let xs = n.children
-    let op = nodes[xs[0]].text
-    let arity: u64 = if op == "F#catch" || op == "F#scope" { 4 } else if op == "provide" || op == "handle" || op == "F#bind" { 3 } else { 2 }
-    if xs.len() != arity { fail forma.problem_at(n.at, "wrong effect arity", .General) }
+    if xs.len() != forma.action_width(op) { fail forma.problem_at(n.at, "wrong effect arity", .General) }
     let args: Vec<forma.Value> = []
-    let end = if op == "F#catch" { 3 } else { xs.len() }
+    let end = if op is .Catch { 3 } else { xs.len() }
     forma.scratch(mut budget.temporary_bytes, end - 1, 32, n.at, "effect arguments")?
     for i in 1..end {
         let value = eval(nodes, xs[i], globals, locals, limit, depth + 1, mut budget, cancel)?
-        if i == 1 && (op == "provide" || op == "handle") && value is .Snapshot(s) {
+        if i == 1 && (op is .Provide || op is .Handle) && value is .Snapshot(s) {
             args.push(forma.flatten(budget.versions, s))
         } else { args.push(value) }
     }
-    if op == "run-effect" {
+    if op is .Run {
         let host = forma.Dispatch {}
         let result = perform_action(nodes, globals, args[0], [], depth + 1, n.at, mut host, mut budget, cancel)?
         if !result.error.is_empty() { fail forma.problem_at(n.at, "unhandled ${result.error}", .General) }
         return result.value
     }
-    let key = if op == "F#catch" { nodes[xs[3]].text.clone() } else { "" }
-    .Action(forma.Action { kind: op.clone(), key, args, at: n.at.clone() })
+    let key = if op is .Catch { nodes[xs[3]].text.clone() } else { "" }
+    .Action(forma.Action { kind: op, key, args, at: n.at.clone() })
 }
 
 priv fn outer_frames(providers: Vec<forma.HandlerFrame>, count: u64, at: str, mut budget: forma.Budget) -> Vec<forma.HandlerFrame> fails { forma.Problem } {
@@ -66,16 +64,16 @@ pub fn perform_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, 
     forma.scratch(mut budget.temporary_bytes, 1, 32, at, "effect execution")?
     forma.reserve(mut budget, 32, at)?
     let args = action.args
-    if action.kind == "succeed" {
+    if action.kind is .Succeed {
         forma.reserve_value(mut budget, args[0], at)?
         return forma.Outcome { value: args[0].clone() }
     }
-    if action.kind == "fail" {
+    if action.kind is .Fail {
         let .Tagged(tag) = args[0] else { fail forma.problem_at(at, "expected a declared error", .General) }
         forma.reserve_value(mut budget, args[0], at)?
         return forma.Outcome { value: args[0].clone(), error: tag.key.clone() }
     }
-    if action.kind == "F#scope" {
+    if action.kind is .Scope {
         // Mask both the dispatch token and ambient compiler/runtime polls.
         // The caller's flag is never cleared. Failed acquisition owns nothing.
         // Rebinding Checkpoint around recursive evaluation specializes a
@@ -97,11 +95,11 @@ pub fn perform_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, 
         if !closed.error.is_empty() { return closed }
         return done
     }
-    if action.kind == "provide" || action.kind == "handle" {
+    if action.kind is .Provide || action.kind is .Handle {
         let .Record(fields) = args[0] else { fail forma.problem_at(at, "expected provider record", .General) }
         let scope = outer_frames(providers, providers.len(), at, mut budget)?
         forma.reserve_frame(mut budget, fields, at)?
-        let effectful = action.kind == "handle"
+        let effectful = action.kind is .Handle
         scope.push(forma.HandlerFrame { fields: fields.clone(), effectful })
         let done = perform_action(nodes, globals, args[1], scope, depth + 1, at, mut host, mut budget, cancel)?
         if !effectful || done.error.is_empty() { return done }
@@ -110,7 +108,7 @@ pub fn perform_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, 
         let next = apply(nodes, globals, at, recover, [done.value.clone()], depth + 1, mut budget, cancel)?
         return perform_action(nodes, globals, next, providers, depth + 1, at, mut host, mut budget, cancel)?
     }
-    if action.kind == "request" {
+    if action.kind is .Request {
         if budget.requests == 0 { fail forma.problem_at(at, "service request budget exhausted", .Budget) }
         budget.requests -= 1
         let key = ":${action.key}"
@@ -127,8 +125,8 @@ pub fn perform_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, 
         return forma.dispatch_request(mut host, action, mut budget, cancel)?
     }
     let previous = perform_action(nodes, globals, args[0], providers, depth + 1, at, mut host, mut budget, cancel)?
-    if action.kind == "F#bind" && !previous.error.is_empty() { return previous }
-    if action.kind == "F#catch" && previous.error != action.key { return previous }
+    if action.kind is .Bind && !previous.error.is_empty() { return previous }
+    if action.kind is .Catch && previous.error != action.key { return previous }
     forma.reserve_value(mut budget, previous.value, at)?
     let next = apply(nodes, globals, at, args[1], [previous.value.clone()], depth + 1, mut budget, cancel)?
     perform_action(nodes, globals, next, providers, depth + 1, at, mut host, mut budget, cancel)?

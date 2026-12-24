@@ -64,40 +64,47 @@ pub fn stage_syntax(mut nodes: Vec<Node>, id: u64, level: u64, mut walk: Walk) -
     node(mut nodes, if level > 0 { "(" } else { n.text.clone() }, n.at, parts)
 }
 
-priv fn tree_op(key: str) -> bool {
-    key == "F#input" || key == "F#build" || key == "F#syntax-kind" ||
-        key == "F#syntax-token" || key == "F#syntax-children" || key == "F#syntax-error"
+@derive(Copy)
+pub enum TreeOp { Input, Build, Splice, Kind, Token, Children, Error }
+
+priv fn tree_op(key: str) -> Option<TreeOp> {
+    if key == "F#input" { return .Some(.Input) }
+    if key == "F#build" { return .Some(.Build) }
+    if key == "F#splice" { return .Some(.Splice) }
+    if key == "F#syntax-kind" { return .Some(.Kind) }
+    if key == "F#syntax-token" { return .Some(.Token) }
+    if key == "F#syntax-children" { return .Some(.Children) }
+    if key == "F#syntax-error" { return .Some(.Error) }
+    .None
 }
 
-pub fn infer_tree(mut solver: Solver, nodes: Vec<Node>, env: Map<str, Scheme>, xs: Vec<u64>) -> Ty needs { Checkpoint } fails { Problem } {
-    let op = nodes[xs[0]].text
+pub fn infer_tree(mut solver: Solver, nodes: Vec<Node>, env: Map<str, Scheme>, xs: Vec<u64>, op: TreeOp) -> Ty needs { Checkpoint } fails { Problem } {
     let tree = forma.checker.atom("F#Syntax")
-    if op == "F#input" { return tree }
-    let start: u64 = if op == "F#build" { 2 } else { 1 }
-    let end = if op == "F#syntax-error" { 2 } else { xs.len() }
+    if op is .Input { return tree }
+    let start: u64 = if op is .Build { 2 } else { 1 }
+    let end = if op is .Error { 2 } else { xs.len() }
     let trees = forma.checker.vector_of(tree.clone())
     for i in start..end {
-        let splice = form_head(nodes, xs[i]) == "F#splice"
+        let splice = nodes[xs[i]].core is .SyntaxOp(.Splice)
         let arg = if splice { nodes[xs[i]].children[1] } else { xs[i] }
         let actual = forma.checker.infer(mut solver, nodes, env, arg)?
         if splice { forma.checker.unify(mut solver, trees, actual, nodes[arg].at)? }
         else { forma.checker.unify(mut solver, tree, actual, nodes[arg].at)? }
     }
-    if op == "F#syntax-error" { return forma.checker.fresh(mut solver) }
-    if op == "F#build" { return tree }
-    if op == "F#syntax-children" { return forma.checker.vector_of(tree) }
+    if op is .Error { return forma.checker.fresh(mut solver) }
+    if op is .Build { return tree }
+    if op is .Children { return forma.checker.vector_of(tree) }
     forma.checker.atom("String")
 }
 
-pub fn eval_tree(nodes: Vec<Node>, xs: Vec<u64>, globals: Map<str, Binding>, locals: Map<str, Value>,
+pub fn eval_tree(nodes: Vec<Node>, xs: Vec<u64>, op: TreeOp, globals: Map<str, Binding>, locals: Map<str, Value>,
                   limit: u64, depth: u64, mut budget: Budget, cancel: Atomic<bool>) -> Value needs { Checkpoint } fails { Problem } {
-    let op = nodes[xs[0]].text
     let at = nodes[xs[0]].at
-    if op == "F#input" { return .Tree(Tree { id: xs[1] }) }
+    if op is .Input { return .Tree(Tree { id: xs[1] }) }
     let items: Vec<Value> = []
-    if op == "F#build" {
+    if op is .Build {
         for i in 2..xs.len() {
-            let splice = form_head(nodes, xs[i]) == "F#splice"
+            let splice = nodes[xs[i]].core is .SyntaxOp(.Splice)
             let arg = if splice { nodes[xs[i]].children[1] } else { xs[i] }
             let value = forma.evaluator.eval(nodes, arg, globals, locals, limit, depth + 1, mut budget, cancel)?
             if splice {
@@ -126,17 +133,17 @@ pub fn eval_tree(nodes: Vec<Node>, xs: Vec<u64>, globals: Map<str, Binding>, loc
     let value = forma.evaluator.eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
     let .Tree(t) = value else { fail problem_at(at, "expected syntax argument", .General) }
     let n = nodes[t.id]
-    if op == "F#syntax-error" {
+    if op is .Error {
         let msg = nodes[xs[2]].text
         reserve(mut budget, msg.len(), at)?
         let site = if t.generated { budget.syntax_site.clone() } else { n.at.clone() }
         fail Problem { message: "$site: syntax error: ${msg[1..msg.len()]}", syntax_site: true }
     }
-    if op == "F#syntax-kind" {
+    if op is .Kind {
         return .Text(if n.text == "(" { "list" } else if n.text == "[" { "vector" }
                      else if n.text == "{" { "record" } else { "atom" })
     }
-    if op == "F#syntax-token" {
+    if op is .Token {
         if n.text == "(" || n.text == "[" || n.text == "{" {
             let site = if t.generated { budget.syntax_site.clone() } else { n.at.clone() }
             fail Problem { message: "$site: syntax-token requires an atom", syntax_site: true }

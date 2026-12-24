@@ -192,7 +192,7 @@ pub fn detach(pool: Vec<Version>, v: Value) -> Value {
         .Record(fields) => .Record(detach_fields(pool, fields)),
         .Vector(items) => .Vector(detach_items(pool, items)),
         .Tagged(t) => .Tagged(Tagged { key: t.key.clone(), family: t.family.clone(), values: detach_items(pool, t.values) }),
-        .Action(a) => .Action(Action { kind: a.kind.clone(), key: a.key.clone(), at: a.at.clone(),
+        .Action(a) => .Action(Action { kind: a.kind, key: a.key.clone(), at: a.at.clone(),
                                       args: detach_items(pool, a.args) }),
         .Function(c) => .Function(Closure { params: c.params.clone(), rest: c.rest.clone(), body: c.body,
                                            limit: c.limit, captured: detach_fields(pool, c.captured) }),

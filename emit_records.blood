@@ -39,7 +39,9 @@ priv fn collection_runtime() -> str {
     priv struct Function { code: str, captured: Vec<Saved>, arity: u64, variadic: bool }
     priv struct Constructor { key: str, arity: u64 }
     priv struct Tag { key: str, values: Vec<Item> }
-    priv struct Action { kind: str, key: str, args: Vec<Item>, at: str }
+    @derive(Copy)
+    priv enum ActionOp { Succeed, Fail, Provide, Handle, Bind, Catch, Scope, Request }
+    priv struct Action { kind: ActionOp, key: str, args: Vec<Item>, at: str }
     priv enum Item {
         Unit, Operation(Constructor), Action(Action),
         Int(i64), Bool(bool), Key(str), Text(str), Symbol(str), Record(Map<str, Item>), Vector(Vec<Item>),
@@ -55,8 +57,8 @@ priv fn collection_runtime() -> str {
     priv fn operation(key: str, arity: u64) -> Item {
         .Operation(Constructor { key: key.clone(), arity })
     }
-    priv fn action(kind: str, key: str, move args: Vec<Item>, at: str) -> Item {
-        .Action(Action { kind: kind.clone(), key: key.clone(), args, at: at.clone() })
+    priv fn action(kind: ActionOp, key: str, move args: Vec<Item>, at: str) -> Item {
+        .Action(Action { kind, key: key.clone(), args, at: at.clone() })
     }
     priv fn constructor(key: str, arity: u64) -> Item {
         .Constructor(Constructor { key: key.clone(), arity })

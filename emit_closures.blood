@@ -20,7 +20,7 @@ priv fn needs_items(nodes: Vec<Node>, checked: Checked) -> bool {
     }
     for id in checked.types.keys_view() {
         if checked.types.get_view(id) is .Some(t) {
-            if t.tag() == "String" || t is .Effect(_) || t.tag() == "Unit" || form_head(nodes, id) == "run-effect" { return true }
+            if t.tag() == "String" || t is .Effect(_) || t.tag() == "Unit" || nodes[id].core is .Action(.Run) { return true }
             if t is .Record(_) || t is .Vector(_) || t is .Variadic(_) || t is .Optional(_) || t is .Nullable(_) { return true }
             if t is .Arrow(_) {
                 if !direct.contains(id) { return true }
@@ -113,7 +113,7 @@ priv fn emit_dispatch(globals: Target) -> str {
                     fail Problem { message: "$$at: arity mismatch: expected $${op.arity}, got $${args.len()}" }
                 }
                 for x in args { copy_cost(mut budget, at, x)? }
-                return action("request", op.key, args.clone(), at)
+                return action(.Request, op.key, args.clone(), at)
             }
             if f is .Constructor(c) {
                 if args.len() != c.arity {

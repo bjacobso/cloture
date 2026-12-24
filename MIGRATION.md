@@ -29,6 +29,20 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · CORE-3c. Action construction, execution and standalone
+generation use `ActionOp`. Blood code constructing `Action` directly
+must now supply an enum variant for `kind`. The syntax interpreter and
+checker use `TreeOp`, including for splices. `blood test` changes
+`succeed` to `fail` and `F#syntax-kind` to `F#syntax-token` after
+lowering. `node bench/core-inventory.mjs` checks the operation tables
+and guards against direct spelling comparisons in these consumers.
+Names, pattern binders, type syntax and quoted data still carry text;
+the dispatch checks cover executable expressions.
+The full gate passed 128 tests, clean lint, 207 fixtures per target and
+the standalone recovery example (42). `node bench/compare.mjs --baseline
+build/before-core3.wasm` against `3308559` gave 1.018× arithmetic, 1.027×
+closure, 1.018× record, 1.011× sumSquares and 0.990× fib10.
+
 2026-12-24 · CORE-3b. Lookup retains a fallback tag for each of the 24
 primitives and the two built-in optional names. Local and global bindings
 still take precedence. A test changes `count` to `first` after lowering

@@ -21,9 +21,29 @@ priv fn service_operations(nodes: Vec<Node>, id: u64) -> Vec<Operation> fails { 
     ops
 }
 
+@derive(Copy)
+pub enum ActionOp { Succeed, Fail, Provide, Handle, Run, Bind, Catch, Scope, Request }
+
+priv fn action_op(s: str) -> Option<ActionOp> {
+    if s == "succeed" { return .Some(.Succeed) }
+    if s == "fail" { return .Some(.Fail) }
+    if s == "provide" { return .Some(.Provide) }
+    if s == "handle" { return .Some(.Handle) }
+    if s == "run-effect" { return .Some(.Run) }
+    if s == "F#bind" { return .Some(.Bind) }
+    if s == "F#catch" { return .Some(.Catch) }
+    if s == "F#scope" { return .Some(.Scope) }
+    .None
+}
+
 pub fn action_form(s: str) -> bool {
-    s == "succeed" || s == "fail" || s == "provide" || s == "handle" || s == "run-effect" ||
-        s == "F#bind" || s == "F#catch" || s == "F#scope"
+    action_op(s).is_some()
+}
+
+pub fn action_width(op: ActionOp) -> u64 {
+    if op is .Catch || op is .Scope { return 4 }
+    if op is .Provide || op is .Handle || op is .Bind { return 3 }
+    2
 }
 
 // Both binding and recovery use an ordinary lexical closure. The evaluator
@@ -178,20 +198,18 @@ priv fn declare_operation(mut checker: forma.Checker, nodes: Vec<forma.Node>, op
     scheme
 }
 
-priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, id: u64) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, id: u64, op: forma.ActionOp) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
     let n = nodes[id]
     let at = n.at
     let xs = n.children
-    let op = nodes[xs[0]].text
-    let arity: u64 = if op == "F#catch" || op == "F#scope" { 4 } else if op == "provide" || op == "handle" || op == "F#bind" { 3 } else { 2 }
-    if xs.len() != arity { fail forma.problem_at(at, "wrong effect arity", .General) }
+    if xs.len() != forma.action_width(op) { fail forma.problem_at(at, "wrong effect arity", .General) }
     let errors: Set<str> = Set.new()
     let required: Set<str> = Set.new()
-    let target = if op == "provide" || op == "handle" { xs[2] } else { xs[1] }
+    let target = if op is .Provide || op is .Handle { xs[2] } else { xs[1] }
     let t = infer(mut solver, nodes, env, target)?
     let action = root(mut solver, t, at)?
-    if op == "succeed" { return effect(action, errors, required) }
-    if op == "fail" {
+    if op is .Succeed { return effect(action, errors, required) }
+    if op is .Fail {
         let .Some(def) = solver.definitions.lookup(action.tag()) else { fail forma.problem_at(at, "expected a declared error", .General) }
         if def.cases.len() != 1 || def.cases[0] != action.tag() {
             fail forma.problem_at(at, "expected a declared error", .General)
@@ -202,7 +220,7 @@ priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
     action = expect_action(mut solver, action, at)?
     let failures = action.child(1).to_owned()
     let operations = action.child(2).to_owned()
-    if op == "F#scope" {
+    if op is .Scope {
         let clauses: Vec<forma.Ty> = []
         for i in 2..4 {
             let hint = forma.HandlerHint.Clause([action.child(0).to_owned()])
@@ -214,18 +232,18 @@ priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
         let body = join_actions(mut solver, failures, operations, clauses[0], at)?
         return join_actions(mut solver, release.child(1).to_owned(), release.child(2).to_owned(), body, at)?
     }
-    if op == "run-effect" {
+    if op is .Run {
         if operations.arity() != 0 || failures.arity() != 0 {
             let text = signature(mut solver, action, at)?
             fail forma.problem_at(at, "unresolved effects: $text", .General)
         }
         return action.child(0).to_owned()
     }
-    if op == "handle" {
+    if op is .Handle {
         let handlers = infer_with_hint(mut solver, nodes, env, xs[1], .Handlers)?
         return infer_handlers(mut solver, handlers, action, nodes[xs[1]].at)?
     }
-    if op == "provide" {
+    if op is .Provide {
         let handlers = infer(mut solver, nodes, env, xs[1])?
         let fields = fields_of(mut solver, handlers, nodes[xs[1]].at)?
         if fields.tail.is_some() { fail forma.problem_at(at, "expected a closed provider record", .General) }
@@ -241,7 +259,7 @@ priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
     }
     let handler = infer(mut solver, nodes, env, xs[2])?
     let input = action.child(0).to_owned()
-    if op == "F#catch" {
+    if op is .Catch {
         let key = nodes[xs[3]].text
         failures = subtract_row(mut solver, failures, key, true, at)?
         if !solver.constructors.contains(key) { fail forma.problem_at(at, "unknown error $key", .General) }
@@ -251,7 +269,7 @@ priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
     // supplies the actual value. Keep diagnostics in that order.
     unify(mut solver, handler.child(0), input, at)?
     let output = expect_action(mut solver, handler.child(1), at)?
-    if op == "F#catch" { unify(mut solver, action.child(0), output.child(0), at)? }
+    if op is .Catch { unify(mut solver, action.child(0), output.child(0), at)? }
     join_actions(mut solver, failures, operations, output, at)?
 }
 

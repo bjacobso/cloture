@@ -42,7 +42,7 @@ priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: s
 priv fn infer_lambda(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>,
                      params: u64, body: u64, hint: forma.HandlerHint) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
     let vector = nodes[params]
-    if vector.text != "[" { fail forma.problem_at(vector.at, "expected parameter vector", .General) }
+    if !(vector.core is .Vector) { fail forma.problem_at(vector.at, "expected parameter vector", .General) }
     forma.scratch(mut solver.temporary, env.len(), 48, vector.at, "lambda scope")?
     forma.scratch(mut solver.temporary, vector.children.len(), 48, vector.at, "lambda parameters")?
     let scope = env.clone()
@@ -100,7 +100,7 @@ priv fn infer_record(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
         if !seen.insert(key.text.clone()) { fail forma.problem_at(key.at, "duplicate field ${key.text}", .General) }
         if i + 1 == xs.len() { fail forma.problem_at(key.at, "missing field value", .General) }
         let hint: forma.HandlerHint = .None
-        if handlers && forma.form_head(nodes, xs[i + 1]) == "fn" {
+        if handlers && nodes[xs[i + 1]].core is .Lambda(_, _) {
             let label = key.text[1..key.text.len()].clone()
             if solver.operations.get_view(label) is .Some(op) {
                 hint = .Clause(op.parts().slice(0, op.arity() - 1))
@@ -211,7 +211,7 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
     let n = nodes[id]
     let at = n.at
     let xs = n.children
-    if n.core is .SyntaxOp { return forma.infer_tree(mut solver, nodes, env, xs)? }
+    if n.core is .SyntaxOp(tree) { return forma.infer_tree(mut solver, nodes, env, xs, tree)? }
     if n.core is .Ascribe(_, _, floating) {
         let expected = read_type(mut solver, nodes, xs[2], Map.new())?
         let actual = infer(mut solver, nodes, env, xs[1])?
@@ -219,7 +219,7 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
         check_expected(mut solver, nodes, xs[1], expected, actual)?
         return expected
     }
-    if n.core is .Action { return infer_action(mut solver, nodes, env, id)? }
+    if n.core is .Action(action) { return infer_action(mut solver, nodes, env, id, action)? }
     if n.core is .Quote {
         if xs.len() != 2 { fail forma.problem_at(at, "quote expects one expression", .General) }
         return atom("Syntax")
@@ -418,7 +418,7 @@ priv fn check_program(mut checker: forma.Checker, mut nodes: Vec<forma.Node>, ro
                 continue
             }
             if checker.env.contains(key) { fail forma.problem_at(n.at, "duplicate definition $key", .General) }
-            let recursive = forma.form_head(nodes, xs[2]) == "fn"
+            let recursive = nodes[xs[2]].core is .Lambda(_, _)
             if recursive { forma.scratch(mut checker.solver.temporary, checker.env.len(), 48, n.at, "recursive scope")? }
             let scope = checker.env.clone()
             let assumed = fresh(mut checker.solver)

@@ -1,5 +1,5 @@
 import {execFileSync} from "node:child_process";
-import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import assert from "node:assert/strict";
@@ -24,5 +24,6 @@ if (import.meta.main) {
     [(f [7 8]) (g [7 8]) (count [7 8]) (op 1 2)
      (reduce + 0 [4 5]) (reduce - 9 [3])])`;
   assert.equal(compiled(source),"[2 7 42 3 9 6]");
-  console.log("Primitive slots, repeated references and shadowing passed");
+  assert.equal(compiled(readFileSync("examples/aot-effects.lisp","utf8")),"42");
+  console.log("Primitive slots, shadowing, effect recovery and providers passed");
 }

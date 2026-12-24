@@ -87,11 +87,11 @@ priv fn check_context(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64,
     if want is .Nullable(_) && (got.tag() == "Unit" || (!(got is .Variable(_)) && got.tag() == want.child(0).tag())) {
         return
     }
-    if want is .Record(_) && n.text == "{" {
+    if want is .Record(_) && n.core is .Record {
         contextual_record(mut solver, nodes, id, want, got)?
         return
     }
-    if want is .Union(_) && n.text.starts_with("\"") {
+    if want is .Union(_) && n.core is .Text {
         for member in want.parts() {
             solver_charge(mut solver, n.at)?
             if member.tag() == n.text { solver.inferred.insert(id, want.clone()); return }
@@ -99,7 +99,7 @@ priv fn check_context(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64,
         let text = signature(mut solver, want, n.at)?
         fail forma.problem_at(n.at, "expected $text, got ${forma.render(.Text(n.text[1..n.text.len()].clone()))}", .General)
     }
-    if want is .Vector(_) && n.text == "[" && root(mut solver, want.child(0), n.at)? is .Union(_) {
+    if want is .Vector(_) && n.core is .Vector && root(mut solver, want.child(0), n.at)? is .Union(_) {
         for child in xs {
             if solver.inferred.lookup(child) is .Some(t) {
                 check_expected(mut solver, nodes, child, want.child(0), t)?
@@ -109,14 +109,14 @@ priv fn check_context(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64,
         return
     }
     if want is .Arrow(_) && got is .Arrow(_) && want.arity() == got.arity() &&
-        forma.form_head(nodes, id) == "fn" {
+        nodes[id].core is .Lambda(_, _) {
         let last = want.arity() - 1
         for i in 0..last { unify(mut solver, want.child(i), got.child(i), n.at)? }
         check_expected(mut solver, nodes, xs[2], want.child(last), got.child(last))?
         solver.inferred.insert(id, want.clone())
         return
     }
-    if (want is .Vector(_) || want is .Union(_)) && forma.form_head(nodes, id) == "if" {
+    if (want is .Vector(_) || want is .Union(_)) && nodes[id].core is .If(_, _, _) {
         for i in 2..4 {
             let .Some(t) = solver.inferred.lookup(xs[i]) else { fail forma.problem_at(n.at, "missing branch type", .General) }
             check_expected(mut solver, nodes, xs[i], want, t)?

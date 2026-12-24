@@ -226,7 +226,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         let name = nodes[xs[1]]
         return "scratch(mut budget, ${location(name.at)}, ${name.text.len()}, \"syntax rendering\")?\nreserve(mut budget, $site, ${name.text.len()})?\nsymbol(${location(name.text)})"
     }
-    if n.core is .Action { return emit_action(nodes, id, mut globals, locals, level, site)? }
+    if n.core is .Action(action) { return emit_action(nodes, id, action, mut globals, locals, level, site)? }
     if n.core is .Ascribe(_, _, _) && globals.annotations.contains(id) {
         return emit_expr(nodes, xs[1], mut globals, locals, level + 1)?
     }
@@ -391,7 +391,7 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
         src.push(version_runtime())
         src.push(collection_runtime())
         for id in checked.types.keys_view() {
-            if form_head(nodes, id) == "F#ascribe" && checked.types.get_view(id) is .Some(t) &&
+            if nodes[id].core is .Ascribe(_, _, _) && checked.types.get_view(id) is .Some(t) &&
                 (t is .Record(_) || t is .Nullable(_) || t is .Optional(_) || t is .Effect(_) || t.tag() == "Unit" || globals.tagged.contains(t.tag())) {
                 let _ = globals.annotations.insert(id)
             }
@@ -408,12 +408,12 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
             // Only fixed-arity named functions use the direct call path.
             // Variadic definitions are closure values, just like local lambdas.
             let variadic = checked.types.get_view(step.id) is .Some(ty) && ty is .Variadic(_)
-            if variadic || (globals.boxed && form_head(nodes, nodes[step.id].children[2]) != "fn") {
+            if variadic || (globals.boxed && !(nodes[nodes[step.id].children[2]].core is .Lambda(_, _))) {
                 globals.constants.insert(key.clone(), step.id)
             } else {
                 globals.names.insert(key.clone(), "f${step.id}")
                 let rhs = nodes[step.id].children[2]
-                if form_head(nodes, rhs) == "fn" {
+                if nodes[rhs].core is .Lambda(_, _) {
                     globals.arities.insert(key.clone(), nodes[nodes[rhs].children[1]].children.len())
                 }
             }
@@ -478,7 +478,7 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
                 startup.push("let init${step.id} = $init\nvalues.insert(${step.id}, retain(mut budget, $site, init${step.id})?)\n")
                 continue
             }
-            if form_head(nodes, rhs) != "fn" || !(t is .Arrow(_)) {
+            if !(nodes[rhs].core is .Lambda(_, _)) || !(t is .Arrow(_)) {
                 fail Problem { message: "${n.at}: Blood target requires named functions" }
             }
             let fn_nodes = nodes[rhs].children

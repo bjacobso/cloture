@@ -6,7 +6,7 @@ priv enum Core {
     Unit, Boolean(bool), Number, Text, Keyword, Lookup(Direct), Vector, Record,
     Lambda(u64, u64), Let(u64, u64), If(u64, u64, u64), Match,
     Ascribe(u64, u64, bool), Quote, Symbol, Schema, Reference, Entry,
-    SyntaxOp, Action, Call(u64, Direct), Invalid(str)
+    SyntaxOp(TreeOp), Action(ActionOp), Call(u64, Direct), Invalid(str)
 }
 
 // Locals and globals take precedence over the fallback on an identifier.
@@ -105,8 +105,8 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
     if op == "F#type" { return .Schema }
     if op == "F#ref" { return .Reference }
     if op == "F#entry" { return .Entry }
-    if tree_op(op) { return .SyntaxOp }
-    if action_form(op) { return .Action }
+    if tree_op(op) is .Some(tree) { return .SyntaxOp(tree) }
+    if action_op(op) is .Some(action) { return .Action(action) }
     .Call(xs[0], fallback(nodes[xs[0]]))
 }
 
@@ -123,6 +123,28 @@ test "evaluation uses lowered control and scalar operators after token changes" 
     provide { LocalCheckpoint } {
         let result = evaluator.eval(nodes, root, Map.new(), Map.new(), 0, 0, mut budget, Atomic.new<bool>(false))?
         assert result is .Int(n) && n == 42
+    }
+}
+
+test "action and syntax dispatch survive operator token changes" {
+    let nodes: Vec<Node> = []
+    let budget = Budget {}
+    let roots = read_file(mut nodes, "dispatch", "(run-effect (succeed 42))", mut budget)?
+    let root = roots[0]
+    let inner = nodes[root].children[1]
+    let token = nodes[inner].children[0]
+    nodes[token].text = "fail"
+    let input = node(mut nodes, "F#input", "dispatch", [])
+    let tree = node(mut nodes, "(", "dispatch", [input, inner])
+    let kind = node(mut nodes, "F#syntax-kind", "dispatch", [])
+    let query = node(mut nodes, "(", "dispatch", [kind, tree])
+    nodes[kind].text = "F#syntax-token"
+    provide { LocalCheckpoint } {
+        let cancel = Atomic.new<bool>(false)
+        let result = evaluator.eval(nodes, root, Map.new(), Map.new(), 0, 0, mut budget, cancel)?
+        assert result is .Int(n) && n == 42
+        let answer = evaluator.eval(nodes, query, Map.new(), Map.new(), 0, 0, mut budget, cancel)?
+        assert answer is .Text(s) && s == "list"
     }
 }
 
@@ -156,7 +178,7 @@ pub struct Step { id: u64, item: Item, group_end: u64 = 0, annotation: Option<u6
 priv fn last_reference(nodes: Vec<Node>, id: u64, positions: Map<str, u64>) -> u64 {
     let n = nodes[id]
     if n.children.len() == 0 { return positions.lookup(n.text) ?? 0 }
-    if form_head(nodes, id) == "quote" { return 0 }
+    if n.core is .Quote { return 0 }
     let last: u64 = 0
     for child in n.children {
         let pos = last_reference(nodes, child, positions)
@@ -176,11 +198,11 @@ priv fn group_functions(nodes: Vec<Node>, steps: Vec<Step>) -> Vec<Step> {
             // Keep its step for runtime accounting and source positions.
             if steps[end].item is .Signature && end + 1 < steps.len() &&
                 steps[end + 1].item is .Define(_) &&
-                form_head(nodes, nodes[steps[end + 1].id].children[2]) == "fn" {
+                nodes[nodes[steps[end + 1].id].children[2]].core is .Lambda(_, _) {
                 end += 1
             }
             let .Define(key) = steps[end].item else { break }
-            if form_head(nodes, nodes[steps[end].id].children[2]) != "fn" { break }
+            if !(nodes[nodes[steps[end].id].children[2]].core is .Lambda(_, _)) { break }
             positions.insert(key.clone(), end)
             end += 1
         }

@@ -190,14 +190,14 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
     if n.core is .Invalid(reason) { fail forma.problem_at(at, "$reason", .General) }
     let op = nodes[xs[0]]
     let key = op.text
-    if n.core is .SyntaxOp { return forma.eval_tree(nodes, xs, globals, locals, limit, depth, mut budget, cancel)? }
+    if n.core is .SyntaxOp(tree) { return forma.eval_tree(nodes, xs, tree, globals, locals, limit, depth, mut budget, cancel)? }
     if n.core is .Ascribe(value_id, _, floating) {
         let value = eval(nodes, value_id, globals, locals, limit, depth + 1, mut budget, cancel)?
         if floating && value is .Int(i) { return .Float(i.to_f64()) }
         return value
     }
-    if n.core is .Action {
-        return eval_action(nodes, globals, locals, limit, depth, id, mut budget, cancel)?
+    if n.core is .Action(action) {
+        return eval_action(nodes, globals, locals, limit, depth, id, action, mut budget, cancel)?
     }
     if n.core is .Quote || n.core is .Reference || n.core is .Symbol || n.core is .Schema || n.core is .Entry {
         if n.core is .Quote && xs.len() != 2 { fail forma.problem_at(at, "quote expects one expression", .General) }

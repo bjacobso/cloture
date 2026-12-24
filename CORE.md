@@ -219,10 +219,12 @@ checks lexical and global bindings before using the primitive fallback.
 The interpreter carries the tag with first-class primitive values;
 standalone executables assign each referenced primitive a numeric slot.
 Names remain available for printing, diagnostics and environment keys.
-`Ascribe` records whether the target
-is the Float extension. Origin links stay separate from these operands.
-The dispatch test in `core.blood` changes the written operator and call
-delimiters after lowering and requires the original result.
+`Ascribe` records whether the target is the Float extension. `Action`
+and `SyntaxOp` include the operation, including internal continuations
+and splice markers. Deferred actions retain the tag until execution.
+Origin links stay separate from these operands. The dispatch tests in
+`core.blood` change tokens after lowering and require the original result.
+Quotation and syntax inspection still read the text being inspected.
 
 Count one core form per successful [Core](core.blood) expression variant,
 including variants used only by extensions. `Invalid` is a diagnostic.
@@ -252,7 +254,7 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | Schema | `F#type` | Type slot |
 | Reference | `F#ref` | Ref slot |
 | Entry | `F#entry` | EntryRef slot |
-| SyntaxOp | `F#input` `F#build` `F#syntax-kind` `F#syntax-token` `F#syntax-children` `F#syntax-error` | L5 |
+| SyntaxOp | `F#input` `F#build` `F#splice` `F#syntax-kind` `F#syntax-token` `F#syntax-children` `F#syntax-error` | L5 |
 | Action | `succeed` `fail` `provide` `handle` `run-effect` `F#bind` `F#catch` `F#scope` | E1–2 and extensions |
 | Call | `(callee args …)` | B1 |
 | Invalid | bare `:`, empty call, malformed special forms | rejection only |
