@@ -30,7 +30,8 @@ it reuses the same library sources. The host checks its contract with
 `load_script` and dispatches events with `call_script`. No Rust toolchain, C session
 protocol, JavaScript runtime or separate Forma library is required.
 
-Both this host and [Rune](../rune/README.md) use [the same prelude](../ui/ui.lisp).
+The desktop host and [browser workspace](../web/README.md) share the
+[UI prelude](../ui/ui.lisp) and the `ui_draw` layout.
 An application defines `init : (-> Model)`, `view : (-> Model View)` and
 `update : (-> Model Event Model)` with a data-only model. A view is one column
 of keyed headings, toggles and at most one field. The field sends the full
@@ -43,12 +44,10 @@ reads files and owns window and input resources. Calls and source checks run
 synchronously. Layout and styling are fixed, there is no scrolling, and
 state compatibility checks validate concrete data, not business meaning.
 
-## Verify and compare
+## Verify
 
 ```sh
 python3 experiments/blood-ui/verify.py
-# After also building Rune and its native library:
-python3 experiments/blood-ui/compare.py
 ```
 
 The macOS shell renders through Metal to `build/blood-ui/out/`. Tests route
@@ -57,20 +56,3 @@ Backspace. They check model-derived rows, PNG generation, changed handlers,
 failed edits, incompatible state, explicit reset and a real file replacement.
 The PNGs are for inspection; there is no pixel golden. Desktop interaction,
 other platforms and resource leak behavior remain unverified.
-
-Apple Silicon development measurements, 2026-12-23:
-
-| Measurement | Blood UI | Rune |
-|---|---:|---:|
-| Executable plus required Forma library, bytes | 2,315,077 | 193,673,328 |
-| Host source lines including inline tests | 192 | 364 |
-| One rebuild with dependencies cached | 7.74 s | 8.07 s |
-| Launch through initial PNG and exit, median | 145.8 ms | 163.1 ms |
-| Peak process RSS, median | 46,907,392 B | 80,576,512 B |
-
-`compare.py` alternates launches, discards one warmup per host and takes five
-samples each. It includes rendering, file output and shutdown. Rune uses
-Cargo's unoptimized dev profile plus `libforma-v1.dylib`; Blood uses the
-default build. Rebuilds timed with `/usr/bin/time -l` after host edits exclude
-building the Rune host's Forma library. These numbers describe local development
-costs; release size, isolated startup latency and frame throughput need separate tests.

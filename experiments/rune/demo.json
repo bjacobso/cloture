@@ -1,5 +1,0 @@
-{"events":[
-  {"t":0.1,"type":"tap","key":"search","hold":0.03},
-  {"t":0.3,"type":"type","text":"rain","every":0.06},
-  {"t":0.8,"type":"tap","key":"book","hold":0.03}
-]}

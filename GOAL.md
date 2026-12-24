@@ -294,7 +294,7 @@ Open items moved to HOST, MIN and LIVE.
 - [x] Measure warm Wasm elapsed time and linear memory growth for vector and record updates with and without forks.
 - [x] Compare 16 vector forks retained across session loads at two base sizes.
 - [x] Track checker latency, expansion, execution time, process memory and Wasm size against the pinned reference. Record measurements and identify regressions per workload.
-- [x] Shared Forma task list and lamp rendered through [Blood UI](experiments/blood-ui/README.md), [Rune](experiments/rune/README.md) and [browser Wasm](experiments/web/README.md); Blood UI supports checked live replacement.
+- [x] Shared Forma task list and lamp rendered through [Blood UI on desktop](experiments/blood-ui/README.md) and [browser Wasm](experiments/web/README.md); Blood UI supports checked live replacement.
 - [x] Browser workspace with checked source replacement, revision history, live model inspection and a per-app REPL.
 - [x] Replace individual definitions with full rechecking, inspect types and compare source revisions in the browser REPL.
 - [x] Add optional eager Forma vector functions for grouping, partitioning, flattening and frequency counts.

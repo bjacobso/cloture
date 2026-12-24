@@ -2,7 +2,7 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
-## Stretch goal · Dynamic UI with Blood and Rune
+## Stretch goal · Dynamic applications with Blood UI
 
 2026-12-24: The browser REPL now edits a single `define` using byte ranges
 from the Blood reader. It rechecks the entire candidate and keeps the old
@@ -20,18 +20,18 @@ optional eager vector library. This remains a DOM-based browser host.
 
 Build an interactive application entirely in Forma on a reusable native host. Install or compile the host once. An application author should be able to change the model, layout, styling, event handlers and update logic by loading Forma source at runtime, without writing application-specific Blood or rebuilding a binary.
 
-- [x] Validate both adapters with a shared typed UI prelude. Kinds and targets use runtime-validated strings.
-- [x] Author a list with a text filter, selection and a count in Forma. Exercise headless pointer and keyboard routing through both backends.
+- [x] Validate desktop and web applications with a shared typed UI prelude. Kinds and targets use runtime-validated strings.
+- [x] Author a list with a text filter, selection and a count in Forma. Exercise headless pointer and keyboard routing.
 - [x] Change the view and a handler while the application runs. Reload compatible state, explicitly reset incompatible state, and preserve the last working UI on a failed edit with a source diagnostic (Blood UI).
 - [ ] Demonstrate the same host binary loading two different applications with explicit capabilities. Verify that replacing or closing a view releases subscriptions and host resources.
 
-2026-12-23: [Blood UI](experiments/blood-ui/README.md) passed eight offscreen scenarios on macOS including a watched file edit. [Rune](experiments/rune/README.md) passed two Rust tests and three PNG/accessibility checks on the same sources. Prefer the direct Blood adapter for continued experiments: it loads scripts without the C ABI and has checked reload. Both use fixed host styling and one column; selecting a task also toggles it. Blood tests 121/121; native and Wasm conformance 157/157 each. These experiments do not gate M2–M6.
+2026-12-23: [Blood UI](experiments/blood-ui/README.md) passed eight offscreen scenarios on macOS including a watched file edit. The desktop host uses fixed styling and one column; selecting a task also toggles it. Blood tests 121/121; native and Wasm conformance 157/157 each. These experiments do not gate M2–M6.
 
 ## Implementation log
 
 2026-12-24 · APP-2c. Tasks now have `:title String` and import `index-of`.
 Blood UI passed eight native snapshots, input, reload, rollback and reset.
-Rune's native transition test passed. Web session tests checked Unicode
+Web session tests checked Unicode
 matching, dependency invalidation and both workspace formats. Saved v1
 and v2 workspaces from `2b00b2a` round-tripped byte-for-byte and handled
 the next event after returning to the original model. Legacy workspaces
