@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-1b.2. `./forma run examples/json-print.lisp` passed
+four checks, including nested objects and a U+E000 key that sorts before
+U+1F642 by scalar value. `node backends/effect/verify.mjs` compares all
+32 C0 controls with JSON.stringify. The Effect emitter accepts `str`
+on strings, integers and booleans. The text, money and days libraries
+still encounter the polymorphic `window?` at `preludes/text.lisp:12`.
+Canonical output sorts keys with stable insertion sort (quadratic
+comparisons); it preserves number tokens and assumes valid input trees.
+Indented output uses two spaces and LF without a final newline.
+`node bench/blood-library.mjs` passed eight tests including all three
+printing modes. `node scripts/gate.mjs` passed all stages.
+
 2026-12-24 · DATA-1b.1. `node scripts/gate.mjs` passed 218/218
 fixtures on native, Wasm and Python, including five new D2 cases.
 `node bench/independent.mjs` passed all 218 after relocation.

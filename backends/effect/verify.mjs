@@ -91,8 +91,14 @@ try{
   try{
     const path=join(jsonDir,"json.ts");
     writeFileSync(path,await moduleText(core("preludes/json.lisp")));
-    check([path]);
-    const {json_at,json_update}=await import(pathToFileURL(path));
+    writeFileSync(file,'(str "value:" (str -42 true))');
+    const scalarPath=join(jsonDir,"string.ts");
+    writeFileSync(scalarPath,await moduleText(core(file)));
+    check([path,scalarPath]);
+    assert.equal(JSON.stringify((await import(pathToFileURL(scalarPath))).result),run("run",file));
+    writeFileSync(file,'(str "value:" [1 2])');
+    assert.throws(()=>generate(core(file)),/input\.lisp:1:1: unsupported Effect target: str operand/);
+    const {json_at,json_update,json_print,json_canonical,json_indented}=await import(pathToFileURL(path));
     const nil={_tag:"JNull"}, flag={_tag:"JBool",p0:true};
     const number={_tag:"JNumber",p0:"9007199254740993"};
     const root={_tag:"JObject",p0:[{key:"π",value:{_tag:"JArray",p0:[nil,number]}}]};
@@ -105,6 +111,14 @@ try{
     assert.deepEqual(checks,[Option.some(flag),Option.some(number),Option.some(nil),
       Option.none(),Option.none(),Option.some(root),Option.some(nil)]);
     assert.equal(run("run","examples/json-paths.lisp"),"[true true true true true true true]");
+    assert.equal(run("run","examples/json-print.lisp"),"[true true true true]");
+    const text=Array.from({length:32},(_,i)=>String.fromCodePoint(i)).join("")+'"\\/';
+    const pair={_tag:"JObject",p0:[...root.p0,{key:"a",value:{_tag:"JString",p0:text}}]};
+    const token="9007199254740993";
+    const expected=(v,indent)=>JSON.stringify(v,null,indent).replace(`"${token}"`,token);
+    assert.equal(json_print(pair),expected({"π":[null,token],a:text}));
+    assert.equal(json_canonical(pair),expected({a:text,"π":[null,token]}));
+    assert.equal(json_indented(pair),expected({a:text,"π":[null,token]},2));
   }finally{rmSync(jsonDir,{recursive:true,force:true});}
   const mutant=join(base,"build","escape.ts");
   mkdirSync(join(base,"build"),{recursive:true});

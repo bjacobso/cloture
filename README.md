@@ -123,6 +123,14 @@ The [lending example](examples/lending.lisp) goes a step further. It imports a n
 
 The [library](preludes/lending.lisp) defines what `loan-rule` means: a collection name, a borrowing limit and a loan duration in days. The declaration produces typed data. The function uses that data and an account to decide whether to approve a loan. Passing the day explicitly makes the result repeatable.
 
+The [JSON library](preludes/json.lisp) represents objects as ordered entries.
+`json-print` keeps their order. `json-canonical` sorts keys recursively by
+Unicode scalar value; `json-indented` adds LF breaks and two spaces per
+level. Neither adds a trailing newline. These printers preserve number
+spellings, so `1.0` and `1` remain distinct. When constructing values
+directly, supply valid JSON number tokens and unique keys. See
+[printing examples](examples/json-print.lisp) and [immutable path updates](examples/json-paths.lisp).
+
 ```sh
 ./forma run examples/sequence.lisp
 ./forma run examples/lending.lisp

@@ -187,6 +187,9 @@ export function generate(doc:Document):string{
         const field=q(args[1].text.slice(1));
         return key==="get"?`(${x})[${field}]`:`({ ...${x}, ${field}: ${z} })`;
       }
+      case "str":
+        if(args.some(a=>!["String","Int","Bool"].includes(ty(a).tag))) reject(n,"str operand");
+        return `(String(${x}) + String(${y}))`;
       case "text-chars":return `Array.from(${x})`;
       case "scalar-code":case "scalar-text":
         helpers.add(key);

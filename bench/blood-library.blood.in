@@ -2,7 +2,12 @@ namespace compiled
 
 test "JSON paths preserve the original tree" {
     let row = json.Row5 { key: "π", value: .JArray([.JNull, .JNumber("9007199254740993")]) }
-    let root: json.Json = .JObject([row])
+    let root: json.Json = .JObject([row.clone()])
+    assert json.json_print(root)? == "{\"π\":[null,9007199254740993]}"
+    let other = json.Row5 { key: "a", value: .JString("a\nb") }
+    let pair: json.Json = .JObject([row, other])
+    assert json.json_canonical(pair)? == "{\"a\":\"a\\nb\",\"π\":[null,9007199254740993]}"
+    assert json.json_indented(pair)? == "{\n  \"a\": \"a\\nb\",\n  \"π\": [\n    null,\n    9007199254740993\n  ]\n}"
     let path: Vec<json.JsonStep> = [.Key("π"), .Index(1)]
     let .Some(changed) = json.json_update(root, path, .JBool(true))? else { assert false; return }
     assert json.json_at(changed, path)? is .Some(.JBool(true))
