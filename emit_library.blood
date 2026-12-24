@@ -1,0 +1,74 @@
+namespace forma
+
+// Dense postorder projection of the checked graph. The driver retains
+// the full public types to generate the host interface. The boxed emitter
+// only needs outer tags and function slots.
+@derive(std.Json)
+priv struct LibraryNode {
+    tag: str
+    at: str
+    text: str
+    children: Vec<u64>
+    optional: Vec<str>
+    kind: str
+    ty: str
+    parts: Vec<str>
+}
+
+priv fn library_type(tag: str) -> Ty {
+    if tag == "Record" { return .Record([]) }
+    if tag == "Vector" { return .Vector([]) }
+    if tag == "Optional" { return .Optional([]) }
+    if tag == "Nullable" { return .Nullable([]) }
+    if tag == "var" { return .Variable(0) }
+    if tag == "->" { return .Arrow([]) }
+    .Named(tag.clone(), [])
+}
+
+priv fn emit_library(input: str) -> str fails { Problem } {
+    let .Ok(rows) = try std.json.decode<Vec<LibraryNode>>(input) else {
+        fail Problem { message: "invalid Blood library graph" }
+    }
+    let nodes: Vec<Node> = []
+    let steps: Vec<Step> = []
+    let types: Map<u64, Ty> = Map.new()
+    let depths: Vec<u64> = []
+    for row in rows {
+        let depth: u64 = 0
+        for child in row.children {
+            if child >= nodes.len() { fail problem_at(row.at, "invalid child", .General) }
+            if depths[child] >= depth { depth = depths[child] + 1 }
+        }
+        if depth > 128 { fail problem_at(row.at, "library graph too deep", .General) }
+        depths.push(depth)
+        let id = node(mut nodes, row.text, row.at, row.children.clone())
+        if core_tag(nodes[id].core) != row.tag { fail problem_at(row.at, "core tag mismatch", .General) }
+        let count = row.children.len()
+        if (row.tag == "Record" && count % 2 != 0) ||
+           (row.tag == "Match" && (count < 4 || count % 2 != 0)) ||
+           (row.tag == "Let" && nodes[row.children[1]].children.len() % 2 != 0) ||
+           (row.tag == "Symbol" && count != 2) ||
+           (row.tag == "Action") {
+            fail problem_at(row.at, "invalid pure library node ${row.tag}", .General)
+        }
+        nodes[id].optional = row.optional.clone()
+        if !row.ty.is_empty() {
+            let t = library_type(row.ty)
+            if row.ty == "->" {
+                let parts: Vec<Ty> = []
+                for tag in row.parts { parts.push(library_type(tag)) }
+                t = .Arrow(parts)
+            }
+            types.insert(id, t)
+        }
+        if row.kind.is_empty() { continue }
+        if row.kind != "Define" && row.kind != "Signature" && row.kind != "TypeDecl" {
+            fail problem_at(row.at, "unsupported library step ${row.kind}", .General)
+        }
+        let temporary: u64 = 1024
+        let item = plan_item(nodes, id, mut temporary)?
+        if step_tag(item) != row.kind { fail problem_at(row.at, "core step mismatch", .General) }
+        steps.push(Step { id, item })
+    }
+    emit_blood(nodes, Checked { steps, types, signatures: "" }, [], 0, AppPlan {}, Checker {}, true)?
+}

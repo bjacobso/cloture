@@ -6,6 +6,14 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     if configured is .Err(e) { std.sys.Stdio.eprintln(e.message); return 2 }
     let .Ok(limits) = configured else { return 2 }
     let budget = limits.clone()
+    if args.len() == 1 && args[0] == "emit-blood-library" {
+        let bytes = std.sys.Stdio.read_all_bytes(16777216)?
+        let .Ok(input) = try bytes.to_str() else { return 1 }
+        let result = try emit_library(input)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(text) { std.sys.Stdio.write_out(text)? }
+        return 0
+    }
     if args.len() == 2 && args[0] == "read-json" {
         let bytes = std.sys.Stdio.read_all_bytes(8388608)?
         let .Ok(source) = try bytes.to_str() else { return 1 }
@@ -132,7 +140,7 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
                     if built is .Err(e) { std.sys.Stdio.eprintln("descriptor: ${e.message}"); return 1 }
                 }
                 let generated = try emit_blood(session.nodes, v, graph.source_costs,
-                    limits.temporary_bytes - budget.temporary_bytes, app, checker)
+                    limits.temporary_bytes - budget.temporary_bytes, app, checker, false)
                 if generated is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
                 // Reuse every linkage, grant and transport check before
                 // exposing the public subset. No program initializer runs.

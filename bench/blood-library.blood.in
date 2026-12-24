@@ -1,0 +1,42 @@
+namespace compiled
+
+test "lending: both policies over the full account domain" {
+    let changed: i64 = 0
+    for overdue in [false,true] {
+        for today in [0u64,1,100] {
+            for borrowed in 0..7 {
+                let account = lending.Row3 { today: today.to_i64(), borrowed: borrowed.to_i64(), overdue }
+                let old = lending.decide_loan(lending.Row0 { collection: "books", limit: 5, days: 21 }, account)?
+                let next = lending.decide_loan(lending.Row0 { collection: "books", limit: 4, days: 21 }, account)?
+                if old.reason != next.reason {
+                    assert !overdue && borrowed == 4 && old.due == account.today + 21 && next.due == 0
+                    changed += 1
+                }
+            }
+        }
+    }
+    assert changed == 3
+}
+
+test "optional limits" {
+    let small = text.Limits { steps: 0 }
+    let result = try text.trim_with_limits(" x ", .Some(small))
+    assert result is .Err(e) && e.message.contains("step budget exhausted")
+    assert text.trim(" x ")? == "x"
+}
+
+test "optional values and vector results" {
+    let fields = text.split(",a,,b,", ",")?
+    assert fields.len() == 5 && text.join(",", fields)? == ",a,,b,"
+    assert text.slice("a🙂b", 1, 2)? is .Some(s) && s == "🙂"
+    assert text.parse_int("9223372036854775808")? is .None
+}
+
+test "date and money records" {
+    let day = days.parse_day("2000-02-29")?
+    assert day.ok && days.format_day(day.value)? == "2000-02-29"
+    let amount = money.parse_money("1,234.50")?
+    assert amount.ok && money.format_money(amount.value)? == "1,234.50"
+    let total = money.sum_cents([1, 2, 3])?
+    assert total.ok && total.value == 6
+}

@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-2a. `node bench/blood-library.mjs` built text, days,
+money and lending together from exported core. Four host tests passed,
+including 42 lending inputs, a zero-step rejection, Unicode slicing and
+vector and record round trips. A final expression and an action were
+rejected at their sites. The gate, lending and core export tests passed.
+The [library interface](backends/blood/README.md) meters initialization
+and evaluation on request. Host conversions are outside that budget.
+`dict-get` still needs a closed type for its key, value and record tail.
+
 2026-12-24 · Linked host regression. `node bench/linked.mjs` found
 that the host template still passed a string after the action enum
 conversion. With `.Request`, contracts, grants, cleanup order, journals

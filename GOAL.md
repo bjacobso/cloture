@@ -98,6 +98,10 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [ ] **BACK-2. Compile a library to Blood.** Add a library mode to the Blood emitter: a module's exports become callable Blood functions, with no final expression and no requirement that entries return an action. Records, vectors, strings, integers, `Optional` and tagged values cross the boundary with their types. Keep module namespaces instead of flattening them. Make metering optional so a host can choose budgets or speed. **Accept:** `preludes/text.lisp`, the dictionary, money and day libraries and `preludes/lending.lisp` compile as libraries and are called from a Blood test host; results equal the interpreter on each library's existing checks; the note lists what the emitter still rejects.
 
+  - [x] BACK-2a. [Closed signatures](backends/blood/README.md). `node bench/blood-library.mjs` compiled four namespaces and passed four host tests covering limits, records, vectors and `Optional`.
+  - [ ] BACK-2b. Support tagged boundaries and specialized polymorphic exports. `dict-get` currently fails at `preludes/dict.lisp:6:1` on a type variable.
+  - [ ] BACK-2c. Compare the five libraries on their existing checks and document remaining rejections.
+
 - [ ] **BACK-3. An Effect TypeScript backend. Finding.** Write `backends/effect/` in TypeScript, reading `forma-core/v1`. Map records to `Schema.Struct` with exported types, tagged types to tagged unions, `Optional` to `Option`, declared failures to `Schema.TaggedError` classes, services to `Context.Service` classes, and actions to `Effect.Effect<A, E, R>` built with `Effect.gen`; `provide`, `handle`, `catch` and `with-resource` map to the matching Effect operations. Pin one Effect 4 version and state it. Study the original generator's shapes and its conformance design ([`effect-typescript.ts` at `2bcc5dbe`](https://github.com/bjacobso/forma/tree/2bcc5dbedfaa103e0e296d66a0f8fab737bf0da2)) before choosing your own. **Accept:** golden output for at least 30 programs covering every construct above; each passes strict `tsc` and the escape scan and is executed against the interpreter's result, including failure outcomes for the E1 and E2 fixtures; rejected constructs have negative cases; the note says which Forma features have no faithful Effect encoding, typeclasses and row-polymorphic effects in particular.
 
 - [ ] **BACK-4. Three-way agreement.** One command, `node bench/targets.mjs`, runs the conformance successes, the EV-4 and EV-6 generated programs and every library's checks on the interpreter, the Blood library and the generated TypeScript, and compares observations. **Accept:** it is part of `gate.mjs --full`; each unsupported construct is listed per target with a count; a planted fault in each backend is caught.
@@ -281,7 +285,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs | Blood and Effect library backends |
+| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; four Blood library host tests passed | Tagged and polymorphic Blood boundaries, full library checks and Effect backend |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

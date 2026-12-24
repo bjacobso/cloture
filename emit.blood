@@ -2,7 +2,23 @@ namespace forma
 
 // Keep generated programs standalone. Defaults come from the interpreter;
 // actual allowances are selected by the process launching the executable.
-priv fn standalone_header(boxed: bool) -> str {
+priv fn standalone_header(boxed: bool, library: bool) -> str {
+    if library {
+        return """
+        namespace compiled
+        pub struct Problem { pub message: str, traced: bool = false, exhausted: bool = false }
+        pub struct Limits {
+            pub steps: u64 = 18446744073709551615
+            pub memory_bytes: u64 = 18446744073709551615
+            pub temporary_bytes: u64 = 18446744073709551615
+            pub depth: u64 = 128
+            output_bytes: u64 = 1048576
+            requests: u64 = 0
+        }
+        priv struct Budget { limits: Limits, versions: Vec<Version> = [], sharing: bool = true, metered: bool = false }
+        priv fn integer(n: i64) -> i64 { n }
+        """
+    }
     let defaults = Budget {}
     let arena = if boxed { ", versions: Vec<Version> = [], sharing: bool = true" } else { "" }
     """
@@ -32,14 +48,15 @@ priv fn standalone_header(boxed: bool) -> str {
     """
 }
 
-priv fn native_runtime(linked: bool, boxed: bool) -> str {
+priv fn native_runtime(linked: bool, boxed: bool, library: bool) -> str {
     let header = if linked {
         """
         namespace forma.app
         priv struct Problem { message: str, traced: bool = false, exhausted: bool = false }
         priv struct Budget { limits: forma.Budget, host: forma.Linked, versions: Vec<Version> = [], sharing: bool = true }
         """
-    } else { standalone_header(boxed) }
+    } else { standalone_header(boxed, library) }
+    let guard = if library { "if !budget.metered { return }" } else { "" }
     let poll = if linked {
         "if cancel.load(std.sync.Ordering.Acquire) { fail Problem { message: \"$$at: execution cancelled\" } }"
     } else { "" }
@@ -48,11 +65,13 @@ priv fn native_runtime(linked: bool, boxed: bool) -> str {
     priv fn diagnostic(at: str, reason: str) -> str { "$$at: $$reason" }
 
     priv fn reserve(mut budget: Budget, at: str, bytes: u64) fails { Problem } {
+        $guard
         if bytes > budget.limits.memory_bytes { fail Problem { message: "$$at: memory budget exhausted", exhausted: true } }
         budget.limits.memory_bytes -= bytes
     }
 
     priv fn scratch(mut budget: Budget, at: str, bytes: u64, phase: str) fails { Problem } {
+        $guard
         if bytes > budget.limits.temporary_bytes {
             fail Problem { message: "$$at: temporary allocation budget exhausted during $$phase", exhausted: true }
         }
@@ -60,6 +79,7 @@ priv fn native_runtime(linked: bool, boxed: bool) -> str {
     }
 
     priv fn visit(mut budget: Budget, cancel: Atomic<bool>, at: str) fails { Problem } {
+        $guard
         $poll
         if budget.limits.steps == 0 { fail Problem { message: "$$at: execution step budget exhausted", exhausted: true } }
         budget.limits.steps -= 1
@@ -364,7 +384,7 @@ priv fn emit_operation(direct: Direct, args: Vec<str>, site: str, boxed: bool, a
 }
 
 priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>, compiler_bytes: u64,
-                   app: AppPlan, checker: Checker) -> str fails { Problem } {
+                   app: AppPlan, checker: Checker, library: bool) -> str fails { Problem } {
     let linked = app.entries.len() > 0
     // The binary has no source files at runtime. Debit their logical costs
     // once, then charge the remaining measured compiler scratch as a block.
@@ -382,7 +402,7 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
     }
     let final_site = ""
     let globals = Target { linked }
-    globals.boxed = linked || needs_items(nodes, checked)
+    globals.boxed = library || linked || needs_items(nodes, checked)
     for step in checked.steps {
         if step.item is .Service(_) || step.item is .Class(_) { globals.boxed = true }
         if step.item is .TypeDecl(cases) && cases.len() > 0 {
@@ -392,7 +412,7 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
             globals.boxed = true
         }
     }
-    let src = native_runtime(linked, globals.boxed)
+    let src = native_runtime(linked, globals.boxed, library)
     if globals.boxed {
         src.push(version_runtime())
         src.push(collection_runtime())
@@ -532,6 +552,15 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
         src.push(emit_dispatch(globals))
         src.push(effect_runtime(globals))
         src.push(emit_linked(globals, checker, app, startup)?)
+        return src
+    }
+    if library {
+        src.push(emit_dispatch(globals))
+        src.push("\npriv fn initialize(cancel: Atomic<bool>, mut budget: Budget) -> Map<u64, Item> fails { Problem } {\n")
+        src.push("let depth: u64 = 0\n")
+        if globals.constants.len() == 0 { startup.push("let values: Map<u64, Item> = Map.new()\n") }
+        src.push(startup)
+        src.push("values\n}\n")
         return src
     }
     if !found { fail Problem { message: "Blood target requires a final expression" } }
