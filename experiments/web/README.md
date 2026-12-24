@@ -7,7 +7,28 @@ http://127.0.0.1:48137/ (override with `PORT`). Requires the existing
 Node serves only the demo files. The browser runs [the shared Forma apps](../ui/)
 in independent Wasm sessions. HTML controls display `view` and forward events
 to `update`. Switch apps to retain state, reset to call `init`, or refresh to
-reload both original sources. The adapter uses DOM controls.
+reload both original sources. DOM is the default preview.
+
+## Blood UI canvas
+
+With Blood and `wasm-ld` on PATH, build the optional preview from the
+pinned Blood release. Use `BLOOD_SRC` to select an existing source checkout.
+
+```sh
+git clone --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood.git build/.blood-src
+node experiments/web/build-scene.mjs
+npm install --prefix build/web-tools --no-save playwright@1.58.2
+# With the server running and Chrome installed:
+node experiments/web/verify-canvas.mjs
+```
+
+**Canvas** switches between DOM and `ui.web`. The build stages the desktop
+`ui_draw` function with Blood’s preview wrapper. A separate Wasm surface
+turns each Forma view into a 400×320 frame. Canvas paints quads and text;
+native HTML search and checkbox controls follow the frame’s accessibility
+rectangles and forward events to the same Forma update. Each render rebuilds
+the surface; keyed DOM nodes retain focus. This demo has no scrolling or
+general icon renderer. See [desktop verification](../blood-ui/README.md).
 
 Run (Ctrl/Command + Enter) checks the whole draft in a fresh session and
 validates the current model and new view before replacing the previous app.

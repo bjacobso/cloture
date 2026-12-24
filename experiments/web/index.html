@@ -19,6 +19,15 @@
   button:hover,label:hover {background:#f3f7f4}
   button[aria-pressed=true] {background:#194f43;color:white}
   section {padding:26px; display:grid; gap:7px}
+  .scene {position:relative;max-width:400px;margin:auto}
+  .scene canvas {width:100%;display:block}
+  .scene section {position:absolute;inset:0;padding:0;display:block}
+  .scene section>* {position:absolute;margin:0;padding:0}
+  .scene h1 {opacity:0;pointer-events:none}
+  .scene label span {opacity:0}
+  .scene label:hover {background:#19896312}
+  .scene input[type=checkbox] {margin:0;flex:none}
+  .scene input[type=search] {padding:0 8px}
   h1 {font-size:clamp(21px,5vw,27px); letter-spacing:-.85px; margin:0 0 10px}
   label {padding:11px 6px; border-radius:8px;cursor:pointer}
   input {accent-color:#147661;font:inherit}
@@ -70,8 +79,9 @@
     <nav aria-label="Examples">
       <button data-app="tasks" disabled>Task list</button>
       <button data-app="light" disabled>Reading lamp</button>
+      <button id="canvas" aria-pressed="false" disabled>Canvas</button>
     </nav>
-    <section aria-label="Running application"></section>
+    <div id="preview"><canvas hidden aria-hidden="true"></canvas><section aria-label="Running application"></section></div>
     <footer><a target="_blank" rel="noopener"></a><button id="reset" disabled>↺ Reset</button></footer>
   </article>
   <article><details open><summary>Live model</summary><pre id="model"></pre></details>

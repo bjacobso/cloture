@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Shared scene. `BLOOD=blood sh experiments/blood-ui/build.sh`
+and `python3 experiments/blood-ui/verify.py` passed eight native snapshots
+and live watching. Follow the [canvas build](experiments/web/README.md#blood-ui-canvas)
+and run `node experiments/web/verify-canvas.mjs` against the server. Headless
+Chrome verified painted counts, search and Backspace, Tab/Space selection,
+live reload, rejection, saved workspace resume, lamp and DOM switching.
+The `ui.web` surface uses desktop drawing code and rebuilds per view.
+HTML supplies native inputs. Fixed-size layout, no screen-reader qualification.
+Blood 121 passed, lint clean, conformance 157 each on native, Wasm and Python.
+
 2026-12-24 · [Workspace v1](experiments/web/README.md#portable-workspaces).
 `node experiments/web/snapshots.mjs` saved a filtered, toggled task list,
 exited the writer, restored into fresh Wasm, compared the next toggle and

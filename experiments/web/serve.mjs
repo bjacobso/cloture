@@ -6,6 +6,10 @@ const routes = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
   ["/live.mjs", ["live.mjs", "text/javascript"]],
+  ["/canvas.mjs", ["canvas.mjs", "text/javascript"]],
+  ["/scene/surface.wasm", ["../../build/scene/surface.wasm", "application/wasm"]],
+  ...["window","render","abi","trap"].map(name =>
+    [`/scene/${name}.js`, [`../../build/scene/${name}.js`, "text/javascript"]]),
   ["/session.mjs", ["../../wasm/session.mjs", "text/javascript"]],
   ["/session.wasm", ["../../build/forma-session-v1.wasm", "application/wasm"]],
   ["/sequence.lisp", ["../../preludes/sequence.lisp", "text/plain; charset=utf-8"]],

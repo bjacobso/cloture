@@ -8,6 +8,15 @@ const source = byId("source"), expr = byId("expr");
 const buttons = document.querySelectorAll("[data-app]");
 const apps = new Map();
 let current;
+let scene;
+function closeScene() {
+  scene?.close();
+  scene = undefined;
+  byId("preview").classList.remove("scene");
+  document.querySelector("canvas").hidden = true;
+  byId("canvas").setAttribute("aria-pressed","false");
+  for (const node of panel.children) node.removeAttribute("style");
+}
 
 // Keep keyed controls mounted so a Forma update preserves focus and selection.
 function render() {
@@ -45,6 +54,10 @@ function render() {
   });
   byId("model").textContent = JSON.stringify(app.model, (_,v) =>
     typeof v === "bigint" ? String(v) : v, 2);
+  if (scene) {
+    try { scene.paint(panel, rows); }
+    catch (e) { closeScene(); error.textContent = e.message; }
+  }
 }
 
 function dispatch(target, value) {
@@ -138,6 +151,20 @@ try {
     apps.set(name, app);
   }
   for (const button of buttons) button.onclick = () => select(button.dataset.app);
+  byId("canvas").onclick = async () => {
+    if (scene) return closeScene();
+    byId("canvas").disabled = true;
+    try {
+      const {openScene} = await import("./canvas.mjs");
+      const canvas = document.querySelector("canvas");
+      scene = await openScene(canvas);
+      canvas.hidden = false;
+      byId("preview").classList.add("scene");
+      byId("canvas").setAttribute("aria-pressed","true");
+      render();
+    } catch (e) { error.textContent = `Canvas unavailable: ${e.message}`; }
+    finally { byId("canvas").disabled = false; }
+  };
   byId("reset").onclick = () => dispatch();
   byId("snapshot").onclick = () => run(0,false,null,"save");
   byId("resume").onclick = () => run(0,false,null,"resume");

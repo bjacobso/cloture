@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import {chromium} from "../../build/web-tools/node_modules/playwright/index.mjs";
+
+const browser = await chromium.launch({channel:"chrome",headless:true});
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.painted = [];
+    const write = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function(text,...args) {
+      window.painted.push(text);
+      return write.call(this,text,...args);
+    };
+  });
+  await page.goto(`http://127.0.0.1:${process.env.PORT || 48137}/`);
+  await page.click("#canvas");
+  await page.waitForFunction(() => window.painted.length || document.querySelector("[role=alert]").textContent);
+  const check = async label => {
+    assert.equal(await page.textContent("[role=alert]"), "");
+    assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
+    assert.equal(await page.textContent("h1"), label);
+    const painted = await page.evaluate(() => window.painted.splice(0));
+    assert.ok(painted.includes(label), JSON.stringify(painted));
+  };
+  await check("Tasks   1 / 3 complete");
+  const search = page.getByRole("searchbox",{name:"Search tasks"});
+  await search.fill("rainx");
+  await search.press("Backspace");
+  await check("Tasks   0 / 1 complete");
+  await search.press("Tab");
+  await page.keyboard.press("Space");
+  await check("Tasks   1 / 1 complete");
+  assert.equal(await page.getByRole("checkbox",{name:/book train.*selected/}).isChecked(), true);
+  const source = await page.inputValue("#source");
+  await page.fill("#source",source.replace("Tasks   ", "Today   "));
+  await page.click("#apply");
+  await page.waitForFunction(() => !document.querySelector("#apply").disabled);
+  await check("Today   1 / 1 complete");
+  await page.fill("#source","(define broken");
+  await page.click("#apply");
+  await page.waitForSelector("[role=alert]:not(:empty)");
+  assert.equal(await page.textContent("h1"),"Today   1 / 1 complete");
+  await page.click("#discard");
+  await page.click("#snapshot");
+  await page.reload();
+  await page.click("#resume");
+  await page.waitForFunction(() => document.querySelector("h1")?.textContent.startsWith("Today"));
+  assert.equal(await search.inputValue(),"rain");
+  await page.click("#canvas");
+  await page.waitForSelector("#canvas[aria-pressed=true]");
+  await check("Today   1 / 1 complete");
+  await page.click("[data-app=light]");
+  await page.getByRole("checkbox").click();
+  await check("Light on");
+  assert.equal(await page.getByRole("checkbox",{name:"Reading lamp"}).isChecked(), true);
+  assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
+  await page.click("#canvas");
+  assert.equal(await page.isVisible("canvas"),false);
+  assert.deepEqual(errors,[]);
+  console.log("Chrome: canvas text, keyboard, selection, reload, rollback, resume, lamp and DOM passed");
+} finally { await browser.close(); }

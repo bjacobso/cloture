@@ -1,0 +1,24 @@
+namespace preview
+
+@derive(std.Json)
+struct Widget { key: str, kind: str, label: str, value: str, active: bool }
+enum UiMsg { Toggle(str), Edit(str) }
+struct Model { widgets: Vec<Widget> = [], error: str = "" }
+
+// Forma owns update. The host forwards accessible control events there and
+// gives this rendering surface only the validated view for the next frame.
+pub fn on(mut model: Model, move change: UiMsg, move cmds: ui.Cmds<UiMsg>) -> ui.Cmds<UiMsg> {
+    move cmds
+}
+
+@export("read_surface_rows")
+pub fn rows(handle: u64, input: [u8]) -> bool {
+    let .Ok(widgets) = try std.json.decode_bytes<Vec<Widget>>(input) else { return false }
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
+    // External model changes do not wake an idle ui.web surface. Rebuild
+    // the small scene; the keyed browser controls retain focus and selection.
+    s.surface = ui.web.Surface.open<UiMsg>(400.0, 320.0, true)
+    s.model.widgets = widgets
+    std.hot.box_put<State>(handle, move s)
+    true
+}

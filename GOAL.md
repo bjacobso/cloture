@@ -24,7 +24,7 @@
 
 - [x] **2. Projects and reusable libraries.** Open the same multi-file project from the CLI and browser using an explicit source map. Load `preludes/sequence.lisp` through normal module exports without rewriting its source in JavaScript. Check private names, cycles, missing dependencies and edits to imported definitions. Add library functions when a real example needs them; cover empty inputs, boundaries and budget exhaustion.
 - [x] **3. Portable workspaces.** Specify a versioned snapshot of source, dependency identities, selected revision and data-only model. Save a filtered, toggled task list, close the process and restore it in a fresh native or Wasm session. Check the next event against uninterrupted execution. Reject incompatible or corrupt snapshots atomically. Require fresh host grants; exclude credentials, handles and live resources.
-- [ ] **4. Shared native and browser UI.** Run the same Forma view and update code through Blood UI on desktop and `ui.web` in the browser. Render the browser scene on canvas and retain accessible keyboard and text input. Verify search, selection, counts, reload and error recovery across hosts. Keep the DOM preview available for comparison until the canvas path passes.
+- [x] **4. Shared native and browser UI.** Run the same Forma view and update code through Blood UI on desktop and `ui.web` in the browser. Render the browser scene on canvas and retain accessible keyboard and text input. Verify search, selection, counts, reload and error recovery across hosts. Keep the DOM preview available for comparison until the canvas path passes.
 - [ ] **5. Explore behavior.** Compare two revisions of the lending rules over a finite set of account states. Generate and replay a minimal example of a changed decision. Report the exploration bounds.
 
 ### Completion rules
@@ -47,7 +47,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Live development | CLI undo and dependency counts; eight revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Broader model support; reclaim old syntax in long sessions |
-| Libraries and UI | Twelve sequence checks; CLI and Wasm load the same task project and sequence exports | Shared canvas rendering and accessibility checks |
+| Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Blood native, Blood Wasm and independent Python each passed 157/157. Python also passed all 157 relocated cases in isolation. | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
