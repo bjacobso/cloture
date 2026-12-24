@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-7. `node bench/expense-import.mjs` verified identical
+32 records and eight errors on native and Wasm. Header plus 40 data rows;
+blank lines, escaped quotes, CRLF, Unicode positions and a second separator
+have separate checks. One error per bad row; no multiline fields. `wc -l
+preludes/delimited.lisp examples/expenses/{import.lisp,sample.txt,run.lisp}
+bench/expense-import.mjs` gives 60 library, 31 application, 41 sample,
+23 runner and 45 test lines. No Blood changes. `node bench/expenses.mjs
+--standalone` retained 21/21 on three targets and one planted failure.
+`node scripts/gate.mjs` passed before and after (213 per target);
+`node bench/lending.mjs` and `node bench/expense-policy.mjs` passed.
+
 2026-12-24 · APP-6b. `node bench/expenses.mjs` verified 21/21 native
 and Wasm journeys including totals, next reviewer and a cycle check.
 Changing just “small meal” failed that case and exited 1. `scripts/build-native

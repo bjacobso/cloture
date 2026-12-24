@@ -100,6 +100,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Claim preview and import | Integer cents and Gregorian dates | `money.lisp`, `days.lisp` | 0 | 102 library, 7 app | Whole percentages; years 0001–9999 |
 | Policy and reporting lines | Typed declarations and cross-references | `org.lisp`, `expenses.lisp` | 0 | 64 library, 14 app | A typed form checks one declaration. A template inspects inline siblings; expansion cannot read a runtime org binding. `syntax-token` needs a wrapper to pass to `map`. |
 | Compiling money and decisions | Existing N1 `quot` rejected by standalone emitter | Compiler | 4 | 0 | `./forma emit-blood examples/expenses/summary.lisp` stopped at `money.lisp:49:13` even though `percent` was unused. No new primitive. |
+| Import | Quoted fields and located row errors | `delimited.lisp` | 0 | 60 library, 31 app | Single-line fields, one-based scalar columns |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -119,7 +120,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-6b. Decisions with reasons.** [Signed, pure `decide`](examples/expenses/decide.lisp) returns reasons, route, next approver and totals. `node bench/expenses.mjs --standalone` compares all 21 reports and plants one failing expectation.
 
-- [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
+- [x] **APP-7. Import with located errors.** `node bench/expense-import.mjs` verified 32 records and eight located failures in [40 data rows](examples/expenses/sample.txt) on native and Wasm, plus blank lines, CRLF and semicolons.
 
 - [ ] **LIVE-11. Workspaces for any data-only model.** As specified under [Later](#live--live-forma-development). Done here because APP-8 needs it. **Accept:** as written there, plus the expense desk model saves and restores with no host code specific to it.
 
@@ -228,7 +229,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21/21 journeys on three targets; 25 primitives, 528 library lines | Import with located errors (APP-7) |
+| Expense desk · RQ5 | 21/21 journeys on three targets, 32 records and 8 import errors; 25 primitives, 588 library lines | General workspaces (LIVE-11) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

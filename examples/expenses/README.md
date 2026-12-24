@@ -47,6 +47,7 @@ Run from the repository root after building the CLI:
 ./forma run examples/expenses/summary.lisp
 node bench/expenses.mjs
 node bench/expenses.mjs --standalone
+node bench/expense-import.mjs
 node scripts/build-native.mjs
 python3 bench/money-days.py
 ```
@@ -60,8 +61,19 @@ incomplete with `missing-reviewer`. An overflowing addition fails the cap.
 The runner returns results as data. `node bench/expenses.mjs --report
 examples/expenses/run.lisp` prints failed names and exits nonzero on failure.
 `--standalone` adds a fresh executable build to the native/Wasm comparison.
-For now the raw journey only checks a quoted amount. `scan.lisp` exposes
-the raw row as Unicode scalar values, including the quoted comma.
+`scan.lisp` exposes the raw row as Unicode scalar values, including the
+quoted comma. The raw journey passes through the same `import-batch` as
+[the sample](sample.txt), which has one header and 40 data rows.
+
+The host supplies the entire input string. Use the exact header
+`person,category,date,amount,receipt,project`. Receipt values are `yes`
+or `no`. Double quotes protect commas; double an internal quote to escape it.
+Empty physical lines are skipped. Each record occupies one LF or CRLF line;
+multiline fields are unsupported so an open quote cannot consume later rows.
+The parser keeps good records in order and reports the first error per bad
+row. Locations count lines and Unicode scalars from 1, including the header
+and blank lines. Bad values point to the field start. A wrong header reports
+an error and leaves the declared column order in effect.
 `reasons.lisp` ranks the expected reasons by number of affected journeys.
 Ties retain first appearance order.
 

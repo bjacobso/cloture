@@ -2,22 +2,18 @@
 
 (import "policy.lisp" [policy])
 (import "decide.lisp" [decide])
-(import "../../preludes/text.lisp" [split])
-(import "../../preludes/money.lisp" [parse-money])
+(import "import.lisp" [import-batch])
 
-; APP-1 supplies just one raw form: a quoted amount. APP-7 generalizes this.
-(define raw-result [s]
-  (let [fields (split s "\"")
-        value (parse-money (if (= (count fields) 3) (nth fields 1) ""))]
-    {:decision (if (= s "") "empty" "invalid")
-     :reasons (if (= s "") [] [(if value.ok "invalid-row" "invalid-amount")])
-     :route [] :next "" :totals []}))
+(define submit-line [input line]
+  (decide (get policy :categories) (get policy :org) line
+          [{:key line.category :value input.prior}] input.day))
 
 (define assess [input]
-  (if (= (count input.lines) 0) (raw-result input.raw)
-    (let [line (first input.lines)]
-      (decide (get policy :categories) (get policy :org) line
-              [{:key line.category :value input.prior}] input.day))))
+  (if (> (count input.lines) 0) (submit-line input (first input.lines))
+    (let [batch (import-batch (str "person,category,date,amount,receipt,project\n" input.raw))]
+      (if (> (count batch.records) 0) (submit-line input (first batch.records))
+        {:decision (if (= (count batch.errors) 0) "empty" "invalid")
+         :reasons (map (fn [e] e.reason) batch.errors) :route [] :next "" :totals []}))))
 
 (define check-case [test]
   (let [d (assess test.input)
