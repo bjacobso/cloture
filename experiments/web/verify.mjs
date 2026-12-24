@@ -48,8 +48,13 @@ try {
   assert.equal(await app.evaluate("(square 7)"), "49");
   assert.equal(app.revisions.length, 2);
   await app.apply(tasks.replace("Tasks   ", "Today   "));
-  assert(first.disposed);
+  assert.equal(first, app.session);
+  assert.match(await app.evaluate(":changes"), /rebuilt graph/);
   assert.equal(app.rows[0].label, "Today   1 / 1 complete");
+  await app.apply(tasks.replace("Tasks   ", "New   "));
+  assert.match(await app.evaluate(":changes"), /reused graph; edited \/tasks.lisp; reused [1-9]\d*, rechecked 2: \["view","ui-check"\]/);
+  assert.equal(app.rows[0].label, "New   1 / 1 complete");
+  await app.move(-1);
   await app.move(-1);
   assert.equal(app.rows[0].label, "Tasks   1 / 1 complete");
   await app.move(1);

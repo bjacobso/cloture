@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9g. `node scripts/gate.mjs --full` covers imported
+function edits, rejected caller types and changed imports on native and
+Wasm. `node experiments/web/verify.mjs` changes the task heading and
+checks that the graph survives: 29 definitions reused, `view` and `ui-check`
+rechecked. `node bench/sessions.mjs` rejects a checked candidate in the
+host validator, checks rollback and exercises macro fallback. The browser
+keeps a single session and replays accepted requests if validation fails.
+Reuse currently requires stable declarations and no new global references
+in one edited module. The [project API](EMBEDDING.md#editing-a-project)
+documents fallback conditions and the bounded recovery log.
+
 2026-12-24 · LIVE-9f. The definition index now accepts reordered names.
 `node scripts/gate.mjs --full` compares reordered functions, an eager
 dependency moved too late, and a forward reference split by an initializer

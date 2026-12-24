@@ -18,15 +18,18 @@ try {
   for (const [source, expr, expected, report] of JSON.parse(readFileSync("bench/revisions.json"))) {
     const clean = await createSession(module);
     try {
+      const project = typeof source === "object";
+      const load = () => project ? clean.project(source) : clean.load("app",source);
+      const revise = () => project ? live.reviseProject(source) : live.revise("app",source);
       if (report === null) {
-        assert.throws(() => clean.load("app", source), FormaError);
-        assert.throws(() => live.revise("app", source), FormaError);
+        assert.throws(load, FormaError);
+        assert.throws(revise, FormaError);
       } else {
-        clean.load("app", source);
+        load();
         assert.equal(clean.probe("test", expr), expected);
-        const result = live.revise("app", source);
-        assert.ok(result.startsWith(report), report);
-        if (report.includes("reused 1")) assert.match(result, /reused: \["other"\]$/);
+        const result = revise();
+        assert.ok(result.startsWith(report), result);
+        if (!project && report.includes("reused 1")) assert.match(result, /reused: \["other"\]$/);
         if (report.startsWith("revision 15:")) {
           assert.match(result, /removed: \["added"\]/);
           assert.throws(() => live.inspect("test","added"), FormaError);
@@ -38,6 +41,25 @@ try {
     } finally { clean.dispose(); }
   }
 } finally { live.dispose(); }
+
+const transaction = await createSession(module);
+try {
+  const bundle = source => ({format:"forma-source/v1",entry:"/app",preludes:[],files:[{path:"/app",source}]});
+  transaction.reviseProject(bundle("(define f [n] (+ n 1))"));
+  let leaked;
+  assert.throws(() => transaction.reviseProject(bundle("(define f [n] (+ n 2))"), call => {
+    leaked = call;
+    assert.equal(call("f",[5]),7);
+    throw Error("invalid host model");
+  }), /invalid host model/);
+  assert.throws(() => leaked("f",[5]), /Expired/);
+  assert.equal(transaction.call("f",[5]),6);
+  assert.match(transaction.reviseProject(bundle("(define f [n] (+ n 3))")), /^project 2: reused graph/);
+  const macro = "(macro (inc x) `(+ ~x 1)) (define f [x] (inc x))";
+  transaction.reviseProject(bundle(macro));
+  assert.match(transaction.reviseProject(bundle(macro.replace("1","2"))), /rebuilt graph.*macro/);
+  assert.equal(transaction.call("f",[5]),7);
+} finally { transaction.dispose(); }
 
 // Exhaust deletion subsets, including deleting every definition, keeping a
 // shadowed parameter, and retaining a caller after dropping its dependency.

@@ -72,8 +72,7 @@ function view(session, model) {
   return rows;
 }
 
-// Keep source revisions, not entire Wasm heaps. Rechecking the whole program
-// also checks all callers of a changed function before replacing the live app.
+// Keep source revisions and one session with the active module graph.
 export class Workspace {
   constructor(openSession, prelude, name, sequence="") {
     Object.assign(this, {openSession, prelude, name, revisions:[], index:-1, log:[]});
@@ -121,22 +120,22 @@ export class Workspace {
   }
 
   async apply(source, {reset=false, index, retain=false} = {}) {
-    const candidate = await this.openSession();
+    const candidate = this.session ?? await this.openSession();
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
-      this.load(candidate, source);
-      const initial = candidate.call("init");
-      const model = reset || (!this.session && !retain) ? initial : candidate.call("ui-accept", [this.model]);
-      const rows = view(candidate, model);
-      const previous = this.session;
-      Object.assign(this, {session:candidate, model, rows, outline});
+      let model, rows;
+      const report = candidate.reviseProject(uiProject(this.name,source,this.prelude,this.sequence), call => {
+        const initial = call("init");
+        model = reset || (!this.session && !retain) ? initial : call("ui-accept", [this.model]);
+        rows = view({call}, model);
+      });
+      Object.assign(this, {session:candidate, model, rows, outline, report});
       if (index !== undefined) this.index = index;
       else if (source !== this.source) {
         this.revisions.splice(this.index + 1, Infinity, source);
         if (this.revisions.length > 30) this.revisions.shift();
         this.index = this.revisions.length - 1;
       }
-      previous?.dispose();
     } catch (e) {
       if (candidate !== this.session) candidate.dispose();
       throw e;
@@ -170,7 +169,9 @@ export class Workspace {
     const command = source.trim();
     let result;
     if (command === ":help") {
-      result = ":defs | :source NAME | :type EXPR | :compare EXPR\nEvaluate a single define to add or replace it. Other submissions run in a temporary session.";
+      result = ":defs | :source NAME | :type EXPR | :compare EXPR | :changes\nEvaluate a single define to add or replace it. Other submissions run in a temporary session.";
+    } else if (command === ":changes") {
+      result = this.report;
     } else if (command.startsWith(":type ")) {
       result = this.session.inspect("repl", command.slice(6));
     } else if (command.startsWith(":compare ")) {

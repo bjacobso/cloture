@@ -23,6 +23,8 @@ priv fn read_script(mut nodes: Vec<Node>, path: str, source: str, mut budget: Bu
 priv struct SourceCost { path: str, bytes: u64 }
 
 priv struct Graph {
+    track_modules: bool = false
+    modules: Vec<LinkedModule> = []
     source_budget: Budget = Budget {}
     capture_costs: bool = false
     bounded_sources: bool = false
@@ -246,6 +248,7 @@ priv fn load_module(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bo
     // Imports spend from the same allowance before resolving this module.
     let walk = Walk { phase: "lowering", remaining: graph.source_budget.lower_steps, temporary: graph.source_budget.temporary_bytes }
     let public_names: Map<str, str> = Map.new()
+    let start = graph.roots.len()
     for id in roots {
         let head = form_head(nodes, id)
         if head == "import" { continue }
@@ -269,6 +272,9 @@ priv fn load_module(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bo
         graph.roots.push(nodes.len() - 1)
     }
     let _ = graph.loading.remove(path)
+    if graph.track_modules {
+        graph.modules.push(LinkedModule { path: path.clone(), start, scope: scope.clone() })
+    }
     graph.exports.insert(path.clone(), public_names.clone())
     public_names
 }

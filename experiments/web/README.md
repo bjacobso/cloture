@@ -30,8 +30,10 @@ rectangles and forward events to the same Forma update. Each render rebuilds
 the surface; keyed DOM nodes retain focus. This demo has no scrolling or
 general icon renderer. See [desktop verification](../blood-ui/README.md).
 
-Run (Ctrl/Command + Enter) checks the whole draft in a fresh session and
-validates the current model and new view before replacing the previous app.
+Run (Ctrl/Command + Enter) checks the draft and validates the current model
+and new view before replacing the previous app. Edit `Tasks   ` in the
+heading, run the draft and enter `:changes` to see the reused module graph,
+the number of retained bindings and the rechecked `view` and `ui-check`.
 Run from init discards the model on success. Undo/redo keep up to 30 source
 revisions in memory and require a compatible current model. Discard edit
 returns to the running source. Save locally writes one draft per example to
@@ -51,7 +53,9 @@ The REPL shares the running definitions. Try these one at a time:
 
 `:defs` lists application definitions and their line numbers. **Edit view**
 copies the running view into the REPL. A single `define` adds or replaces
-that form in the editor, then rechecks the full application, including callers.
+that form in the editor. Single-module function body edits can reuse the
+linked graph and recheck just the affected definitions. Changes to imports,
+signatures, new global references or the declaration list rebuild the graph.
 Existing signatures stay in place. Run or discard pending editor changes first.
 Use the main editor to change a signature and its definition together.
 Other submissions, including multiple forms, run on a temporary copy. `:type`

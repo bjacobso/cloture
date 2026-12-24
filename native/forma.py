@@ -167,6 +167,9 @@ class Session:
     def project(self, bundle, **limits):
         return self._request("project", "project", json.dumps(bundle, ensure_ascii=False), [], limits)
 
+    def revise_project(self, bundle, **limits):
+        return self._request("reviseProject", "project", json.dumps(bundle, ensure_ascii=False), [], limits)
+
     def outline(self, path, source, **limits):
         return json.loads(self._request("outline", path, source, [], limits))
 

@@ -27,15 +27,18 @@ class NativeSessions(unittest.TestCase):
         with Session() as live:
             for source, expr, expected, report in cases:
                 with Session() as clean:
+                    project = isinstance(source, dict)
+                    load = lambda: clean.project(source) if project else clean.load("app", source)
+                    revise = lambda: live.revise_project(source) if project else live.revise("app", source)
                     if report is None:
                         with self.assertRaises(FormaError):
-                            clean.load("app", source)
+                            load()
                         with self.assertRaises(FormaError):
-                            live.revise("app", source)
+                            revise()
                     else:
-                        clean.load("app", source)
+                        load()
                         self.assertEqual(clean.probe("test", expr), expected)
-                        actual = live.revise("app", source)
+                        actual = revise()
                         self.assertTrue(actual.startswith(report), actual)
                         if report.startswith("revision 15:"):
                             self.assertIn('removed: ["added"]', actual)

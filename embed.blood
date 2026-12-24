@@ -13,6 +13,7 @@ pub struct Script {
     priv checker: Checker = Checker {}
     priv session: Session = Session {}
     priv live: LiveFile = LiveFile {}
+    priv linked: ProjectIndex = ProjectIndex {}
 }
 
 pub fn new_script() -> Script { Script {} }
@@ -42,7 +43,7 @@ priv fn compile_project(mut pending: Script, project: Project, mut budget: Budge
 }
 
 priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
-    let graph = Graph {}
+    let graph = Graph { track_modules: pending.linked.project.is_some() }
     provide { ProjectSource(project.sources) } {
         for path in project.sources.keys_view() {
             let file = project_path(path)?
@@ -61,6 +62,10 @@ priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budge
         let loaded = try load_module(mut graph, mut pending.session.nodes, entry, true)
         budget = graph.source_budget
         if loaded is .Err(e) { fail e }
+    }
+    if graph.track_modules {
+        pending.linked.modules = graph.modules
+        pending.linked.roots = graph.roots.clone()
     }
     expand_program(mut pending.session, graph.roots, mut budget)?
 }
@@ -201,6 +206,7 @@ priv fn load_checked(mut script: Script, path: str, source: str, mut budget: Bud
     poll_cancel(cancel, path)?
     let pending = script.clone()
     pending.live = LiveFile {}
+    pending.linked = ProjectIndex {}
     let checked = compile_script(mut pending, path, source, mut budget)?
     let result = execute_checked(mut pending.session, checked.steps, mut budget, cancel)?
     poll_cancel(cancel, path)?

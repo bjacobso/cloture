@@ -30,9 +30,10 @@ priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) 
     if req.op == "outline" { return source_outline(req.name, req.source, mut budget)? }
     if req.op == "revise" { return revise(mut script, req.name, req.source, mut budget)? }
     let cancel = Atomic.new<bool>(false)
-    if req.op == "project" {
+    if req.op == "project" || req.op == "reviseProject" {
         scratch(mut budget.temporary_bytes, req.source.len(), 2, req.name, "project bundle")?
         let project = decode_project(req.source)?
+        if req.op == "reviseProject" { return revise_project(mut script, project, mut budget)? }
         let candidate = new_script()
         let checked = compile_project(mut candidate, project, mut budget)?
         let result = execute_checked(mut candidate.session, checked.steps, mut budget, cancel)?

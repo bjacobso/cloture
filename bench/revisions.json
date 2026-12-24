@@ -27,5 +27,9 @@
   ["(define other 7) (define d 3) (define f [n] (quot n d)) (define b (+ a 1)) (define a (f 12))", "b", "5", null],
   ["(define other 7) (define d 3) (define f [n] (quot n d)) (define g [n] (f n))", "(g 12)", "4", "revision 17: reused 3, rechecked 1"],
   ["(define d 3) (define g [n] (f n)) (define f [n] (quot n d)) (define other 7)", "(g 12)", "4", "revision 18: reused 4, rechecked 0"],
-  ["(define d 3) (define g [n] (f n)) (define other 7) (define f [n] (quot n d))", "(g 12)", "4", null]
+  ["(define d 3) (define g [n] (f n)) (define other 7) (define f [n] (quot n d))", "(g 12)", "4", null],
+  [{"format":"forma-source/v1","entry":"/app","preludes":[],"files":[{"path":"/fees","source":"(export fee) (define fee [n] (+ n 1))"},{"path":"/app","source":"(import \"./fees\" [fee]) (define total [n] (* 2 (fee n))) (define other [n] n)"}]}, "(total 5)", "12", "project 1: rebuilt graph"],
+  [{"format":"forma-source/v1","entry":"/app","preludes":[],"files":[{"path":"/fees","source":"(export fee) (define fee [n] (+ n 2))"},{"path":"/app","source":"(import \"./fees\" [fee]) (define total [n] (* 2 (fee n))) (define other [n] n)"}]}, "(total 5)", "14", "project 2: reused graph; edited /fees; reused 1, rechecked 2"],
+  [{"format":"forma-source/v1","entry":"/app","preludes":[],"files":[{"path":"/fees","source":"(export fee) (define fee [n] true)"},{"path":"/app","source":"(import \"./fees\" [fee]) (define total [n] (* 2 (fee n))) (define other [n] n)"}]}, "(total 5)", "14", null],
+  [{"format":"forma-source/v1","entry":"/app","preludes":[],"files":[{"path":"/fees","source":"(export fee) (define fee [n] (+ n 2))"},{"path":"/app","source":"(import \"./fees\" :as lib) (define total [n] (* 2 (lib/fee n))) (define other [n] n)"}]}, "(total 5)", "14", "project 3: rebuilt graph (2 modules): import or export changed"]
 ]

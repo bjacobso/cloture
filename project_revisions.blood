@@ -1,0 +1,175 @@
+namespace forma
+
+// Module scopes include private identities assigned by the original linker.
+// Keep the linked roots in dependency order so callers can span files.
+priv struct LinkedModule { path: str, start: u64, scope: Map<str,str> }
+priv struct ProjectIndex {
+    project: Option<Project> = .None
+    modules: Vec<LinkedModule> = []
+    roots: Vec<u64> = []
+    revision: u64 = 0
+}
+
+priv fn revise_project(mut script: Script, project: Project, mut budget: Budget) -> str needs { Checkpoint } fails { Problem } {
+    let candidate = script.clone()
+    let revision = script.linked.revision + 1
+    let summary = ""
+    let reason = project_delta(mut candidate, project, mut budget, mut summary)?
+    let report = "project $revision: reused graph; $summary"
+    if !reason.is_empty() {
+        candidate = new_script()
+        candidate.linked.project = .Some(project.clone())
+        let checked = compile_project(mut candidate, project, mut budget)?
+        let _ = execute_checked(mut candidate.session, checked.steps, mut budget, Atomic.new<bool>(false))?
+        report = "project $revision: rebuilt graph (${candidate.linked.modules.len()} modules): $reason"
+    }
+    output_cost(mut budget, report.len(), project.entry)?
+    candidate.linked.revision = revision
+    script = candidate
+    report
+}
+
+priv fn project_delta(mut candidate: Script, project: Project, mut budget: Budget, mut summary: str) -> str needs { Checkpoint } fails { Problem } {
+    let .Some(old) = candidate.linked.project else { return "initial project" }
+    if old.entry != project.entry || old.preludes.len() != project.preludes.len() ||
+       old.sources.len() != project.sources.len() { return "project layout changed" }
+    for i in 0..old.preludes.len() {
+        if old.preludes[i] != project.preludes[i] { return "preludes changed" }
+    }
+    let path = ""
+    for key in project.sources.keys_view() {
+        let .Some(before) = old.sources.lookup(key) else { return "module paths changed" }
+        if project.sources.lookup(key) is .Some(after) && after != before {
+            if !path.is_empty() { return "multiple modules changed" }
+            path = key.clone()
+        }
+    }
+    if path.is_empty() { summary = "unchanged project"; return "" }
+    for id in candidate.linked.roots {
+        let head = form_head(candidate.session.nodes, id)
+        if head != "define" && !signature_head(head) && head != "type" {
+            return "unsupported declaration or expression: $head"
+        }
+    }
+    let .Some(before) = old.sources.lookup(path) else { return "missing source" }
+    let .Some(after) = project.sources.lookup(path) else { return "removed source" }
+    let changed: Option<LinkedModule> = .None
+    for unit in candidate.linked.modules {
+        if unit.path == path {
+            if changed.is_some() { return "multiple instantiations" }
+            changed = .Some(unit.clone())
+        }
+    }
+    let .Some(unit) = changed else { return "unused source changed" }
+    let reason = relink_bodies(mut candidate, unit, before, after, mut budget)?
+    if !reason.is_empty() { return reason }
+    candidate.linked.project = .Some(project.clone())
+    recheck_project(mut candidate, path, mut budget, mut summary)?
+}
+
+// Reuse is conservative when a new global reference could see a later
+// module or cross a declaration boundary in the cached environment.
+priv fn globals_in(nodes: Vec<Node>, id: u64, mut names: Map<str,bool>) {
+    let n = nodes[id]
+    if n.core is .Quote { return }
+    if n.core is .Lookup && !n.text.starts_with("L#") && !builtin(n.text) {
+        names.insert(n.text.clone(), true)
+    }
+    for child in n.children { globals_in(nodes, child, mut names) }
+}
+
+priv fn relink_bodies(mut script: Script, unit: LinkedModule, before: str, after: str,
+                      mut budget: Budget) -> str needs { Checkpoint } fails { Problem } {
+    reserve(mut budget, after.len(), unit.path)?
+    let old = live_file(unit.path, before, mut budget)?
+    let file = live_file(unit.path, after, mut budget)?
+    if old.forms.len() != file.forms.len() { return "module declarations changed" }
+    let roots = parse_file(mut script.session.nodes, unit.path, after, mut budget)?
+    let slot = unit.start
+    let walk = Walk { phase: "lowering", remaining: budget.lower_steps, temporary: budget.temporary_bytes }
+    for i in 0..roots.len() {
+        let id = roots[i]
+        let head = form_head(script.session.nodes, id)
+        let edited = old.forms[i] != file.forms[i]
+        if head == "import" || head == "export" {
+            if edited { return "import or export changed" }
+            continue
+        }
+        if slot >= script.linked.roots.len() { return "module structure changed" }
+        if edited {
+            let prior = script.linked.roots[slot]
+            let xs = script.session.nodes[id].children
+            if old.heads[i] != "define" || head != "define" || xs.len() != 3 || form_head(script.session.nodes, prior) != "define" {
+                return "declaration changed: $head"
+            }
+            let former = script.session.nodes[prior].children
+            let key = script.session.nodes[xs[1]].text
+            if !(script.session.nodes[xs[2]].core is .Lambda(_, _)) ||
+               !(script.session.nodes[former[2]].core is .Lambda(_, _)) ||
+               (unit.scope.lookup(key) ?? "") != script.session.nodes[former[1]].text {
+                return "binding or initializer changed"
+            }
+            let old_body = former[2]
+            let linked = resolve_expr(mut script.session.nodes, id, unit.scope, mut walk)?
+            budget.lower_steps = walk.remaining
+            budget.temporary_bytes = walk.temporary
+            let previous: Map<str,bool> = Map.new()
+            let next: Map<str,bool> = Map.new()
+            globals_in(script.session.nodes, old_body, mut previous)
+            globals_in(script.session.nodes, script.session.nodes[linked].children[2], mut next)
+            for name in next.keys_view() { if !previous.contains(name) { return "new global dependency" } }
+            script.linked.roots[slot] = linked
+        }
+        slot += 1
+    }
+    ""
+}
+
+priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut summary: str) -> str needs { Checkpoint } fails { Problem } {
+    scratch(mut budget.temporary_bytes, script.linked.roots.len(), 256, path, "project revision index")?
+    let file = LiveFile {}
+    let prior = LiveFile {}
+    let previous: Map<str,u64> = Map.new()
+    let definitions: Vec<u64> = []
+    let annotations: Vec<Option<u64>> = []
+    let signature: Option<u64> = .None
+    for id in script.linked.roots {
+        let head = form_head(script.session.nodes, id)
+        if signature_head(head) { signature = .Some(id); continue }
+        if head == "type" { continue }
+        let key = script.session.nodes[script.session.nodes[id].children[1]].text
+        let .Some(binding) = script.session.globals.lookup(key) else { return "unknown linked binding" }
+        previous.insert(key.clone(), definitions.len())
+        definitions.push(id)
+        annotations.push(signature)
+        signature = .None
+        file.names.push(key.clone())
+        prior.names.push(key.clone())
+        file.forms.push("$id")
+        prior.forms.push("${binding.id}")
+        file.signatures.push("")
+        prior.signatures.push("")
+    }
+    let dirty = affected(prior, file, script.session.nodes, definitions, previous, mut budget)?
+    let work: Vec<u64> = []
+    let names: Vec<str> = []
+    let slot: u64 = 0
+    for i in 0..definitions.len() {
+        if !dirty.contains(i) { continue }
+        let key = file.names[i]
+        let _ = script.checker.env.remove(key)
+        let _ = script.session.globals.remove(key)
+        if annotations[i] is .Some(annotation) { work.push(annotation) }
+        // Restore monotonically increasing top-level IDs for closure limits.
+        while script.linked.roots[slot] != definitions[i] { slot += 1 }
+        let top = script.session.nodes[definitions[i]].clone()
+        script.session.nodes.push(top)
+        script.linked.roots[slot] = script.session.nodes.len() - 1
+        work.push(script.linked.roots[slot])
+        names.push(key.clone())
+    }
+    let checked = forma.checker.check_interruptible(mut script.checker, mut script.session.nodes, work, mut budget)?
+    let _ = execute_checked(mut script.session, checked.steps, mut budget, Atomic.new<bool>(false))?
+    summary = "edited $path; reused ${definitions.len() - names.len()}, rechecked ${names.len()}: ${std.json.encode(names)}"
+    ""
+}

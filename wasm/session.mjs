@@ -191,8 +191,7 @@ export async function createSession(bytes, defaults = {}) {
     new Uint8Array(memory.buffer, input, message.length).set(message);
     resume(message.length);
   }
-  function recover(op, error) {
-    if (error !== exhausted) throw error;
+  function restoreCommitted(op) {
     try {
       // Zero the entire arena, including allocator state, and reset module
       // globals by reinstantiating over the same capped WebAssembly.Memory.
@@ -207,6 +206,10 @@ export async function createSession(bytes, defaults = {}) {
       release();
       throw new FormaError(op, "Physical memory limit exhausted; session recovery failed");
     }
+  }
+  function recover(op, error) {
+    if (error !== exhausted) throw error;
+    restoreCommitted(op);
     throw new FormaError(op, "Physical memory limit exhausted");
   }
   function acquire(op) {
@@ -227,7 +230,7 @@ export async function createSession(bytes, defaults = {}) {
     }));
     if (message.length > capacity) throw new RangeError("Session request exceeds 1 MiB");
     if (config.signal?.aborted) throw new FormaError(op, "execution cancelled");
-    if ((op === "load" || op === "revise" || op === "project") && message.length > ceiling - committedBytes)
+    if ((op === "load" || op === "revise" || op === "project" || op === "reviseProject") && message.length > ceiling - committedBytes)
       throw new FormaError(op, "Session recovery log limit exhausted");
     send(message);
     return {signal:config.signal, message};
@@ -247,7 +250,7 @@ export async function createSession(bytes, defaults = {}) {
       return text;
     }
     if (op === "outline") return JSON.parse(text);
-    if (op === "inspect" || op === "probe") return text;
+    if (op === "inspect" || op === "probe" || op === "reviseProject") return text;
     return decode(text);
   }
   function request(op, name, source, args, options) {
@@ -256,6 +259,35 @@ export async function createSession(bytes, defaults = {}) {
       const {message} = start(op, name, source, args, options, false);
       return result(op, message);
     } catch (error) { recover(op, error); }
+    finally { busy = false; }
+  }
+  // Hold exclusive access until the host has checked its model and view.
+  // Only accepted project edits enter the recovery log. Replaying that log
+  // also rolls back a successful compilation rejected by the host.
+  function reviseProject(bundle, validate, options) {
+    const op = "reviseProject";
+    acquire(op);
+    try {
+      const {message} = start(op,"project",JSON.stringify(bundle),[],options,false);
+      const report = result(op,message);
+      if (validate) {
+        let active = true;
+        try {
+          const response = validate((name,args=[]) => {
+            if (!active) throw new Error("Expired project validation");
+            const call = start("call",name,"",args,options,false);
+            return result("call",call.message);
+          });
+          if (response?.then) throw new TypeError("Project validation must be synchronous");
+        } catch (error) {
+          if (error !== exhausted) restoreCommitted(op);
+          throw error;
+        } finally { active = false; }
+      }
+      committed.push(message);
+      committedBytes += message.length;
+      return report;
+    } catch (error) { recover(op,error); }
     finally { busy = false; }
   }
   async function requestAsync(op, name, source, args, options, services) {
@@ -332,6 +364,7 @@ export async function createSession(bytes, defaults = {}) {
     load: (path, source, options) => request("load", path, source, [], options),
     revise: (path, source, options) => request("revise", path, source, [], options),
     project: (bundle, options) => request("project", "project", JSON.stringify(bundle), [], options),
+    reviseProject,
     call: (name, args = [], options) => request("call", name, "", args, options),
     loadAsync: (path, source, options) => requestAsync("load", path, source, [], options),
     callAsync: (name, args = [], options) => requestAsync("call", name, "", args, options),

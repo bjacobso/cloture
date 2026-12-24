@@ -220,6 +220,22 @@ across eager initializers require checking the full sequence. Reused
 closures keep their original source locations. Old syntax
 remains in the arena until a full rebuild or disposal. Use a fresh session
 periodically for long editing runs. Projects and UI contracts require a
-full check. A file submitted with `revise` may define mutually recursive
+full check on initial load. A file submitted with `revise` may define mutually recursive
 functions. Interactive REPL cells retain their sequential scope: a replacement
 cannot start using a name introduced by a later cell.
+
+## Editing a project
+
+Use `session.reviseProject(bundle)` in Wasm or `session.revise_project(bundle)`
+in Python, starting with the initial `forma-source/v1` bundle. Each call
+returns a report. The first call links the project and caches the resolved
+module scopes and roots. Single-module function body changes can reuse them,
+including edits to imported functions. Adding global dependencies, changing
+declarations, imports, exports or multiple files, and projects with macros,
+instances or top-level expressions conservatively rebuild. `session.project`
+remains the clean execution path and returns the program result.
+
+Wasm accepts a synchronous validator as the second argument. It receives a
+temporary `call(name, args)` function. Throw to reject the revision; the
+adapter restores the committed session by replaying its recovery log.
+Accepted submissions retain full source bundles in that bounded log.
