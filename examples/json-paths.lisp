@@ -1,0 +1,11 @@
+(import "../preludes/json.lisp" [Json JsonStep JNull JBool JNumber JArray JObject Key Index json-at json-update])
+(define original (JObject [{:key "π" :value (JArray [(JNull) (JNumber "9007199254740993")])}]))
+(define path [(Key "π") (Index 1)])
+(define changed (json-update original path (JBool true)))
+[(match changed None false (Some v) (= (json-at v path) (Some (JBool true))))
+ (= (json-at original path) (Some (JNumber "9007199254740993")))
+ (= (json-at original [(Key "π") (Index 0)]) (Some (JNull)))
+ (= (json-at original [(Key "π") (Index -1)]) None)
+ (= (json-update original [(Key "absent")] (JNull)) None)
+ (= (json-at original []) (Some original))
+ (= (json-update original [] (JNull)) (Some (JNull)))]

@@ -64,7 +64,7 @@ function textTests(){
 }
 try{
   execFileSync(compiler,["new",cwd,"--name","compiled"]);
-  for(const name of ["text","lending","days","money"]){
+  for(const name of ["text","lending","days","money","json"]){
     const doc=core(`preludes/${name}.lisp`);
     writeFileSync(`${cwd}/${name}.blood`,library(doc));
   }
@@ -79,6 +79,8 @@ try{
   writeFileSync(`${cwd}/choices.blood`,library(core(tagged)));
   assert.throws(()=>library(core("examples/text.lisp")),/text\.lisp:\d+:\d+: unsupported Expression/);
   const bad=`${dir}/action.lisp`;
+  writeFileSync(bad,"(export id) (type Tree (Tagged Tip (Node Tree))) (: id (-> Tree Tree)) (define id [x] x)");
+  assert.throws(()=>library(core(bad)),/recursive boundary Tree needs vector indirection/);
   writeFileSync(bad,"(export later) (define later [n] (succeed (+ n 1)))");
   assert.throws(()=>library(core(bad)),/action\.lisp:1:\d+: unsupported Action/);
   writeFileSync(`${cwd}/main.blood`,readFileSync("bench/blood-library.blood.in"));

@@ -25,8 +25,9 @@ export function generate(doc:Document):string{
   const declarations:string[]=[], code:string[]=[];
   const aliases=new Map<string,string>(), records=new Map<string,string>();
   const errors=new Set<string>(), tagged=new Set<string>();
+  const needsSchema=new Set<string>();
   const operations=new Map<string,{service:string,key:string,type:Ty}>();
-  const ctors=new Map<string,{type:string,fields:Ty[]}>();
+  const ctors=new Map<string,{type:string,fields:Ty[],site:Node}>();
   const helpers=new Set<string>();
   const local=(n:Node)=>`v${n.binding??n.id}`;
   function fields(t:Ty,n:Node):[string,Ty][]{
@@ -53,7 +54,11 @@ export function generate(doc:Document):string{
         declarations.push(`export const ${name} = Schema.Struct({ ${shape} });\nexport type ${name} = typeof ${name}.Type;`);
         return name;
       }
-      default:return reject(n,`schema ${t.tag}`);
+      default:
+        if(!tagged.has(t.tag)||t.parts.length) reject(n,`schema ${t.tag}`);
+        if(errors.has(t.tag)) return t.tag;
+        needsSchema.add(t.tag);
+        return `Schema.suspend((): Schema.Schema<${t.tag}> => ${t.tag}Schema)`;
     }
   }
   function type(t:Ty,n:Node):string{
@@ -88,7 +93,7 @@ export function generate(doc:Document):string{
     for(const variant of variants){
       const key=children(variant)[0]?.text??variant.text;
       const args=ty(variant).parts.slice(0,-1);
-      ctors.set(key,{type:family,fields:args});
+      ctors.set(key,{type:family,fields:args,site:variant});
       if(key===label.text&&variants.length===1&&args.length===1){
         errors.add(family);
         declarations.push(`export class ${family} extends Schema.TaggedError<${family}>()(${q(key)}, { value: ${schema(args[0],n)} }) {}`);
@@ -265,6 +270,13 @@ export function generate(doc:Document):string{
   if(helpers.has("int")) declarations.push(`function int(n: bigint) { if (BigInt.asIntN(64, n) !== n) throw RangeError("integer overflow"); return n; }`);
   if(helpers.has("nth")) declarations.push(`function nth<T>(xs: ReadonlyArray<T>, i: bigint): T { if (i < 0n || i >= BigInt(xs.length)) throw RangeError("index out of bounds"); return xs[Number(i)]; }`);
   if(code.some(s=>s.includes("fallback("))) declarations.push(`function fallback<T>(x: T | null, y: T): T { return x ?? y; }`);
+  for(const family of needsSchema){
+    const members=[...ctors].filter(([,c])=>c.type===family).map(([key,c])=>{
+      const payload=c.fields.map((p,i)=>`p${i}: ${schema(p,c.site)}`);
+      return `Schema.TaggedStruct(${q(key)}, { ${payload.join(", ")} })`;
+    });
+    declarations.push(`export const ${family}Schema: Schema.Schema<${family}> = Schema.Union([${members.join(", ")}]);`);
+  }
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
   return imports.length?`import { ${imports.join(", ")} } from "effect";\n${body}`:body;

@@ -87,6 +87,25 @@ try{
   }
   execFileSync(join(base,"node_modules/.bin/tsc"),["-p",base],{stdio:"inherit"});
   check([...outputs.keys()]);
+  const jsonDir=mkdtempSync(join(base,"json-"));
+  try{
+    const path=join(jsonDir,"json.ts");
+    writeFileSync(path,await moduleText(core("preludes/json.lisp")));
+    check([path]);
+    const {json_at,json_update}=await import(pathToFileURL(path));
+    const nil={_tag:"JNull"}, flag={_tag:"JBool",p0:true};
+    const number={_tag:"JNumber",p0:"9007199254740993"};
+    const root={_tag:"JObject",p0:[{key:"π",value:{_tag:"JArray",p0:[nil,number]}}]};
+    const key={_tag:"Key",p0:"π"}, index=p0=>({_tag:"Index",p0});
+    const steps=[key,index(1n)];
+    const changed=Option.getOrThrow(json_update(root,steps,flag));
+    const checks=[json_at(changed,steps),json_at(root,steps),json_at(root,[key,index(0n)]),
+      json_at(root,[key,index(-1n)]),json_update(root,[{_tag:"Key",p0:"absent"}],nil),
+      json_at(root,[]),json_update(root,[],nil)];
+    assert.deepEqual(checks,[Option.some(flag),Option.some(number),Option.some(nil),
+      Option.none(),Option.none(),Option.some(root),Option.some(nil)]);
+    assert.equal(run("run","examples/json-paths.lisp"),"[true true true true true true true]");
+  }finally{rmSync(jsonDir,{recursive:true,force:true});}
   const mutant=join(base,"build","escape.ts");
   mkdirSync(join(base,"build"),{recursive:true});
   try{

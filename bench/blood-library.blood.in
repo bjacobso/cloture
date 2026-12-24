@@ -1,5 +1,17 @@
 namespace compiled
 
+test "JSON paths preserve the original tree" {
+    let row = json.Row5 { key: "π", value: .JArray([.JNull, .JNumber("9007199254740993")]) }
+    let root: json.Json = .JObject([row])
+    let path: Vec<json.JsonStep> = [.Key("π"), .Index(1)]
+    let .Some(changed) = json.json_update(root, path, .JBool(true))? else { assert false; return }
+    assert json.json_at(changed, path)? is .Some(.JBool(true))
+    assert json.json_at(root, path)? is .Some(.JNumber(n)) && n == "9007199254740993"
+    assert json.json_at(root, [.Key("π"), .Index(0)])? is .Some(.JNull)
+    assert json.json_at(root, [.Key("π"), .Index(-1)])? is .None
+    assert json.json_update(root, [.Key("absent")], .JNull)? is .None
+}
+
 test "tagged arguments and results" {
     let first = choices.change(.Empty)?
     let next = choices.change(first)?

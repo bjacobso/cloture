@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-1a. `./forma run examples/json-paths.lisp` passed
+seven path checks. `node bench/blood-library.mjs` passed eight tests;
+`node backends/effect/verify.mjs` checked and ran the recursive library
+alongside 45 goldens. Nested arrays and object fields crossed both
+boundaries, retaining the number token `9007199254740993`. Empty paths
+refer to the root. Absent keys, invalid indices and incompatible steps
+return `None`; a stored null is `Some (JNull)`. Updates replace existing
+values only. Blood requires vector indirection for recursive enums; the
+host conversions are recursive and unmetered. The TypeScript generator
+uses lazy schema references for tagged fields. Parser and canonical
+printing remain open.
+
 2026-12-24 · BACK-4. The ordinary gate and `node bench/targets.mjs`
 passed. Of 111 successful fixtures and 18 seed-1 generated samples
 (one per rule per suite), Blood matched 125 and Effect 85, with 84 in

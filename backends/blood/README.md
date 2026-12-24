@@ -31,12 +31,15 @@ initialization and evaluation, excluding conversion at the host boundary.
 
 Public closed signatures support `Int`, `Bool`, `String`, `Symbol`
 (represented by its spelling), vectors, optional values, records and
-nonrecursive, unparameterized tagged families. Constructors become Blood
+unparameterized tagged families. Recursive payloads must cross a vector
+before returning to their enclosing enum, as in `preludes/json.lisp`.
+Conversion copies the tree recursively on the host stack outside the
+evaluation budget. Constructors become Blood
 enum variants, including variants with several payload fields.
 Record names are generated and can change with the exports. Form and
 type declarations are compile-time names. The current mode rejects
 actions, service and instance declarations, final expressions, exported
-constants, unspecialized variables, indexed or recursive tagged types,
+constants, unspecialized variables, indexed or directly recursive tagged types,
 general function arguments and variadic exports. Treat core input as compiler
 output from the same revision; the graph checks do not establish type
 safety for untrusted documents.

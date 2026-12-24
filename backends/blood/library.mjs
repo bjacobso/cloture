@@ -14,15 +14,16 @@ function ident(s,at){
 // copy across the host boundary before dropping the call's version pool.
 function boundary(families){
   const types=new Map(), declarations=[];
-  function codec(t,at){
+  function codec(t,at,vectors=0){
     const key=JSON.stringify(t);
     if(types.has(key)){
       const known=types.get(key);
-      if(!known.type) throw Error(`${at}: recursive boundary ${t.tag}`);
+      if(!known.type||known.active!==undefined&&vectors<=known.active)
+        throw Error(`${at}: recursive boundary ${t.tag} needs vector indirection`);
       return known;
     }
     const id=types.size;
-    const c={pack:`pack${id}`,unpack:`unpack${id}`};
+    const c={pack:`pack${id}`,unpack:`unpack${id}`,active:vectors};
     types.set(key,c);
     const scalar=new Map([["String",["str","Text"]],["Symbol",["str","Symbol"]],
       ["Int",["i64","Int"]],["Bool",["bool","Bool"]]]).get(t.tag);
@@ -41,7 +42,7 @@ function boundary(families){
           if(p.tag==="Record"){row(p);continue;}
           if(p.tag!=="Field") throw Error(`${at}: unsupported open record`);
           const [k,v]=p.parts;
-          fields.push({key:k.tag,name:ident(k.tag.slice(1),at),...codec(v,at)});
+          fields.push({key:k.tag,name:ident(k.tag.slice(1),at),...codec(v,at,vectors)});
         }
       }
       row(t);
@@ -52,7 +53,7 @@ function boundary(families){
         fields.map((f,i)=>`let .Some(v${i}) = fields.lookup("${f.key}") else { ${bad} }`).join("\n")+
         `\n${c.type} { ${fields.map((f,i)=>`${f.name}: ${f.unpack}(pool, v${i})?`).join(", ")} }`;
     }else if(t.tag==="Vector"||t.tag==="Optional"){
-      const inner=codec(t.parts[0],at);
+      const inner=codec(t.parts[0],at,vectors+(t.tag==="Vector"?1:0));
       if(t.tag==="Vector"){
         c.type=`Vec<${inner.type}>`;
         pack=`let out: Vec<Item> = []\nfor v in x { out.push(${inner.pack}(v)) }\n.Vector(out)`;
@@ -70,16 +71,17 @@ if t.key != "Some" || t.values.len() != 1 { ${bad} }
       }
     }else if(families.has(t.tag)){
       if(t.parts.length) throw Error(`${at}: unsupported indexed boundary ${t.tag}`);
-      const variants=families.get(t.tag).map(({label,parts})=>({
-        label,tag:ident(label,at),args:parts.map(p=>codec(p,at))
-      }));
       c.type=ident(t.tag,at);
+      const variants=families.get(t.tag).map(({label,parts})=>({
+        label,tag:ident(label,at),args:parts.map(p=>codec(p,at,vectors))
+      }));
       const pattern=(v,render)=>v.args.length?`(${v.args.map(render).join(", ")})`:"";
       declarations.push(`pub enum ${c.type} { ${variants.map(v=>v.tag+pattern(v,a=>a.type)).join(", ")} }`);
       pack=`match x {\n${variants.map(v=>`.${v.tag}${pattern(v,(_,i)=>`v${i}`)} => tagged("${v.label}", [${v.args.map((a,i)=>`${a.pack}(v${i})`).join(", ")}])`).join(",\n")}\n}`;
       unpack=`let .Tagged(t) = x else { ${bad} }\n`+
         variants.map(v=>`if t.key == "${v.label}" && t.values.len() == ${v.args.length} { return .${v.tag}${pattern(v,(a,i)=>`${a.unpack}(pool, t.values[${i}])?`)} }`).join("\n")+`\n${bad}`;
     }else throw Error(`${at}: unsupported public type ${t.tag}`);
+    delete c.active;
     declarations.push(`priv fn ${c.pack}(x: ${c.type}) -> Item {\n${pack}\n}
 priv fn ${c.unpack}(pool: Vec<Version>, x: Item) -> ${c.type} fails { Problem } {\n${unpack}\n}`);
     return c;
