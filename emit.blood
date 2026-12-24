@@ -329,8 +329,12 @@ priv fn emit_operation(op: str, args: Vec<str>, site: str, boxed: bool, at: str)
             a = "as_int($a, $site)?"
             b = "as_int($b, $site)?"
         }
-        if op == "+" || op == "-" || op == "*" {
-            let method = if op == "+" { "checked_add" } else if op == "-" { "checked_sub" } else { "checked_mul" }
+        if op == "+" || op == "-" || op == "*" || op == "quot" {
+            let method = if op == "+" { "checked_add" } else if op == "-" { "checked_sub" }
+                else if op == "*" { "checked_mul" } else { "checked_div" }
+            if op == "quot" {
+                prefix.push("if $b == 0 { fail Problem { message: diagnostic($site, \"division by zero\") } }\n")
+            }
             prefix.push("let value: Option<i64> = try ($a).$method($b)\n")
             prefix.push("let .Some(result) = value else { fail Problem { message: diagnostic($site, \"integer overflow\") } }\n")
             if boxed { return "${prefix}num(result) }" }

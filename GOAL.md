@@ -99,6 +99,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Reason tally | Dynamic keys, unique reasons, ranking | Dictionary, set, sequence | 0 | 53 library, 10 app | [Vector costs and limits](findings/0011-keyed-collections.md) |
 | Claim preview and import | Integer cents and Gregorian dates | `money.lisp`, `days.lisp` | 0 | 102 library, 7 app | Whole percentages; years 0001–9999 |
 | Policy and reporting lines | Typed declarations and cross-references | `org.lisp`, `expenses.lisp` | 0 | 64 library, 14 app | A typed form checks one declaration. A template inspects inline siblings; expansion cannot read a runtime org binding. `syntax-token` needs a wrapper to pass to `map`. |
+| Compiling money and decisions | Existing N1 `quot` rejected by standalone emitter | Compiler | 4 | 0 | `./forma emit-blood examples/expenses/summary.lisp` stopped at `money.lisp:49:13` even though `percent` was unused. No new primitive. |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -114,7 +115,9 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-5. The policy language.** [Policy and organization](examples/expenses/policy.lisp) export as `forma-data/v1`. `node bench/expense-policy.mjs` verifies four located errors and their expansion ancestry.
 
-- [ ] **APP-6. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
+- [x] **APP-6a. Standalone integer division.** `node bench/aot-quot.mjs` verified existing N1 signed truncation, first-class calls, zero-divisor and overflow diagnostics.
+
+- [ ] **APP-6b. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
 
 - [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
 
@@ -225,7 +228,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21 pending journeys; typed policy and org; 25 primitives, 528 library lines | Decisions with reasons (APP-6) |
+| Expense desk · RQ5 | 21 pending journeys; typed policy, org and standalone division; 25 primitives, 528 library lines | Decisions with reasons (APP-6b) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

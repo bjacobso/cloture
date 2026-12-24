@@ -16,7 +16,7 @@ FORMA_STEPS=99 FORMA_MEMORY_BYTES=4162 FORMA_TEMPORARY_BYTES=11321 ./build/fact
 # 3628800
 ```
 
-The compiler accepts closed programs ending in an expression. It evaluates earlier expressions in order, including results of imported modules, and prints the final value. It supports first-class functions, mutual recursion, `if`, `let`, comparisons, `not` and checked `+`, `-`, `*`. The script refuses to overwrite existing outputs.
+The compiler accepts closed programs ending in an expression. It evaluates earlier expressions in order, including results of imported modules, and prints the final value. It supports first-class functions, mutual recursion, `if`, `let`, comparisons, `not` and checked `+`, `-`, `*`, `quot`. Integer division truncates toward zero. `node bench/aot-quot.mjs` compares the executable's output and located errors with the interpreter. The script refuses to overwrite existing outputs.
 
 `str` concatenates two values, using raw text for strings and the ordinary printer for other supported values. Constructing a string consumes memory and temporary bytes. Only printing the result uses the output allowance. Typed forms can capture `Symbol` arguments. To compile the library lending example and its three journeys:
 

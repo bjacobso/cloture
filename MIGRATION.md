@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-6a. Compiling the new runner stopped at `money.lisp:49:13`
+because the emitter lacked N1 `quot`. `node bench/aot-quot.mjs` compared
+four standalone programs with native evaluation, including first-class
+division, zero and minimum Int divided by −1. Output, exit status and
+located errors matched. `./forma emit-blood examples/expenses/summary.lisp`
+now succeeds. `wc -l *.blood` gives 13,694 (+4 this item); 28 test lines.
+No new language rule. `node scripts/gate.mjs` passed before and after
+(213 per target), as did `node bench/lending.mjs` and `node bench/expense-policy.mjs`.
+The complete journey report still needs standalone verification.
+
 2026-12-24 · APP-5. `./forma emit-json examples/expenses/policy.lisp`
 exports three people and two categories. `node bench/expense-policy.mjs`
 compared native and Wasm and checked bad limit 12:24, unknown approval
