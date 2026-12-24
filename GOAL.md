@@ -8,13 +8,13 @@
 
 ## Next goal · Live Forma development
 
-**Start a new goal with this prompt:**
+**Prompt for an open or reopened milestone:**
 
 > Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Implement the first unchecked milestone under “Live Forma development”, then continue in order. Start by running the existing examples and tests. Deliver working code, regression tests and reproduction commands for each milestone. Update the scorecard and dated evidence, commit and push verified changes to the personal repository. Continue through routine implementation decisions. If blocked, record the specific blocker and proceed with independent work. Preserve the original Forma checkout.
 
 **Outcome:** A developer can open a multi-file Forma application, change a shared function while it runs, see which callers changed, compare outcomes, undo a bad revision and resume work in a fresh process. The same application runs on desktop and in a browser. Use the task list for fast feedback and the lending rules for an independent check that the tools work outside UI code.
 
-**Starting point.** The [browser workspace](experiments/web/README.md) replaces one `define` by editing a reader-provided byte range and rebuilding the entire session. The [CLI REPL](repl.blood) replays declaration cells. Both preserve the last successful revision. Browser history holds up to 30 source revisions in memory; local saving stores a draft. The browser currently maps widgets to DOM controls. Treat these paths as working baselines.
+**Verified scope.** The [CLI REPL](repl.blood) and [single-file sessions](EMBEDDING.md#editing-a-single-file) reuse unsigned functions. The [browser workspace](experiments/web/README.md) checks its full project on edits and keeps up to 30 source revisions. It supports separate draft and workspace saves, DOM controls and a Blood UI canvas preview. The original Forma checkout remains independent.
 
 ### Milestones in order
 
@@ -120,6 +120,8 @@ node bench/compare.mjs ../forma-lang
 node bench/check.mjs ../forma-lang
 node bench/expansion.mjs ../forma-lang
 node bench/session-sharing.mjs
+node bench/sessions.mjs
+python3 bench/native.py
 node bench/parity.mjs ../forma-lang --wasm
 ./forma emit-json examples/lending.lisp
 node bench/aot-domain.mjs

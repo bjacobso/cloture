@@ -3,6 +3,7 @@ namespace forma
 priv struct LiveFile {
     path: str = ""
     revision: u64 = 0
+    sequential: bool = false
     names: Vec<str> = []
     forms: Vec<str> = []
 }
@@ -68,6 +69,21 @@ priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64
     for i in 0..roots.len() {
         live_edges(nodes, nodes[roots[i]].children[2], i, positions, mut graph, mut budget)?
     }
+    // REPL cells must also be valid when replayed individually. A file
+    // submission, in contrast, can introduce mutually recursive definitions.
+    if old.sequential {
+        for i in 0..roots.len() {
+            let key = file.names[i]
+            let link = graph.heads.lookup(key) ?? 0
+            while link > 0 {
+                let edge = graph.edges[link - 1]
+                if edge.index < i {
+                    fail problem_at(nodes[roots[edge.index]].at, "unbound symbol $key in earlier REPL cell", .Unbound(key.clone()))
+                }
+                link = edge.next
+            }
+        }
+    }
     // Every removed edge starts at an edited (already dirty) definition.
     // Closing over candidate callers therefore covers split and merged cycles.
     let cursor: u64 = 0
@@ -107,11 +123,12 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     }
     let work: Vec<u64> = []
     let names: Vec<str> = []
+    let reused: Vec<str> = []
     if reason.is_empty() {
         let dirty = affected(old, file, pending.session.nodes, roots, mut budget)?
         for i in 0..roots.len() {
-            if !dirty.contains(i) { continue }
             let key = file.names[i]
+            if !dirty.contains(i) { reused.push(key.clone()); continue }
             let _ = pending.checker.env.remove(key)
             let _ = pending.session.globals.remove(key)
             names.push(key.clone())
@@ -126,7 +143,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let checked = forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
     let _ = execute_checked(mut pending.session, checked.steps, mut budget, Atomic.new<bool>(false))?
     let report = if reason.is_empty() {
-        "revision ${file.revision}: reused ${roots.len() - work.len()}, rechecked ${work.len()} (edited functions and callers): ${std.json.encode(names)}"
+        "revision ${file.revision}: reused ${reused.len()}, rechecked ${work.len()} (edited functions and callers): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
     } else { "revision ${file.revision}: rebuilt ${work.len()} forms: $reason" }
     output_cost(mut budget, report.len(), path)?
     pending.live = file

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {Workspace} from "./live.mjs";
 import {createSession} from "../../wasm/session.mjs";
@@ -28,7 +29,15 @@ try {
     assert.equal(state(), before);
     assert.equal(app.rows[0].label,"Tasks   1 / 1 complete");
     const original = app.session;
-    for (const bad of [saved.slice(0,-2), saved.replace("rain","ruin"), saved.replace("/v1","/v2")]) {
+    function changed(patch) {
+      const envelope = JSON.parse(saved);
+      envelope.payload = JSON.stringify({...JSON.parse(envelope.payload), ...patch});
+      envelope.sha256 = createHash("sha256").update(envelope.payload).digest("hex");
+      return JSON.stringify(envelope);
+    }
+    for (const bad of [saved.slice(0,-2), saved.replace("rain","ruin"), saved.replace("/v1","/v2"),
+      changed({index:99}), changed({grants:["service"]}), changed({model:{...app.model,handle:42}}),
+      changed({revisions:["(define broken"]})]) {
       await assert.rejects(app.restore(bad));
       assert.equal(app.session,original);
       assert.equal(state(),before);

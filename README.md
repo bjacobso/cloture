@@ -128,7 +128,8 @@ A host can keep a session open, load checked source and call functions with plai
 | Start here | What you can try |
 | --- | --- |
 | [Language guide](LANGUAGE.md) | Modules, pattern matching, macros, effects and editor support |
-| [Live browser workspace](experiments/web/README.md) | Edit a running task list, inspect its model and undo a revision |
+| [Live browser workspace](experiments/web/README.md) | Edit a task list, save and resume it, and compare DOM and Blood UI canvas previews |
+| [Lending exploration](examples/lending-explore.lisp) | Run `node bench/lending.mjs` to compare 42 accounts and replay the smallest changed decision |
 | [Desktop UI](experiments/blood-ui/README.md) | Run the same application source in a native window |
 | [Embedding guide](EMBEDDING.md) | Use native or Wasm sessions, set resource limits and call host services |
 | [Compilation and hosting](HOSTS.md) | Build a standalone executable or expose HTTP, RPC and MCP endpoints |

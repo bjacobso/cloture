@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Final regression pass. A replacement could introduce a
+reference to a later REPL cell and break a subsequent full replay. The REPL
+now rejects this edit; whole-file revisions retain recursive groups.
+`:changes` lists reused names as well as counts. Snapshot tests also reject
+invalid selected source, extra grants, unexpected model fields and invalid
+indices with valid checksums. After rebuilding the CLI, native, Wasm and
+desktop targets: Blood 122/122, lint clean, native sessions 10/10, native
+and Wasm conformance 157/157 each. The session, sharing, web, fresh-process,
+Chrome, desktop and lending checks above passed.
+
 2026-12-24 · [Lending exploration](examples/lending-explore.lisp).
 `./forma emit-json examples/lending-explore.lisp` compared book limits 5
 and 4 for borrowed 0–6, today 0, 1 or 100 and both overdue flags. Three

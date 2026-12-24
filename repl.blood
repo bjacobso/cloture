@@ -89,7 +89,7 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         for old in book.cells { if old.function.is_empty() { pure = false; break } }
         if pure {
             candidate = book.current.clone()
-            let file = LiveFile { path: "repl", revision: book.revision }
+            let file = LiveFile { path: "repl", revision: book.revision, sequential: true }
             let text = ""
             for i in 0..book.cells.len() {
                 let old = book.cells[i]
@@ -187,4 +187,16 @@ test "repl rechecks dependents and retains the last good revision" {
     assert submit(mut book, ":undo")? == "undone"
     assert submit(mut book, ":source fee")? == "(define fee [n] (+ n 1))"
     assert submit(mut book, "(total 5)")? == "12"
+}
+
+test "replacement preserves sequential REPL scope across a later full replay" {
+    let book = Notebook { initial: new_script(), current: new_script() }
+    let _ = submit(mut book, "(define f [x] x)")?
+    let _ = submit(mut book, "(define g [x] (+ x 1))")?
+    let forward = try submit(mut book, "(define f [x] (g x))")
+    assert forward.is_err()
+    let _ = submit(mut book, "(define a 1)")?
+    assert submit(mut book, "(define g [x] (+ x 2))")? == "updated g"
+    assert submit(mut book, ":changes")?.contains("rebuilt 3 cells")
+    assert submit(mut book, "(g (f a))")? == "3"
 }
