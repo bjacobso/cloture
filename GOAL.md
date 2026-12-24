@@ -111,7 +111,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] DATA-1a. `./forma run examples/json-paths.lisp` passed seven checks. Blood and strict Effect hosts exercised recursive values, lookup and immutable replacement.
   - [x] DATA-1b.1. Unicode scalar conversion passed five D2 fixtures and both compiled targets.
   - [x] DATA-1b.2. Ordinary and canonical printers passed interpreter, Blood and strict Effect checks. [Examples](examples/json-print.lisp).
-  - [ ] DATA-1b.3. Located parser, including escaped surrogate pairs.
+  - [x] DATA-1b.3. [Located parser](examples/json-parse.lisp) passed 19 interpreter checks, Blood host tests and strict Effect comparisons including 360 numeric forms.
   - [ ] DATA-1c. Seeded round trips and canonical byte agreement across all three targets.
 
 - [ ] **DATA-2. Digests. Finding.** Programs that package data need SHA-256. Try it as a Forma library first, adding only the integer primitives it needs, and measure it on 1 KiB, 1 MiB and 16 MiB inputs. Then decide between the library and a `sha256` primitive, with the gap ledger row. **Accept:** the standard test vectors pass on the interpreter and both targets; the note gives the cost of each choice.
@@ -293,7 +293,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 114 fixture values and previously 10,000 generated programs; six Blood libraries passed eight host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 87/132 programs matched on both targets | Both targets support JSON paths and printing. Effect supports lending; dictionary, text, days and money remain unsupported |
+| Two targets | Source-free evaluation matched 114 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 87/132 programs matched on both targets | Both targets support JSON parsing, paths and printing. Effect supports lending; dictionary, text, days and money remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

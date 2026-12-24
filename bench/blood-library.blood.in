@@ -1,5 +1,14 @@
 namespace compiled
 
+test "JSON parser preserves tokens and locates invalid input" {
+    let parsed = json.json_parse(" {\"π\": [null,-0.20E+4], \"x\":\"\\uD83D\\uDE42\"} ")?
+    let .JsonOk(tree) = parsed else { assert false; return }
+    assert json.json_canonical(tree)? == "{\"x\":\"🙂\",\"π\":[null,-0.20E+4]}"
+    assert json.json_parse("[\"🙂\",\r\n  ]")? is .JsonError(2, 3, _)
+    assert json.json_parse("\"\\ud800\"")? is .JsonError(1, 8, _)
+    assert json.json_parse("01")? is .JsonError(1, 2, _)
+}
+
 test "JSON paths preserve the original tree" {
     let row = json.Row5 { key: "π", value: .JArray([.JNull, .JNumber("9007199254740993")]) }
     let root: json.Json = .JObject([row.clone()])

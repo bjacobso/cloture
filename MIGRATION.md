@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-1b.3. `./forma run examples/json-parse.lisp` passed
+19 checks. Recursive descent initially exhausted evaluation depth on
+30 characters and wide arrays. A fold now carries open containers and
+token positions. Token scans can still take quadratic time. An array
+nested 32 levels parsed in a local probe; printing 24 levels exceeded
+the unchanged depth budget. The parser rejects duplicate decoded keys
+and unpaired surrogates. Errors use one-based scalar columns and count
+CRLF as one line break. `node backends/effect/verify.mjs` compares 360
+number spellings with JSON.parse and checks exact accepted tokens.
+`node bench/blood-library.mjs` passed nine host tests, including
+surrogate-pair decoding, number preservation and located failures.
+
 2026-12-24 · DATA-1b.2. `./forma run examples/json-print.lisp` passed
 four checks, including nested objects and a U+E000 key that sorts before
 U+1F642 by scalar value. `node backends/effect/verify.mjs` compares all

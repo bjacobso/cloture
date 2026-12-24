@@ -131,6 +131,13 @@ spellings, so `1.0` and `1` remain distinct. When constructing values
 directly, supply valid JSON number tokens and unique keys. See
 [printing examples](examples/json-print.lisp) and [immutable path updates](examples/json-paths.lisp).
 
+`json-parse` returns `(JsonOk value)` or `(JsonError line column reason)`.
+Locations count lines and Unicode scalars from one; CRLF is one break.
+The parser rejects duplicate decoded keys and unpaired surrogate escapes.
+See [parser examples](examples/json-parse.lisp). The parser uses an explicit
+container stack; token scans can take quadratic time. Printing still uses
+recursive calls, so depth and memory budgets limit large documents.
+
 ```sh
 ./forma run examples/sequence.lisp
 ./forma run examples/lending.lisp

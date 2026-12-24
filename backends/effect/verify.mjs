@@ -98,7 +98,7 @@ try{
     assert.equal(JSON.stringify((await import(pathToFileURL(scalarPath))).result),run("run",file));
     writeFileSync(file,'(str "value:" [1 2])');
     assert.throws(()=>generate(core(file)),/input\.lisp:1:1: unsupported Effect target: str operand/);
-    const {json_at,json_update,json_print,json_canonical,json_indented}=await import(pathToFileURL(path));
+    const {json_at,json_update,json_print,json_canonical,json_indented,json_parse}=await import(pathToFileURL(path));
     const nil={_tag:"JNull"}, flag={_tag:"JBool",p0:true};
     const number={_tag:"JNumber",p0:"9007199254740993"};
     const root={_tag:"JObject",p0:[{key:"π",value:{_tag:"JArray",p0:[nil,number]}}]};
@@ -119,6 +119,23 @@ try{
     assert.equal(json_print(pair),expected({"π":[null,token],a:text}));
     assert.equal(json_canonical(pair),expected({a:text,"π":[null,token]}));
     assert.equal(json_indented(pair),expected({a:text,"π":[null,token]},2));
+    assert.equal(run("run","examples/json-parse.lisp"),`[${Array(19).fill("true").join(" ")}]`);
+    for(const sign of ["","-","+"]) for(const digits of ["","0","1","01","10"])
+      for(const fraction of ["",".",".1",".00"]) for(const exp of ["","E","e+","E-1","e02","e.1"]){
+        const source=sign+digits+fraction+exp;
+        let valid=true;
+        try{JSON.parse(source);}catch{valid=false;}
+        const result=json_parse(source);
+        assert.equal(result._tag==="JsonOk",valid,source);
+        if(valid) assert.equal(json_print(result.p0),source);
+      }
+    assert.deepEqual(json_parse(json_print(pair)),{_tag:"JsonOk",p0:pair});
+    for(const [source,line,column] of [['["🙂",\r\n  ]',2,3],['"\\ud800"',1,8],['01',1,2],
+      ['1e-',1,4],['{"a":0,"\\u0061":2}',1,8],['{"a":}',1,6],['[1,]',1,4],['true x',1,6]]){
+      const e=json_parse(source);
+      assert.deepEqual([e._tag,e.p0,e.p1],["JsonError",BigInt(line),BigInt(column)],source);
+      assert.ok(e.p2.length);
+    }
   }finally{rmSync(jsonDir,{recursive:true,force:true});}
   const mutant=join(base,"build","escape.ts");
   mkdirSync(join(base,"build"),{recursive:true});
