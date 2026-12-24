@@ -47,7 +47,7 @@ pub fn check_arity(f: forma.Value, count: u64, at: str) fails { forma.Problem } 
         .Constructor(c) => c.arity,
         .Operation(op) => op.arity,
         .Method(m) => m.arity,
-        .Primitive(k) => forma.primitive_arity(k),
+        .Primitive(_, op) => forma.operator_arity(op),
         _ => { fail forma.problem_at(at, "expected a function", .General) }
     }
     if count != expected {
@@ -60,13 +60,13 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
     // Whole-vector consumers already visit every element. Keep indexed
     // reads, updates and calls through closures on the shared representation.
     if budget.versions.len() > 0 && args.len() > 0 {
-        if f is .Primitive(p) && (p == "map" || p == "filter" ||
-            p == "reduce" || p == "reverse" || p == "concat") {
+        if f is .Primitive(_, p) && (p is .MapEach || p is .Filter ||
+            p is .Reduce || p is .Reverse || p is .Concat) {
             let last = args.len() - 1
-            if args[last] is .Snapshot(_) || (p == "concat" && args[0] is .Snapshot(_)) {
+            if args[last] is .Snapshot(_) || (p is .Concat && args[0] is .Snapshot(_)) {
                 let flat = args.clone()
                 if args[last] is .Snapshot(s) { flat[last] = forma.flatten(budget.versions, s) }
-                if p == "concat" && args[0] is .Snapshot(s) { flat[0] = forma.flatten(budget.versions, s) }
+                if p is .Concat && args[0] is .Snapshot(s) { flat[0] = forma.flatten(budget.versions, s) }
                 return apply(nodes, globals, at, f, flat, depth, mut budget, cancel)?
             }
         }
@@ -119,23 +119,23 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return eval(nodes, c.body, globals, frame, c.limit, depth, mut budget, cancel)?
     }
-    let .Primitive(key) = f else { fail forma.problem_at(at, "expected a function", .General) }
-    if key == "=" { return .Bool(forma.equal(args[0], args[1], at, mut budget, cancel)?) }
-    if key == "nullable-or" {
+    let .Primitive(key, op) = f else { fail forma.problem_at(at, "expected a function", .General) }
+    if op is .Equal { return .Bool(forma.equal(args[0], args[1], at, mut budget, cancel)?) }
+    if op is .Default {
         let index: u64 = if args[0] is .Unit { 1 } else { 0 }
         forma.reserve_value(mut budget, args[index], at)?
         return args[index].clone()
     }
-    if key == "sqrt" {
+    if op is .Root {
         let x = as_float(args[0], at)?
         if x < 0.0 { fail forma.problem_at(at, "sqrt expects a nonnegative number", .General) }
         return .Float(x.sqrt())
     }
-    if key == "not" {
+    if op is .Negate {
         let .Bool(v) = args[0] else { fail forma.problem_at(at, "not expects a Boolean", .General) }
         return .Bool(!v)
     }
-    if key == "str" {
+    if op is .Stringify {
         let writer = forma.Writer { external: false }
         for item in args {
             if item is .Text(s) { forma.put(mut writer, mut budget, at, s)? }
@@ -143,11 +143,11 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return .Text(writer.text)
     }
-    if key == "first" || key == "nth" || key == "count" || key == "reverse" ||
-        key == "concat" || key == "conj" {
+    if op is .Head || op is .Index || op is .Count || op is .Reverse ||
+        op is .Concat || op is .Append {
         let size = forma.vector_length(args[0], key, at)?
-        if key == "count" { return .Int(size.to_i64()) }
-        if key == "conj" {
+        if op is .Count { return .Int(size.to_i64()) }
+        if op is .Append {
             forma.scratch(mut budget.temporary_bytes, size, 32, at, key)?
             forma.scratch(mut budget.temporary_bytes, 1, 32, at, key)?
             forma.reserve_values(mut budget, args, at)?
@@ -156,7 +156,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         if args[0] is .Snapshot(s) {
             let index: i64 = 0
-            if key == "nth" {
+            if op is .Index {
                 let .Int(i) = args[1] else { fail forma.problem_at(at, "expected an integer index", .General) }
                 index = i
             }
@@ -166,7 +166,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
             return value
         }
         let .Vector(items) = args[0] else { fail forma.problem_at(at, "$key expects a vector", .General) }
-        if key == "reverse" {
+        if op is .Reverse {
             forma.scratch(mut budget.temporary_bytes, items.len(), 32, at, "reverse")?
             forma.reserve_values(mut budget, items, at)?
             let out: Vec<forma.Value> = []
@@ -176,7 +176,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
             }
             return .Vector(out)
         }
-        if key == "concat" {
+        if op is .Concat {
             forma.scratch(mut budget.temporary_bytes, items.len(), 32, at, key)?
             if args[1] is .Vector(rest) { forma.scratch(mut budget.temporary_bytes, rest.len(), 32, at, key)? }
             forma.reserve_values(mut budget, args, at)?
@@ -193,7 +193,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
             return .Vector(out)
         }
         let index: i64 = 0
-        if key == "nth" {
+        if op is .Index {
             let .Int(i) = args[1] else { fail forma.problem_at(at, "expected an integer index", .General) }
             index = i
         }
@@ -201,12 +201,12 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         forma.reserve_value(mut budget, items[index.to_u64()], at)?
         return items[index.to_u64()].clone()
     }
-    if key == "get" || key == "assoc" {
+    if op is .Get || op is .Assoc {
         let size = if args[0] is .Record(fields) { fields.len() }
             else if args[0] is .Snapshot(s) && s.record { s.size }
             else { fail forma.problem_at(at, "$key expects a record", .General) }
         let .Keyword(k) = args[1] else { fail forma.problem_at(at, "$key expects a keyword", .General) }
-        if key == "get" {
+        if op is .Get {
             if args[0] is .Snapshot(s) {
                 let .Some(item) = forma.record_at(budget.versions, s, k) else { fail forma.problem_at(at, "missing field $k", .General) }
                 let value = item.to_owned()
@@ -223,7 +223,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         forma.scratch(mut budget.temporary_bytes, 1, 48, at, "assoc")?
         return forma.edit_local(mut budget, args[0], k, args[2], at)?
     }
-    if key == "reduce" {
+    if op is .Reduce {
         check_arity(args[0], 2, at)?
         let .Vector(items) = args[2] else { fail forma.problem_at(at, "reduce expects a vector", .General) }
         forma.reserve_value(mut budget, args[1], at)?
@@ -235,7 +235,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return acc
     }
-    if key == "map" || key == "filter" {
+    if op is .MapEach || op is .Filter {
         check_arity(args[0], 1, at)?
         let .Vector(items) = args[1] else { fail forma.problem_at(at, "$key expects a vector", .General) }
         let out: Vec<forma.Value> = []
@@ -243,7 +243,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
             forma.scratch(mut budget.temporary_bytes, 2, 32, at, key)?
             forma.reserve_value(mut budget, item, at)?
             let result = apply(nodes, globals, at, args[0], [item.clone()], depth + 1, mut budget, cancel)?
-            if key == "map" { out.push(result) }
+            if op is .MapEach { out.push(result) }
             else {
                 let .Bool(keep) = result else { fail forma.problem_at(at, "filter expects a Boolean result", .General) }
                 if keep { forma.reserve_value(mut budget, item, at)?; out.push(item.clone()) }
@@ -251,7 +251,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return .Vector(out)
     }
-    calculate(at, forma.direct_operator(key), key, args[0], args[1])?
+    calculate(at, op, key, args[0], args[1])?
 }
 
 namespace forma

@@ -7,33 +7,33 @@ pub struct Checker {
 
 namespace forma.checker
 
-priv fn primitive_type(mut solver: forma.Solver, s: str, at: str) -> forma.Ty fails { forma.Problem } {
-    if s == "+" || s == "-" || s == "*" || s == "quot" {
+priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: str) -> forma.Ty fails { forma.Problem } {
+    if op is .Add || op is .Sub || op is .Mul || op is .Quot {
         return arrow([atom("Int"), atom("Int")], atom("Int"))
     }
-    if s == "<" || s == ">" || s == "<=" || s == ">=" {
+    if op is .Lt || op is .Gt || op is .Le || op is .Ge {
         return arrow([atom("Int"), atom("Int")], atom("Bool"))
     }
-    if s == "not" { return arrow([atom("Bool")], atom("Bool")) }
-    if s == "sqrt" { return arrow([atom("Float")], atom("Float")) }
+    if op is .Negate { return arrow([atom("Bool")], atom("Bool")) }
+    if op is .Root { return arrow([atom("Float")], atom("Float")) }
     let a = fresh(mut solver)
     let b = fresh(mut solver)
-    if s == "nullable-or" { return arrow([forma.Ty.Nullable([a.clone()]), a.clone()], a) }
-    if s == "str" { return arrow([a, b], atom("String")) }
-    if s == "count" { return arrow([vector_of(a)], atom("Int")) }
-    if s == "first" { return arrow([vector_of(a.clone())], a) }
-    if s == "nth" { return arrow([vector_of(a.clone()), atom("Int")], a) }
-    if s == "reverse" { return arrow([vector_of(a.clone())], vector_of(a)) }
-    if s == "conj" { return arrow([vector_of(a.clone()), a.clone()], vector_of(a)) }
-    if s == "concat" { return arrow([vector_of(a.clone()), vector_of(a.clone())], vector_of(a)) }
-    if s == "=" { return arrow([a.clone(), a], atom("Bool")) }
-    if s == "map" {
+    if op is .Default { return arrow([forma.Ty.Nullable([a.clone()]), a.clone()], a) }
+    if op is .Stringify { return arrow([a, b], atom("String")) }
+    if op is .Count { return arrow([vector_of(a)], atom("Int")) }
+    if op is .Head { return arrow([vector_of(a.clone())], a) }
+    if op is .Index { return arrow([vector_of(a.clone()), atom("Int")], a) }
+    if op is .Reverse { return arrow([vector_of(a.clone())], vector_of(a)) }
+    if op is .Append { return arrow([vector_of(a.clone()), a.clone()], vector_of(a)) }
+    if op is .Concat { return arrow([vector_of(a.clone()), vector_of(a.clone())], vector_of(a)) }
+    if op is .Equal { return arrow([a.clone(), a], atom("Bool")) }
+    if op is .MapEach {
         return arrow([arrow([a.clone()], b.clone()), vector_of(a)], vector_of(b))
     }
-    if s == "filter" {
+    if op is .Filter {
         return arrow([arrow([a.clone()], atom("Bool")), vector_of(a.clone())], vector_of(a))
     }
-    if s == "reduce" {
+    if op is .Reduce {
         return arrow([arrow([a.clone(), b.clone()], a.clone()), a.clone(), vector_of(b)], a)
     }
     fail forma.problem_at(at, "$s requires direct application during checking", .General)
@@ -196,11 +196,11 @@ priv fn infer_expr(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
         }
         return vector_of(item)
     }
-    if n.core is .Lookup {
+    if n.core is .Lookup(op) {
         if env.lookup(s) is .Some(binding) { return instantiate(mut solver, binding, at)? }
-        if forma.builtin(s) { return primitive_type(mut solver, s, at)? }
-        if s == "Some" { return optional_constructor(mut solver, s) }
-        if s == "None" { return forma.Ty.Optional([fresh(mut solver)]) }
+        if forma.operator_arity(op) > 0 { return primitive_type(mut solver, op, s, at)? }
+        if op is .Present { return optional_constructor(mut solver, "Some") }
+        if op is .Absent { return forma.Ty.Optional([fresh(mut solver)]) }
         fail forma.problem_at(at, "unbound symbol $s", .Unbound(s.clone()))
     }
 
@@ -286,7 +286,7 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
     if op is .Get || op is .Assoc {
         return infer_access(mut solver, nodes, env, xs, op is .Assoc)?
     }
-    if xs.len() == 3 && !(op is .Apply) && !(op is .Quot) && !(op is .Equal) {
+    if xs.len() == 3 && forma.scalar(op) && !(op is .Quot) && !(op is .Equal) {
         let a = infer(mut solver, nodes, env, xs[1])?
         let b = infer(mut solver, nodes, env, xs[2])?
         let left = root(mut solver, a, at)?

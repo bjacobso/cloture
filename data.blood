@@ -3,7 +3,7 @@ namespace forma
 pub enum Value {
     Unit, Int(i64), Float(f64), Bool(bool), Text(str), Keyword(str), Syntax(str), Schema(Schema),
     Vector(Vec<Value>), Record(Map<str, Value>), Snapshot(Snapshot), Tree(Tree),
-    Function(Closure), Primitive(str), Constructor(Constructor), Tagged(Tagged),
+    Function(Closure), Primitive(str, Direct), Constructor(Constructor), Tagged(Tagged),
     Operation(Operation), Action(Action), Method(Method)
 }
 
@@ -29,7 +29,7 @@ pub fn render(v: Value) -> str {
             "($body)"
         },
         .Function(_) => "#<function>",
-        .Primitive(k) => k.clone(),
+        .Primitive(k, _) => k.clone(),
         .Int(i) => "$i",
         .Float(x) => {
             let s = ""
@@ -91,7 +91,7 @@ pub fn equal(a: Value, b: Value, at: str, mut budget: Budget, cancel: Atomic<boo
             true
         },
         .Function(_) => false,
-        .Primitive(x) => b is .Primitive(y) && x == y,
+        .Primitive(x, _) => b is .Primitive(y, _) && x == y,
         .Int(x) => b is .Int(y) && x == y,
         .Float(x) => b is .Float(y) && x == y,
         .Bool(x) => b is .Bool(y) && x == y,

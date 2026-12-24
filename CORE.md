@@ -213,9 +213,13 @@ canonical printing of all open types or nested data.
 
 The arena assigns each expression a `Core` tag at construction, including
 rebuilt nodes after expansion. `Call` carries the callee index and a
-`Direct` tag for reserved arithmetic, comparison and record operations.
-The general application path still checks lexical and global bindings
-before using a shadowable primitive. `Ascribe` records whether the target
+`Direct` tag copied from the callee's `Lookup`. Reserved arithmetic and
+comparison operations can run directly. The general application path
+checks lexical and global bindings before using the primitive fallback.
+The interpreter carries the tag with first-class primitive values;
+standalone executables assign each referenced primitive a numeric slot.
+Names remain available for printing, diagnostics and environment keys.
+`Ascribe` records whether the target
 is the Float extension. Origin links stay separate from these operands.
 The dispatch test in `core.blood` changes the written operator and call
 delimiters after lowering and requires the original result.

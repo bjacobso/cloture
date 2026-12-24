@@ -83,7 +83,7 @@ priv struct Target {
     arities: Map<str, u64> = Map.new()
     constants: Map<str, u64> = Map.new()
     bodies: Map<str, str> = Map.new()
-    primitives: Map<str, str> = Map.new()
+    primitives: Map<str, EmittedPrimitive> = Map.new()
     methods: Map<str, Method> = Map.new()
     families: Map<str, str> = Map.new()
     instances: Map<str, u64> = Map.new()
@@ -166,17 +166,19 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
     if globals.operations.lookup(key) is .Some(arity) {
         return "reserve(mut budget, $site, 32)?\noperation(${location(key)}, $arity)"
     }
-    if boxed && key == "None" { return "absent()" }
-    if boxed && key == "Some" { return "constructor(\"Some\", 1)" }
-    if boxed && builtin(key) {
+    let candidate = fallback(n)
+    if boxed && candidate is .Absent { return "absent()" }
+    if boxed && candidate is .Present { return "constructor(\"Some\", 1)" }
+    if boxed && operator_arity(candidate) > 0 {
         let args: Vec<str> = []
-        for i in 0..primitive_arity(key) { args.push("args[$i]") }
-        let body = if key == "map" || key == "filter" || key == "reduce" {
-            let code = emit_transform(id, key, globals, 1, args, "at")
+        for i in 0..operator_arity(candidate) { args.push("args[$i]") }
+        let body = if transform_op(candidate) {
+            let code = emit_transform(id, candidate, globals, 1, args, "at")
             "{ $code }"
-        } else { emit_operation(direct_operator(key), key, args, "at", true, n.at)? }
-        globals.primitives.insert(key.clone(), body)
-        return "primitive(${location(key)})"
+        } else { emit_operation(candidate, args, "at", true, n.at)? }
+        let slot = if globals.primitives.get_view(key) is .Some(p) { p.slot } else { globals.primitives.len() }
+        globals.primitives.insert(key.clone(), EmittedPrimitive { slot, arity: operator_arity(candidate), body })
+        return "primitive($slot, ${location(key)})"
     }
     if boxed && n.core is .Text {
         let text = key[1..key.len()].clone()
@@ -255,16 +257,17 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         src.push("$result }")
         return src
     }
+    let .Call(_, direct) = n.core else { fail Problem { message: "${n.at}: unsupported call for Blood target" } }
     let indirect = locals.contains(op) || globals.constants.contains(op) || globals.constructors.contains(op) || call_form(nodes[xs[0]]) ||
-        globals.operations.contains(op) || (op == "Some" && !globals.names.contains(op))
-    let transform = !indirect && !globals.names.contains(op) && (op == "map" || op == "filter" || op == "reduce")
+        globals.operations.contains(op) || (direct is .Present && !globals.names.contains(op))
+    let transform = !indirect && !globals.names.contains(op) && transform_op(direct)
     let args: Vec<str> = []
     let prefix = "{ "
     if indirect {
         prefix.push(emit_callee(nodes, id, mut globals, locals, level, site)?)
     } else if globals.names.contains(op) {
         prefix.push("scratch(mut budget, $site, ${(xs.len() - 1) * 48}, \"call frame\")?\n")
-    } else if transform || collection_op(op) {
+    } else if transform || collection_op(direct) {
         let operator = location(nodes[xs[0]].at)
         prefix.push("tick(mut budget, cancel, $operator, depth + ${level + 1}, 32, \"evaluation\")?\n")
         prefix.push("scratch(mut budget, $site, ${(xs.len() - 1) * 32}, \"arguments\")?\n")
@@ -287,36 +290,42 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         let actual = std.text.join(args, ", ")
         return "$prefix$target($actual)? }"
     }
-    if transform || collection_op(op) {
+    if transform || collection_op(direct) {
         prefix.push("tick(mut budget, cancel, $site, depth + ${level + 1}, 32, \"application\")?\n")
         if transform {
-            let transform_code = emit_transform(id, op, globals, level + 2, args, site)
+            let transform_code = emit_transform(id, direct, globals, level + 2, args, site)
             return "$prefix$transform_code }"
         }
     }
-    let .Call(_, direct) = n.core else { fail Problem { message: "${n.at}: unsupported call for Blood target" } }
-    let operation = emit_operation(direct, op, args, site, boxed, n.at)?
+    let operation = emit_operation(direct, args, site, boxed, n.at)?
     return "$prefix$operation }"
 }
 
-priv fn collection_op(op: str) -> bool {
-    op == "nullable-or" || op == "not" || op == "get" || op == "assoc" || op == "first" || op == "nth" ||
-        op == "count" || op == "reverse" || op == "conj" || op == "concat" || op == "str"
+priv struct EmittedPrimitive { slot: u64, arity: u64, body: str }
+
+priv fn transform_op(op: Direct) -> bool {
+    op is .MapEach || op is .Filter || op is .Reduce
 }
 
-priv fn emit_operation(direct: Direct, op: str, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
+priv fn collection_op(op: Direct) -> bool {
+    op is .Default || op is .Negate || op is .Get || op is .Assoc || op is .Head || op is .Index ||
+        op is .Count || op is .Reverse || op is .Append || op is .Concat || op is .Stringify
+}
+
+priv fn emit_operation(direct: Direct, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
     let prefix = "{ "
-    if collection_op(op) {
-        if op == "str" { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
-        if op == "nullable-or" { return "nullable_or(mut budget, $site, ${args[0]}, ${args[1]})?" }
-        if op == "first" { return "index_item(mut budget, $site, ${args[0]}, 0)?" }
-        if op == "nth" { return "index_item(mut budget, $site, ${args[0]}, as_int(${args[1]}, $site)?)?" }
-        if op == "count" { return "size(${args[0]}, $site)?" }
-        if op == "reverse" { return "backwards(mut budget, cancel, $site, ${args[0]})?" }
-        if op == "conj" || op == "concat" {
+    if collection_op(direct) {
+        if direct is .Stringify { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
+        if direct is .Default { return "nullable_or(mut budget, $site, ${args[0]}, ${args[1]})?" }
+        if direct is .Head { return "index_item(mut budget, $site, ${args[0]}, 0)?" }
+        if direct is .Index { return "index_item(mut budget, $site, ${args[0]}, as_int(${args[1]}, $site)?)?" }
+        if direct is .Count { return "size(${args[0]}, $site)?" }
+        if direct is .Reverse { return "backwards(mut budget, cancel, $site, ${args[0]})?" }
+        if direct is .Append || direct is .Concat {
+            let op = if direct is .Append { "conj" } else { "concat" }
             return "extend(mut budget, cancel, $site, \"$op\", ${args[0]}, ${args[1]})?"
         }
-        if op == "not" {
+        if direct is .Negate {
             if boxed { return "${prefix}flag(!as_bool(${args[0]}, $site)?) }" }
             return "$prefix(!${args[0]}) }"
         }

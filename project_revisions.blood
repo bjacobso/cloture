@@ -75,7 +75,7 @@ priv fn project_delta(mut candidate: Script, project: Project, mut budget: Budge
 priv fn globals_in(nodes: Vec<Node>, id: u64, mut names: Map<str,bool>) {
     let n = nodes[id]
     if n.core is .Quote { return }
-    if n.core is .Lookup && !n.text.starts_with("L#") && !builtin(n.text) {
+    if n.core is .Lookup(op) && !n.text.starts_with("L#") && operator_arity(op) == 0 {
         names.insert(n.text.clone(), true)
     }
     for child in n.children { globals_in(nodes, child, mut names) }

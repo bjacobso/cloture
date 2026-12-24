@@ -43,7 +43,7 @@ priv fn collection_runtime() -> str {
     priv enum Item {
         Unit, Operation(Constructor), Action(Action),
         Int(i64), Bool(bool), Key(str), Text(str), Symbol(str), Record(Map<str, Item>), Vector(Vec<Item>),
-        Closure(Function), Primitive(str), Method(str), Constructor(Constructor), Tagged(Tag), Snapshot(Snapshot)
+        Closure(Function), Primitive(u64, str), Method(str), Constructor(Constructor), Tagged(Tag), Snapshot(Snapshot)
     }
     priv fn unit() -> Item { .Unit }
 
@@ -76,7 +76,7 @@ priv fn collection_runtime() -> str {
     priv fn closure(code: str, arity: u64, variadic: bool, move captured: Vec<Saved>) -> Item {
         .Closure(Function { code: code.clone(), arity, variadic, captured })
     }
-    priv fn primitive(name: str) -> Item { .Primitive(name.clone()) }
+    priv fn primitive(slot: u64, name: str) -> Item { .Primitive(slot, name.clone()) }
 
     priv fn capture_cost(mut budget: Budget, at: str, saved: Vec<Saved>) fails { Problem } {
         scratch(mut budget, at, saved.len() * 48, "frame copy")?
@@ -262,7 +262,7 @@ priv fn collection_runtime() -> str {
             },
             .Closure(_) => false,
             .Method(_) => false,
-            .Primitive(x) => b is .Primitive(y) && x == y,
+            .Primitive(x, _) => b is .Primitive(y, _) && x == y,
             .Int(n) => b is .Int(m) && n == m,
             .Bool(x) => b is .Bool(y) && x == y,
             .Key(x) => b is .Key(y) && x == y,
@@ -343,7 +343,7 @@ priv fn collection_runtime() -> str {
                 append(mut text, mut budget, at, ")")?
             },
             .Closure(_) => append(mut text, mut budget, at, "#<function>")?,
-            .Primitive(k) => append(mut text, mut budget, at, k)?,
+            .Primitive(_, k) => append(mut text, mut budget, at, k)?,
             .Method(k) => append(mut text, mut budget, at, k)?,
             .Int(n) => append(mut text, mut budget, at, std.text.show(n))?,
             .Bool(b) => append(mut text, mut budget, at, std.text.show(b))?,

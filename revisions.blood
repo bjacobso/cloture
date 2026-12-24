@@ -23,7 +23,7 @@ priv fn live_edges(nodes: Vec<Node>, id: u64, caller: u64, positions: Map<str,u6
                    mut graph: Callers, mut budget: Budget) needs { Checkpoint } fails { Problem } {
     let n = nodes[id]
     if n.core is .Quote { return }
-    if n.core is .Lookup && positions.contains(n.text) {
+    if n.core is .Lookup(_) && positions.contains(n.text) {
         scratch(mut budget.temporary_bytes, 1, 80, n.at, "live dependencies")?
         graph.edges.push(Caller { index: caller, next: graph.heads.lookup(n.text) ?? 0 })
         graph.heads.insert(n.text.clone(), graph.edges.len())

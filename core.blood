@@ -3,19 +3,22 @@ namespace forma
 // Lowered expression operands are arena indices. Variable-length argument,
 // field and arm lists stay in the node's child slice, shared with tooling.
 priv enum Core {
-    Unit, Boolean(bool), Number, Text, Keyword, Lookup, Vector, Record,
+    Unit, Boolean(bool), Number, Text, Keyword, Lookup(Direct), Vector, Record,
     Lambda(u64, u64), Let(u64, u64), If(u64, u64, u64), Match,
     Ascribe(u64, u64, bool), Quote, Symbol, Schema, Reference, Entry,
     SyntaxOp, Action, Call(u64, Direct), Invalid(str)
 }
 
-// Only operators that cannot be shadowed can bypass ordinary application.
+// Locals and globals take precedence over the fallback on an identifier.
 @derive(Copy)
 pub enum Direct {
-    Apply, Get, Assoc, Add, Sub, Mul, Quot, Equal, Lt, Le, Gt, Ge
+    Apply, Get, Assoc, Add, Sub, Mul, Quot, Equal, Lt, Le, Gt, Ge,
+    Negate, Root, Head, Index, Count, Reverse, Append, Concat,
+    MapEach, Filter, Reduce, Default, Stringify, Present, Absent
 }
 
 pub fn direct_operator(key: str) -> Direct {
+    if key.starts_with("L#") || key.starts_with("M#") { return .Apply }
     if key == "+" { return .Add }
     if key == "-" { return .Sub }
     if key == "*" { return .Mul }
@@ -27,6 +30,38 @@ pub fn direct_operator(key: str) -> Direct {
     if key == ">=" { return .Ge }
     if key == "get" { return .Get }
     if key == "assoc" { return .Assoc }
+    if key == "not" { return .Negate }
+    if key == "sqrt" { return .Root }
+    if key == "first" { return .Head }
+    if key == "nth" { return .Index }
+    if key == "count" { return .Count }
+    if key == "reverse" { return .Reverse }
+    if key == "conj" { return .Append }
+    if key == "concat" { return .Concat }
+    if key == "map" { return .MapEach }
+    if key == "filter" { return .Filter }
+    if key == "reduce" { return .Reduce }
+    if key == "nullable-or" { return .Default }
+    if key == "str" { return .Stringify }
+    if key == "Some" { return .Present }
+    if key == "None" { return .Absent }
+    .Apply
+}
+
+pub fn scalar(op: Direct) -> bool {
+    op is .Add || op is .Sub || op is .Mul || op is .Quot || op is .Equal ||
+        op is .Lt || op is .Le || op is .Gt || op is .Ge
+}
+
+pub fn operator_arity(op: Direct) -> u64 {
+    if op is .Apply || op is .Present || op is .Absent { return 0 }
+    if op is .Assoc || op is .Reduce { return 3 }
+    if op is .Negate || op is .Count || op is .Head || op is .Reverse || op is .Root { return 1 }
+    2
+}
+
+pub fn fallback(n: Node) -> Direct {
+    if n.core is .Lookup(op) { return op }
     .Apply
 }
 
@@ -44,13 +79,13 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
         if token == ":" { return .Invalid("empty keyword") }
         if token.starts_with(":") { return .Keyword }
         if !token.is_empty() && number(token) { return .Number }
-        return .Lookup
+        return .Lookup(direct_operator(token))
     }
     if xs.len() == 0 { return .Invalid("empty call") }
     let op = nodes[xs[0]].text
     // All special forms have at least two bytes. Single-character
     // arithmetic and computed calls need no syntax or action lookup.
-    if op.len() == 1 { return .Call(xs[0], direct_operator(op)) }
+    if op.len() == 1 { return .Call(xs[0], fallback(nodes[xs[0]])) }
     if op == "if" {
         if xs.len() != 4 { return .Invalid("if expects three arguments") }
         return .If(xs[1], xs[2], xs[3])
@@ -72,7 +107,7 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
     if op == "F#entry" { return .Entry }
     if tree_op(op) { return .SyntaxOp }
     if action_form(op) { return .Action }
-    .Call(xs[0], direct_operator(op))
+    .Call(xs[0], fallback(nodes[xs[0]]))
 }
 
 test "evaluation uses lowered control and scalar operators after token changes" {
@@ -89,6 +124,20 @@ test "evaluation uses lowered control and scalar operators after token changes" 
         let result = evaluator.eval(nodes, root, Map.new(), Map.new(), 0, 0, mut budget, Atomic.new<bool>(false))?
         assert result is .Int(n) && n == 42
     }
+}
+
+test "primitive values retain their operation when passed through a binding" {
+    let nodes: Vec<Node> = []
+    let budget = Budget {}
+    let roots = read_file(mut nodes, "dispatch", "(let [f count] (f [7 8]))", mut budget)?
+    let pairs = nodes[roots[0]].children[1]
+    let token = nodes[pairs].children[1]
+    nodes[token].text = "first"
+    provide { LocalCheckpoint } {
+        let result = evaluator.eval(nodes, roots[0], Map.new(), Map.new(), 0, 0, mut budget, Atomic.new<bool>(false))?
+        assert result is .Int(n) && n == 2
+    }
+    assert evaluate_with_budget("dispatch", "(let [count (fn [x] 42)] (count [1]))", mut budget, Atomic.new<bool>(false))? == "42"
 }
 
 // A plan indexes the session's source arena. Both the dynamic interpreter

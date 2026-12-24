@@ -155,10 +155,10 @@ priv fn emit_dispatch(globals: Target) -> str {
             src.push("fail Problem { message: diagnostic(at, message) }\n}\n")
         }
     }
-    src.push("}\nif f is .Primitive(key) {\n")
+    src.push("}\nif f is .Primitive(slot, _) {\n")
     for key in globals.primitives.keys_view() {
-        if globals.primitives.lookup(key) is .Some(body) {
-            src.push("if key == ${location(key)} && args.len() == ${primitive_arity(key)} { return $body }\n")
+        if globals.primitives.get_view(key) is .Some(p) {
+            src.push("if slot == ${p.slot} && args.len() == ${p.arity} { return ${p.body} }\n")
         }
     }
     src.push("""

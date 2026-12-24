@@ -2,6 +2,7 @@ import {execFileSync} from "node:child_process";
 import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import assert from "node:assert/strict";
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("FORMA_")));
 // Compile each input in isolation. Run only the executable, without source
@@ -16,4 +17,12 @@ export function compiled(source, observe = executable =>
     rmSync(file);
     return observe(exe,file);
   } finally { rmSync(dir,{recursive:true,force:true}); }
+}
+
+if (import.meta.main) {
+  const source = `(let [f count g first count (fn [v] 42) op +]
+    [(f [7 8]) (g [7 8]) (count [7 8]) (op 1 2)
+     (reduce + 0 [4 5]) (reduce - 9 [3])])`;
+  assert.equal(compiled(source),"[2 7 42 3 9 6]");
+  console.log("Primitive slots, repeated references and shadowing passed");
 }

@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · CORE-3b. Lookup retains a fallback tag for each of the 24
+primitives and the two built-in optional names. Local and global bindings
+still take precedence. A test changes `count` to `first` after lowering
+and passes the original operation through a local alias. The Blood
+`Value.Primitive` payload now includes the operation tag alongside the
+printable name. This affects direct Blood pattern matches; portable data,
+source and the session ABI do not expose that payload.
+`node bench/standalone.mjs` verified generated numeric slots on repeated
+references, different primitives and shadowing. The full gate passed 127
+tests and 207 fixtures per target. `node bench/compare.mjs --baseline
+build/before-core3b.wasm` against `49d22f5` measured 0.973×, 1.027×,
+1.011×, 1.010× and 1.001× in workload order.
+
 2026-12-24 · CORE-3a. Reserved calls now carry operator tags. A test
 rewrites `+` to `-` and both delimiters after lowering and still obtains
 42. Blood 0.0.19 introduced a `__udivti3` host dependency in the session

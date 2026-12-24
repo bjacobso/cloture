@@ -11,12 +11,7 @@ pub fn builtin(s: str) -> bool {
 }
 
 pub fn primitive_arity(s: str) -> u64 {
-    if s == "assoc" || s == "reduce" { return 3 }
-    if s == "not" || s == "count" || s == "first" || s == "reverse" || s == "sqrt" { return 1 }
-    if s == "+" || s == "-" || s == "*" || s == "=" || s == "<" || s == "get" ||
-        s == "map" || s == "filter" || s == "nullable-or" || s == "<=" || s == ">" || s == ">=" ||
-        s == "str" || s == "nth" || s == "concat" || s == "conj" || s == "quot" { return 2 }
-    0
+    operator_arity(direct_operator(s))
 }
 
 pub fn number(s: str) -> bool {
@@ -180,9 +175,10 @@ priv fn eval_data_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
         forma.reserve_value(mut budget, g.value, at)?
         return g.value.clone()
     }
-    if forma.builtin(s) { return .Primitive(s.clone()) }
-    if s == "Some" { return .Constructor(forma.Constructor { key: "Some", arity: 1 }) }
-    if s == "None" { return .Tagged(forma.Tagged { key: "None", values: [] }) }
+    let op = forma.fallback(n)
+    if forma.operator_arity(op) > 0 { return .Primitive(s.clone(), op) }
+    if op is .Present { return .Constructor(forma.Constructor { key: "Some", arity: 1 }) }
+    if op is .Absent { return .Tagged(forma.Tagged { key: "None", values: [] }) }
     fail forma.problem_at(at, "unknown value $s", .General)
 }
 
@@ -259,7 +255,7 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
     }
     // Direct scalar calls have fixed operands. Keep first-class primitives
     // on the general apply path but avoid allocating a vector per operation.
-    if xs.len() == 3 && n.core is .Call(_, direct) && !(direct is .Apply) && !(direct is .Get) && !(direct is .Assoc) {
+    if xs.len() == 3 && n.core is .Call(_, direct) && forma.scalar(direct) {
         let left = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
         let right = eval(nodes, xs[2], globals, locals, limit, depth + 1, mut budget, cancel)?
         if direct is .Equal { return .Bool(forma.equal(left, right, at, mut budget, cancel)?) }
@@ -278,7 +274,8 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
         }
         return eval(nodes, c.body, globals, frame, c.limit, depth + 1, mut budget, cancel)?
     }
-    if !forma.builtin(key) && !forma.call_form(op) && key != "Some" && !locals.contains(key) && !globals.contains(key) {
+    let fallback = forma.fallback(op)
+    if forma.operator_arity(fallback) == 0 && !forma.call_form(op) && !(fallback is .Present) && !locals.contains(key) && !globals.contains(key) {
         fail forma.problem_at(op.at, "unknown function $key", .General)
     }
     let f = eval(nodes, xs[0], globals, locals, limit, depth + 1, mut budget, cancel)?

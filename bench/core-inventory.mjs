@@ -22,9 +22,22 @@ for (const text of [recognized,section(read("effects.blood"),"fn action_form","}
   for (const [,op] of text.matchAll(/(?:op|s|key) == "([^"]+)"/g))
     assert.ok(names(table).includes(op),op);
 }
-const arity = section(read("eval.blood"),"fn primitive_arity","pub fn number");
-const primitives = [...arity.matchAll(/s == "([^"]+)"/g)].map(m => m[1]);
+const arity = section(core,"pub fn direct_operator","pub fn scalar");
+const primitives = [...arity.matchAll(/key == "([^"]+)" \{ return \.(\w+)/g)]
+  .filter(m=>!["Present","Absent"].includes(m[2])).map(m=>m[1]);
 assert.deepEqual(rows(section(doc,"| Primitive operation")).flatMap(names).sort(),primitives.sort());
+// Printed primitive names are still used for diagnostics and equality.
+// Dispatch in these consumers must use the lowered operation instead.
+for (const [file,start,end] of [
+  ["functions.blood","pub fn apply",null],
+  ["eval.blood","priv fn calculate","namespace forma\n"],
+  ["infer.blood","priv fn primitive_type","priv fn infer_lambda"],
+  ["emit.blood","priv fn emit_operation","unsupported call for Blood target"]
+]) {
+  const body=section(read(file),start,end);
+  for (const [,name] of body.matchAll(/(?:==|!=)\s*"([^"]+)"/g))
+    assert.ok(!primitives.includes(name),`${file}: dispatch on ${name}`);
+}
 const forms = variants.filter(v => v !== "Invalid").length;
 assert.ok(read("GOAL.md").includes(`| ${forms} | ${primitives.length} |`));
 console.log(`${forms} expression variants, ${primitives.length} primitives`);

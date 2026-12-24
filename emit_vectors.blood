@@ -13,9 +13,9 @@ priv fn emit_frame(locals: Map<str, str>, site: str, boxed: bool) -> str {
 
 // Evaluate the callback once before the loop. Application shares the
 // dispatcher used by computed calls, including capture and argument costs.
-priv fn emit_transform(id: u64, op: str, globals: Target, callback_depth: u64, args: Vec<str>, site: str) -> str {
-    let fold = op == "reduce"
-    let phase = if fold { "reduce arguments" } else { op.clone() }
+priv fn emit_transform(id: u64, op: Direct, globals: Target, callback_depth: u64, args: Vec<str>, site: str) -> str {
+    let fold = op is .Reduce
+    let phase = if fold { "reduce arguments" } else if op is .MapEach { "map" } else { "filter" }
     let input = args[args.len() - 1]
     let src = "let .Vector(seq$id) = materialize(budget.versions, $input) else { fail Problem { message: diagnostic($site, \"expected vector\") } }\n"
     let actual = ""
@@ -28,7 +28,7 @@ priv fn emit_transform(id: u64, op: str, globals: Target, callback_depth: u64, a
     let values = global_argument(globals)
     src.push("let result$id = invoke_item(${args[0]}, [${actual}item$id.clone()], false, $site, depth + $callback_depth, ${values}mut budget)?\n")
     if fold { return "${src}acc$id = result$id\n}\nacc$id" }
-    if op == "map" { src.push("out$id.push(result$id)\n") }
+    if op is .MapEach { src.push("out$id.push(result$id)\n") }
     else {
         src.push("if as_bool(result$id, $site)? {\ncopy_cost(mut budget, $site, item$id)?\n")
         src.push("out$id.push(item$id.clone())\n}\n")
