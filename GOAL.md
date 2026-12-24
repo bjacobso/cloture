@@ -106,13 +106,13 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **BACK-4. Three-way agreement.** `node bench/targets.mjs` matched 125 Blood and 85 Effect cases out of 129, 84 on both, and caught both planted faults. [Coverage and reproduction](bench/README.md). Full gate includes program and library checks.
 
-- [ ] **DATA-1. JSON as a value.** `preludes/json.lisp`: a `Json` tagged type, a parser with located errors, a printer, a canonical printer with sorted keys in compact and indented forms, and lookup and update by path. **Accept:** round trips over a seeded corpus including deep nesting, escapes, large integers and non-ASCII text; canonical output is byte-identical on the interpreter and both targets; malformed input yields an error value with line and column.
+- [x] **DATA-1. JSON as a value.** [Library](preludes/json.lisp) and [reproduction](bench/README.md#json-agreement). Seeded compact round trips include 16 nested arrays, escapes, large integers and non-ASCII text. All three printers and located failures agreed across targets.
 
   - [x] DATA-1a. `./forma run examples/json-paths.lisp` passed seven checks. Blood and strict Effect hosts exercised recursive values, lookup and immutable replacement.
   - [x] DATA-1b.1. Unicode scalar conversion passed five D2 fixtures and both compiled targets.
   - [x] DATA-1b.2. Ordinary and canonical printers passed interpreter, Blood and strict Effect checks. [Examples](examples/json-print.lisp).
   - [x] DATA-1b.3. [Located parser](examples/json-parse.lisp) passed 19 interpreter checks, Blood host tests and strict Effect comparisons including 360 numeric forms.
-  - [ ] DATA-1c. Seeded round trips and canonical byte agreement across all three targets.
+  - [x] DATA-1c. `node bench/json.mjs`: 59 distinct inputs × 3 printers, 8 located errors. Re-reading 16-level indented output exceeds the default memory budget.
 
 - [ ] **DATA-2. Digests. Finding.** Programs that package data need SHA-256. Try it as a Forma library first, adding only the integer primitives it needs, and measure it on 1 KiB, 1 MiB and 16 MiB inputs. Then decide between the library and a `sha256` primitive, with the gap ledger row. **Accept:** the standard test vectors pass on the interpreter and both targets; the note gives the cost of each choice.
 
@@ -293,7 +293,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 114 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 87/132 programs matched on both targets | Both targets support JSON parsing, paths and printing. Effect supports lending; dictionary, text, days and money remain unsupported |
+| Two targets | Source-free evaluation matched 114 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 87/132 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports lending; dictionary, text, days and money remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

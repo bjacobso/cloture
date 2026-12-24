@@ -22,6 +22,22 @@ session, and the [Blood host](../backends/blood/README.md) exercises the
 five reference libraries. `--programs-only` omits the native rebuild and
 Blood library suite, which `gate.mjs --full` already runs separately.
 
+## JSON agreement
+
+Run `node bench/json.mjs` with the same prerequisites. The seed-1
+corpus includes a 16-level array, control escapes, surrogate pairs,
+combining sequences, keys whose UTF-16 and scalar order differ, and
+number tokens outside the safe integer range. `JSON.rawJSON` preserves
+those tokens in the independent expected strings. Object keys in this
+corpus are non-index strings; the oracle sorts their UTF-8 bytes.
+
+Each distinct ordinary and compact canonical string is parsed and
+printed three ways by the Wasm interpreter and both generated libraries.
+The harness compares UTF-8 bytes and checks malformed input locations
+and error messages. Indented output is compared as output only: parsing
+the 16-level pretty-printed array exhausted the default interpreter
+memory budget in a separate probe.
+
 ## Interpreter agreement
 
 Run `node scripts/gate.mjs --full` to build both session adapters and

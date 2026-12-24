@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-1c. `node bench/json.mjs` matched 59 distinct valid
+inputs × three printing modes and eight located failures on the Wasm
+interpreter, generated Blood and strict Effect TypeScript. Seed 1,
+independent UTF-8 key ordering and raw number tokens; compact canonical
+outputs are fed back through all parsers. The 16-level array passed,
+including indented output. Re-reading that indented form exhausted the
+default memory allowance in a separate probe. `scripts/gate.mjs --full`
+now includes this comparison.
+
 2026-12-24 · DATA-1b.3. `./forma run examples/json-parse.lisp` passed
 19 checks. Recursive descent initially exhausted evaluation depth on
 30 characters and wide arrays. A fold now carries open containers and
