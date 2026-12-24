@@ -1,5 +1,26 @@
 namespace compiled
 
+test "tagged arguments and results" {
+    let first = choices.change(.Empty)?
+    let next = choices.change(first)?
+    assert next is .Pair(label, n) && label == "first" && n == 2
+}
+
+test "specialized dictionary" {
+    let d = dict.dict_put([], "ab", 2)?
+    let e = dict.dict_put(dict.dict_put(d, "b", 3)?, "ab", 5)?
+    let right = dict.dict_put(dict.dict_put([], "ab", 2)?, "c", 4)?
+    let m = dict.dict_merge_with(.Subtract, e, right)?
+    let keys = dict.dict_keys(m)?
+    assert keys.len() == 3 && keys[0] == "ab" && keys[1] == "b" && keys[2] == "c"
+    assert dict.dict_get(m, "ab", 0)? == 3
+    assert dict.dict_get(d, "ab", 0)? == 2
+    assert dict.dict_get(dict.dict_remove(m, "ab")?, "ab", -1)? == -1
+    assert dict.dict_has_p(m, "c")?
+    let same = dict.dict_remove(d, "missing")?
+    assert same.len() == 1 && same[0].key == "ab" && same[0].value == 2
+}
+
 test "lending: both policies over the full account domain" {
     let changed: i64 = 0
     for overdue in [false,true] {

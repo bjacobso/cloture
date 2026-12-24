@@ -12,17 +12,21 @@ function ident(s,at){
 
 // Use the same internal Item representation as standalone code, but
 // copy across the host boundary before dropping the call's version pool.
-function boundary(){
+function boundary(families){
   const types=new Map(), declarations=[];
   function codec(t,at){
     const key=JSON.stringify(t);
-    if(types.has(key)) return types.get(key);
+    if(types.has(key)){
+      const known=types.get(key);
+      if(!known.type) throw Error(`${at}: recursive boundary ${t.tag}`);
+      return known;
+    }
     const id=types.size;
     const c={pack:`pack${id}`,unpack:`unpack${id}`};
     types.set(key,c);
     const scalar=new Map([["String",["str","Text"]],["Symbol",["str","Symbol"]],
       ["Int",["i64","Int"]],["Bool",["bool","Bool"]]]).get(t.tag);
-    const bad=`fail Problem { message: "expected ${ident(t.tag,at)} at library boundary" }`;
+    const bad=`fail Problem { message: "invalid library value ${id}" }`;
     let pack,unpack;
     if(scalar){
       const [ty,tag]=scalar;
@@ -64,6 +68,17 @@ if t.key == "None" { return .None }
 if t.key != "Some" || t.values.len() != 1 { ${bad} }
 .Some(${inner.unpack}(pool, t.values[0])?)`;
       }
+    }else if(families.has(t.tag)){
+      if(t.parts.length) throw Error(`${at}: unsupported indexed boundary ${t.tag}`);
+      const variants=families.get(t.tag).map(({label,parts})=>({
+        label,tag:ident(label,at),args:parts.map(p=>codec(p,at))
+      }));
+      c.type=ident(t.tag,at);
+      const pattern=(v,render)=>v.args.length?`(${v.args.map(render).join(", ")})`:"";
+      declarations.push(`pub enum ${c.type} { ${variants.map(v=>v.tag+pattern(v,a=>a.type)).join(", ")} }`);
+      pack=`match x {\n${variants.map(v=>`.${v.tag}${pattern(v,(_,i)=>`v${i}`)} => tagged("${v.label}", [${v.args.map((a,i)=>`${a.pack}(v${i})`).join(", ")}])`).join(",\n")}\n}`;
+      unpack=`let .Tagged(t) = x else { ${bad} }\n`+
+        variants.map(v=>`if t.key == "${v.label}" && t.values.len() == ${v.args.length} { return .${v.tag}${pattern(v,(a,i)=>`${a.unpack}(pool, t.values[${i}])?`)} }`).join("\n")+`\n${bad}`;
     }else throw Error(`${at}: unsupported public type ${t.tag}`);
     declarations.push(`priv fn ${c.pack}(x: ${c.type}) -> Item {\n${pack}\n}
 priv fn ${c.unpack}(pool: Vec<Version>, x: Item) -> ${c.type} fails { Problem } {\n${unpack}\n}`);
@@ -72,10 +87,40 @@ priv fn ${c.unpack}(pool: Vec<Version>, x: Item) -> ${c.type} fails { Problem } 
   return {codec,declarations};
 }
 
-export function library(doc){
+// Host-selected instantiation in order of first occurrence, with an
+// explicit row tail. Never infer a substitution from example values.
+function specialize(type,slots,at){
+  const vars=new Map();
+  function subst(t,row=false){
+    if(t.tag==="var"){
+      if(!vars.has(t.variable)){
+        const choice=slots[vars.size];
+        if(!choice) throw Error(`${at}: missing type argument ${vars.size}`);
+        const scalar=tag=>{
+          if(!["Int","Bool","String"].includes(tag)) throw Error(`${at}: unsupported type argument`);
+          return {tag,parts:[]};
+        };
+        if(row && (typeof choice!=="object"||Array.isArray(choice))) throw Error(`${at}: expected row tail`);
+        vars.set(t.variable,row?{tag:"Record",parts:Object.entries(choice).map(([key,v])=>({
+          tag:"Field",parts:[{tag:`:${key}`,parts:[]},scalar(v)]}))}:scalar(choice));
+      }
+      return vars.get(t.variable);
+    }
+    const parts=t.parts.map(p=>subst(p,t.tag==="Record"));
+    if(t.tag!=="Record") return {tag:t.tag,parts};
+    const fields=parts.flatMap(p=>p.tag==="Record"?p.parts:[p]);
+    if(new Set(fields.map(f=>f.parts[0].tag)).size!==fields.length) throw Error(`${at}: duplicate row field`);
+    return {tag:t.tag,parts:fields};
+  }
+  const result=subst(type);
+  if(vars.size!==slots.length) throw Error(`${at}: excess type arguments`);
+  return result;
+}
+
+export function library(doc,specializations={}){
   const graph=coreGraph(doc), root=doc.modules.at(-1);
   const namespace=ident(basename(root.path,".lisp"),root.path);
-  const rows=[], ids=new Map(), defs=new Map();
+  const rows=[], ids=new Map(), defs=new Map(), families=new Map();
   function append(id,kind=""){
     if(ids.has(id)) return ids.get(id);
     const n=graph.get(id);
@@ -93,20 +138,39 @@ export function library(doc){
     const n=graph.get(s.id);
     if(!["Define","Signature","TypeDecl"].includes(s.kind)) throw Error(`${n.at}: unsupported ${s.kind} in library`);
     const slot=append(s.id,s.kind);
+    if(s.kind==="TypeDecl"){
+      const body=graph.get(n.children[2]);
+      if(graph.get(body.children[0])?.text==="Tagged"){
+        const variants=body.children.slice(1).map(i=>{
+          const v=graph.get(i);
+          return {label:v.children.length?graph.get(v.children[0]).text:v.text,parts:v.type.parts.slice(0,-1)};
+        });
+        families.set(graph.get(n.children[1]).text,variants);
+      }
+    }
     if(s.kind==="Define"){
       const lambda=graph.get(n.children[2]).tag==="Lambda";
       constants ||= !lambda;
       defs.set(graph.get(n.children[1]).text,{n,slot,lambda});
     }
   }
-  const {codec,declarations}=boundary();
+  const {codec,declarations}=boundary(families);
+  let binary=false;
   const exports=[];
   for(const [name,key] of Object.entries(root.exports)){
     const def=defs.get(key);
     if(!def) continue; // compile-time names (forms and types)
     const {n,slot,lambda}=def;
     if(!lambda||n.type.tag!=="->") throw Error(`${n.at}: unsupported non-function export ${name}`);
-    const args=n.type.parts.map(t=>codec(t,n.at)), result=args.pop();
+    const signature=specialize(n.type,Object.hasOwn(specializations,name)?specializations[name]:[],n.at);
+    const args=signature.parts.slice(0,-1).map(t=>{
+      if(t.tag==="->"&&t.parts.length===3&&t.parts.every(p=>p.tag==="Int")){
+        binary=true;
+        return {type:"IntBinary",pack:"pack_binary"};
+      }
+      return codec(t,n.at);
+    });
+    const result=codec(signature.parts.at(-1),n.at);
     const params=args.map((c,i)=>`a${i}: ${c.type}`);
     const actual=args.map((c,i)=>`${c.pack}(a${i})`);
     if(constants) actual.push("values");
@@ -124,11 +188,19 @@ pub fn ${label}_with_limits(${[...params,"limits: Option<Limits>"].join(", ")}) 
 }`);
   }
   if(!exports.length) throw Error(`${root.path}: no callable exports`);
+  if(binary) declarations.push(`pub enum IntBinary { Add, Subtract, Multiply, Divide }
+priv fn pack_binary(op: IntBinary) -> Item {
+    match op {
+        .Add => primitive(0, "+"), .Subtract => primitive(1, "-"),
+        .Multiply => primitive(2, "*"), .Divide => primitive(3, "quot")
+    }
+}`);
   const source=execFileSync("./forma",["emit-blood-library"],{input:JSON.stringify(rows),encoding:"utf8",maxBuffer:32<<20});
   return [source.replace("namespace compiled",`namespace compiled.${namespace}`),
     ...declarations,...exports].join("\n\n");
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  try{process.stdout.write(library(JSON.parse(readFileSync(0,"utf8"))));}
+  try{process.stdout.write(library(JSON.parse(readFileSync(0,"utf8")),
+    process.argv[2]?JSON.parse(readFileSync(process.argv[2],"utf8")):{}));}
   catch(e){console.error(e.message);process.exitCode=1;}
 }

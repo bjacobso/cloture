@@ -16,6 +16,15 @@ try{
     const doc=core(`preludes/${name}.lisp`);
     writeFileSync(`${cwd}/${name}.blood`,library(doc));
   }
+  const dict=core("preludes/dict.lisp");
+  assert.throws(()=>library(dict),/dict\.lisp:6:1: missing type argument/);
+  const types=JSON.parse(readFileSync("bench/dict-types.json"));
+  writeFileSync(`${cwd}/dict.blood`,library(dict,types));
+  const tagged=`${dir}/choices.lisp`;
+  writeFileSync(tagged,`(export change Choice)
+    (type Choice (Tagged Empty (Pair String Int)))
+    (define change [x] (match x Empty (Pair "first" 1) (Pair label n) (Pair label (+ n 1))))`);
+  writeFileSync(`${cwd}/choices.blood`,library(core(tagged)));
   assert.throws(()=>library(core("examples/text.lisp")),/text\.lisp:\d+:\d+: unsupported Expression/);
   const bad=`${dir}/action.lisp`;
   writeFileSync(bad,"(export later) (define later [n] (succeed (+ n 1)))");

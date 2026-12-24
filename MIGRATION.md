@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-2b. `node bench/blood-library.mjs` passed six tests
+in one package. `bench/dict-types.json` closes the row tails and chooses
+string keys and integer values for all six dictionary functions.
+The subtraction merge checks argument order. A nullary and a two-field
+constructor crossed the host boundary in both directions. Missing type
+arguments still produce a located error. [Restrictions](backends/blood/README.md)
+include recursive types and arbitrary callbacks. Lending passed.
+
 2026-12-24 · BACK-2a. `node bench/blood-library.mjs` built text, days,
 money and lending together from exported core. Four host tests passed,
 including 42 lending inputs, a zero-step rejection, Unicode slicing and

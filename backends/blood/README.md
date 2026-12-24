@@ -4,6 +4,7 @@ From the repository root with the current `forma` executable:
 
 ```sh
 ./forma emit-core preludes/text.lisp | node backends/blood/library.mjs > build/text.blood.in
+./forma emit-core preludes/dict.lisp | node backends/blood/library.mjs bench/dict-types.json > build/dict.blood.in
 node bench/blood-library.mjs
 ```
 
@@ -27,11 +28,26 @@ argument to `parse_int_with_limits` to meter evaluation. Limits cover
 initialization and evaluation, excluding conversion at the host boundary.
 
 Public closed signatures support `Int`, `Bool`, `String`, `Symbol`
-(represented by its spelling), vectors, optional values and records.
+(represented by its spelling), vectors, optional values, records and
+nonrecursive, unparameterized tagged families. Constructors become Blood
+enum variants, including variants with several payload fields.
 Record names are generated and can change with the exports. Form and
 type declarations are compile-time names. The current mode rejects
 actions, service and instance declarations, final expressions, exported
-constants, open records, type variables, function arguments, custom
-tagged boundaries and variadic exports. Treat core input as compiler
+constants, unspecialized variables, indexed or recursive tagged types,
+general function arguments and variadic exports. Treat core input as compiler
 output from the same revision; the graph checks do not establish type
 safety for untrusted documents.
+
+## Choosing concrete types
+
+For polymorphic functions, supply a JSON file mapping exported names to
+type arguments in first-occurrence order across the arrow. Use `"Int"`,
+`"String"` or `"Bool"` for a variable and an object for a row tail.
+The [dictionary example](../../bench/dict-types.json) selects string keys
+and integer values. `dict-get` takes `["String","Int",{}]` because both
+fields occur in its type. `dict-has?` only projects the key, so its tail
+is `{"value":"Int"}`. The host gets the same entry struct for both.
+An `(-> Int Int Int)` argument accepts `IntBinary` with `Add`, `Subtract`,
+`Multiply` and `Divide` (checked integer `quot`). These use the same
+primitive bodies as first-class calls inside the module.

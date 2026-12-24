@@ -1,0 +1,8 @@
+{
+  "dict-get": ["String", "Int", {}],
+  "dict-has?": ["String", {"value":"Int"}],
+  "dict-keys": ["String", {"value":"Int"}],
+  "dict-put": ["String", "Int"],
+  "dict-remove": ["String", {"value":"Int"}],
+  "dict-merge-with": ["Int", "String"]
+}

@@ -402,6 +402,14 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
     }
     let final_site = ""
     let globals = Target { linked }
+    if library {
+        // Stable slots for the closed Int binary function interface.
+        for key in ["+", "-", "*", "quot"] {
+            let body = emit_operation(direct_operator(key), ["args[0]", "args[1]"], "at", true, "library")?
+            let slot = globals.primitives.len()
+            globals.primitives.insert(key.clone(), EmittedPrimitive { slot, arity: 2, body })
+        }
+    }
     globals.boxed = library || linked || needs_items(nodes, checked)
     for step in checked.steps {
         if step.item is .Service(_) || step.item is .Class(_) { globals.boxed = true }
