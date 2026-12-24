@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-1b. `node bench/core-export.mjs` checked 111 successful
+fixture exports, including reordered dispatch, a polymorphic call with
+two candidates, an alias and separate resource body/release binders.
+The latter shared a spelling and initially resolved to the same ID.
+Lexical scope now distinguishes them. Higher-order method values carry
+the class dispatch rule until applied. Graph checks reject dangling IDs,
+cycles and duplicates; they do not authenticate edits. Lending and
+`node scripts/gate.mjs` passed (128 Blood tests, 213 cases per target).
+
 2026-12-24 · BACK-1a. `node scripts/gate.mjs` passed before and after
 (128 Blood tests, 213 fixtures per implementation). `node bench/core-export.mjs`
 checked five libraries, policy origins, schema rejection and an unevaluated

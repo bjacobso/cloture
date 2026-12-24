@@ -146,6 +146,7 @@ priv fn indexed_match(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map
         forma.scratch(mut solver.temporary, env.len() + arm.bindings.len(), 48, site, "match scope")?
         let scope = env.clone()
         for j in 0..arm.bindings.len() {
+            if solver.export_bindings { solver.inferred.insert(nodes[xs[i]].children[j + 1], ctor.child(j).to_owned()) }
             scope.insert(arm.bindings[j].clone(), forma.Scheme { body: ctor.child(j).to_owned() })
         }
         check_indexed_arm(mut solver, nodes, scope, xs[i + 1], evidence, result)?

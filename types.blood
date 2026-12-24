@@ -151,6 +151,7 @@ pub struct Scheme {
 }
 
 pub struct Solver {
+    export_bindings: bool = false
     remaining: u64 = 0
     work: u64 = 0
     temporary: u64 = 0

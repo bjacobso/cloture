@@ -309,6 +309,7 @@ priv fn infer_match(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<s
         forma.scratch(mut solver.temporary, arm.bindings.len(), 48, site, "match scope")?
         let scope = env.clone()
         for j in 0..arm.bindings.len() {
+            if solver.export_bindings { solver.inferred.insert(nodes[xs[i]].children[j + 1], ctor.child(j).to_owned()) }
             scope.insert(arm.bindings[j].clone(), forma.Scheme { body: ctor.child(j).to_owned() })
         }
         let body = infer(mut solver, nodes, scope, xs[i + 1])?

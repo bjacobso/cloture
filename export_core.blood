@@ -35,7 +35,177 @@ priv fn core_type(mut w: Writer, mut budget: Budget, t: Ty) fails { Problem } {
     put(mut w, mut budget, "emit-core", "]}")?
 }
 
-priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, types: Map<u64, Ty>, id: u64) fails { Problem } {
+priv struct CoreIndex {
+    locals: Map<u64, u64> = Map.new()
+    bindings: Map<str, u64> = Map.new()
+    methods: Map<str, Method> = Map.new()
+    instances: Vec<u64> = []
+    aliases: Map<str, str> = Map.new()
+}
+
+// Expansion can duplicate a parameter spelling in sibling lambdas (e.g.
+// resource body and release). Resolve by lexical scope before writing IDs.
+priv fn local_sites(mut index: CoreIndex, nodes: Vec<Node>, id: u64, scope: Map<str,u64>, mut budget: Budget) fails { Problem } {
+    let n = nodes[id]
+    scratch(mut budget.temporary_bytes, 1, 48, n.at, "core references")?
+    if n.core is .Lookup(_) {
+        if scope.lookup(n.text) is .Some(p) { index.locals.insert(id, p) }
+        return
+    }
+    if n.core is .Quote { return }
+    let xs = n.children
+    if n.core is .Lambda(_, _) || n.core is .Let(_, _) {
+        scratch(mut budget.temporary_bytes, scope.len(), 48, n.at, "core scope")?
+        let inner = scope.clone()
+        let ps = nodes[xs[1]].children
+        let i: u64 = 0
+        while i < ps.len() {
+            let p = ps[i]
+            i += 1
+            if nodes[p].text == "&" { continue }
+            if n.core is .Let(_, _) && i < ps.len() {
+                local_sites(mut index, nodes, ps[i], inner, mut budget)?
+                i += 1
+            }
+            inner.insert(nodes[p].text.clone(), p)
+            index.locals.insert(p, p)
+        }
+        local_sites(mut index, nodes, xs[2], inner, mut budget)?
+        return
+    }
+    for child in xs { local_sites(mut index, nodes, child, scope, mut budget)? }
+}
+
+priv fn core_binding(mut index: CoreIndex, mut types: Map<u64, Ty>, key: str, id: u64, t: Ty) {
+    index.bindings.insert(key.clone(), id)
+    types.insert(id, t.clone())
+}
+
+priv fn core_alias(mut index: CoreIndex, nodes: Vec<Node>, name_id: u64, value: u64) {
+    if nodes[value].core is .Lookup(_) {
+        index.aliases.insert(nodes[name_id].text.clone(), nodes[value].text.clone())
+    }
+}
+
+priv fn index_steps(mut index: CoreIndex, mut types: Map<u64, Ty>, steps: Vec<Step>, nodes: Vec<Node>, checker: Checker) {
+    for i in 0..steps.len() {
+        let step = steps[i]
+        let xs = nodes[step.id].children
+        if step.item is .Define(key) && types.lookup(step.id) is .Some(t) {
+            core_binding(mut index, mut types, key, xs[1], t)
+            core_alias(mut index, nodes, xs[1], xs[2])
+        } else if step.item is .Class(def) {
+            for method in def.methods {
+                index.methods.insert(method.key.clone(), method.clone())
+                if checker.env.get_view(method.key) is .Some(scheme) {
+                    core_binding(mut index, mut types, method.key, method.spec, scheme.body)
+                }
+            }
+        } else if step.item is .Service(ops) {
+            for op in ops {
+                if checker.env.get_view(op.key) is .Some(scheme) {
+                    core_binding(mut index, mut types, op.key, op.spec, scheme.body)
+                }
+            }
+        } else if step.item is .Instance(_) {
+            index.instances.push(i)
+            for j in 2..xs.len() {
+                let decl = nodes[xs[j]].children
+                if decl.len() == 3 && nodes[decl[0]].text == "define" && types.lookup(decl[2]) is .Some(t) {
+                    types.insert(decl[1], t)
+                }
+            }
+        } else if step.item is .TypeDecl(ctors) {
+            for j in 0..ctors.len() {
+                let variant = nodes[xs[2]].children[j + 1]
+                let key = ctors[j].key
+                if checker.solver.constructors.get_view(key) is .Some(scheme) {
+                    core_binding(mut index, mut types, key, variant, scheme.body)
+                }
+            }
+        }
+    }
+}
+
+// Capture types which the checker already established but did not retain
+// separately for binder tokens or specialized direct operators.
+priv fn index_expr(mut index: CoreIndex, mut types: Map<u64, Ty>, nodes: Vec<Node>, id: u64) {
+    let n = nodes[id]
+    let xs = n.children
+    let .Some(t) = types.lookup(id) else { return }
+    if n.core is .Lambda(params, _) {
+        let rest = false
+        let i: u64 = 0
+        for p in nodes[params].children {
+            if nodes[p].text == "&" { rest = true; continue }
+            if i + 1 >= t.arity() { return }
+            let part = t.child(i).to_owned()
+            let value = if rest { Ty.Vector([part]) } else { part }
+            types.insert(p, value)
+            i += 1
+        }
+    } else if n.core is .Let(pairs, _) {
+        let names = nodes[pairs].children
+        let i: u64 = 0
+        while i + 1 < names.len() {
+            let p = names[i]
+            if types.lookup(names[i + 1]) is .Some(value) {
+                types.insert(p, value)
+                core_alias(mut index, nodes, p, names[i + 1])
+            }
+            i += 2
+        }
+    } else if n.core is .Match {
+        let i: u64 = 2
+        while i < xs.len() {
+            let pat = nodes[xs[i]].children
+            for j in 1..pat.len() { index.bindings.insert(nodes[pat[j]].text.clone(), pat[j]) }
+            i += 2
+        }
+    } else if n.core is .Call(head, op) && !(op is .Apply) && !types.contains(head) {
+        let args: Vec<Ty> = []
+        for i in 1..xs.len() {
+            let .Some(arg) = types.lookup(xs[i]) else { return }
+            args.push(arg)
+        }
+        args.push(t)
+        types.insert(head, .Arrow(args))
+    }
+}
+
+priv fn core_dispatch(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, checked: Checked, index: CoreIndex, id: u64) fails { Problem } {
+    let n = nodes[id]
+    let .Call(head, _) = n.core else { return }
+    let key = nodes[head].text.clone()
+    let depth: u64 = 0
+    while depth < index.aliases.len() {
+        let .Some(next) = index.aliases.lookup(key) else { break }
+        key = next
+        depth += 1
+    }
+    let .Some(method) = index.methods.get_view(key) else { return }
+    let positions: Vec<u64> = [method.index]
+    for pos in method.additional { positions.push(pos) }
+    let targets: Vec<str> = []
+    for pos in positions {
+        if pos + 1 >= n.children.len() { return }
+        let .Some(t) = checked.types.lookup(n.children[pos + 1]) else { return }
+        let part = if method.nested && t.arity() > 0 { t.child(0).to_owned() } else { t.clone() }
+        targets.push(if part is .Variable(_) || part is .Instance(_) || part.tag().starts_with("'") { "*" } else { part.tag() })
+    }
+    let candidates: Vec<u64> = []
+    for i in index.instances {
+        let step = checked.steps[i]
+        if step.item is .Instance(instance) && instance.owner == method.owner && compatible_heads(targets, instance.rule.targets) {
+            candidates.push(step.id)
+        }
+    }
+    put(mut w, mut budget, "emit-core", ",\"dispatch\":{\"method\":")?
+    json_string(mut w, mut budget, key)?
+    put(mut w, mut budget, "emit-core", ",\"positions\":${std.json.encode(positions)},\"nested\":${method.nested},\"instances\":${std.json.encode(candidates)}}")?
+}
+
+priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, checked: Checked, index: CoreIndex, id: u64) fails { Problem } {
     let n = nodes[id]
     let tag = core_tag(n.core)
     put(mut w, mut budget, "emit-core", "{\"id\":$id,\"tag\":\"$tag\",\"text\":")?
@@ -56,12 +226,23 @@ priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, types: Ma
         }
     }
     put(mut w, mut budget, "emit-core", "],\"type\":")?
-    if types.get_view(id) is .Some(t) { core_type(mut w, mut budget, t)? }
+    if checked.types.get_view(id) is .Some(t) { core_type(mut w, mut budget, t)? }
     else { put(mut w, mut budget, "emit-core", "null")? }
+    if n.core is .Lookup(_) && checked.types.contains(id) {
+        if index.locals.lookup(id) is .Some(p) {
+            put(mut w, mut budget, "emit-core", ",\"binding\":$p")?
+        } else if index.bindings.lookup(n.text) is .Some(binding) {
+            put(mut w, mut budget, "emit-core", ",\"binding\":$binding")?
+        }
+    }
+    if checked.types.contains(id) { core_dispatch(mut w, mut budget, nodes, checked, index, id)? }
     put(mut w, mut budget, "emit-core", "}")?
 }
 
-priv fn export_core(graph: Graph, nodes: Vec<Node>, checked: Checked, mut budget: Budget) -> str fails { Problem } {
+priv fn export_core(graph: Graph, nodes: Vec<Node>, original: Checked, checker: Checker, mut budget: Budget) -> str fails { Problem } {
+    let checked = original.clone()
+    let index = CoreIndex {}
+    index_steps(mut index, mut checked.types, checked.steps, nodes, checker)
     let w = Writer {}
     put(mut w, mut budget, "emit-core", "{\"format\":\"forma-core/v1\",\"modules\":[")?
     for i in 0..graph.modules.len() {
@@ -87,21 +268,41 @@ priv fn export_core(graph: Graph, nodes: Vec<Node>, checked: Checked, mut budget
     scratch(mut budget.temporary_bytes, nodes.len(), 48, "emit-core", "graph")?
     for i in 0..checked.steps.len() {
         let step = checked.steps[i]
+        local_sites(mut index, nodes, step.id, Map.new(), mut budget)?
         if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
         let kind = step_tag(step.item)
-        put(mut w, mut budget, "emit-core", "{\"id\":${step.id},\"kind\":\"$kind\",\"groupEnd\":${step.group_end}}")?
+        put(mut w, mut budget, "emit-core", "{\"id\":${step.id},\"kind\":\"$kind\",\"groupEnd\":${step.group_end}")?
+        if step.item is .Class(def) {
+            put(mut w, mut budget, "emit-core", ",\"methods\":[")?
+            for j in 0..def.methods.len() {
+                let m = def.methods[j]
+                let positions: Vec<u64> = [m.index]
+                for p in m.additional { positions.push(p) }
+                if j > 0 { put(mut w, mut budget, "emit-core", ",")? }
+                put(mut w, mut budget, "emit-core", "{\"name\":")?
+                json_string(mut w, mut budget, m.key)?
+                put(mut w, mut budget, "emit-core", ",\"positions\":${std.json.encode(positions)},\"nested\":${m.nested}}")?
+            }
+            put(mut w, mut budget, "emit-core", "]")?
+        } else if step.item is .Instance(instance) {
+            put(mut w, mut budget, "emit-core", ",\"targets\":${std.json.encode(instance.rule.targets)}")?
+        }
+        put(mut w, mut budget, "emit-core", "}")?
         if seen.insert(step.id) { ids.push(step.id) }
     }
     put(mut w, mut budget, "emit-core", "],\"nodes\":[")?
     let cursor: u64 = 0
     while cursor < ids.len() {
         let id = ids[cursor]
-        if cursor > 0 { put(mut w, mut budget, "emit-core", ",")? }
-        core_node(mut w, mut budget, nodes, checked.types, id)?
+        index_expr(mut index, mut checked.types, nodes, id)
         for child in nodes[id].children {
             if seen.insert(child) { ids.push(child) }
         }
         cursor += 1
+    }
+    for i in 0..ids.len() {
+        if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
+        core_node(mut w, mut budget, nodes, checked, index, ids[i])?
     }
     put(mut w, mut budget, "emit-core", "]}")?
     w.text

@@ -98,6 +98,7 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     }
     let session = Session {}
     let checker = Checker {}
+    checker.solver.export_bindings = core_output
     let graph = Graph { source_budget: budget, capture_costs: emitting, track_modules: core_output }
     let last = ""
     for path in paths {
@@ -114,7 +115,7 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
         if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
         if result is .Ok(v) {
             if core_output {
-                let artifact = try export_core(graph, session.nodes, v, mut budget)
+                let artifact = try export_core(graph, session.nodes, v, checker, mut budget)
                 if artifact is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
                 if artifact is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
                 return 0

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {coreGraph} from "./core-graph.mjs";
 import {execFileSync,spawnSync} from "node:child_process";
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import Ajv from "../build/core-tools/node_modules/ajv/dist/ajv.js";
@@ -8,10 +9,7 @@ function load(...paths){
   const json=execFileSync("./forma",["emit-core",...paths],{encoding:"utf8",maxBuffer:16<<20});
   const doc=JSON.parse(json);
   assert.ok(validate(doc),JSON.stringify(validate.errors));
-  const ids=new Set(doc.nodes.map(n=>n.id));
-  assert.equal(ids.size,doc.nodes.length);
-  for(const step of doc.steps) assert.ok(ids.has(step.id));
-  for(const node of doc.nodes) for(const child of node.children) assert.ok(ids.has(child));
+  coreGraph(doc);
   return doc;
 }
 const dir=mkdtempSync("build/core-");
@@ -23,6 +21,33 @@ try {
   assert.deepEqual(doc.steps.map(s=>s.kind),["Define","Expression"]);
   assert.equal(doc.nodes.find(n=>n.id===doc.steps[1].id).type.tag,"Int");
   assert.ok(doc.nodes.some(n=>n.tag==="Lambda"));
+  assert.ok(doc.nodes.some(n=>n.text==="f" && n.binding!==undefined && n.id!==n.binding));
+  for(const change of [x=>x.nodes.pop(),x=>x.nodes.push(x.nodes[0]),
+    x=>x.nodes[0].children.push(x.nodes[0].id),x=>x.nodes.find(n=>n.binding!==undefined).binding=-1]){
+    const bad=structuredClone(doc);
+    change(bad);
+    assert.throws(()=>coreGraph(bad));
+  }
+  const fixtures=JSON.parse(readFileSync("conformance/cases.json")).cases.filter(c=>!c.expect.phase);
+  for(const {source,id} of fixtures){
+    writeFileSync(file,source);
+    const program=load(file);
+    const calls=program.nodes.filter(n=>n.dispatch);
+    if(id==="T9.ordered") assert.equal(calls[0].dispatch.instances.length,2);
+    if(id==="T9.reordered") assert.deepEqual(calls[0].dispatch.positions,[1,2,0]);
+    if(id==="T6.nested") assert.ok(calls.some(n=>n.dispatch.instances.length===1));
+    if(id==="E2.resource"){
+      const params=program.nodes.filter(n=>n.tag==="Lambda").map(n=>
+        program.nodes.find(p=>p.id===n.children[1]).children[0]);
+      assert.equal(new Set(params).size,2);
+      const refs=program.nodes.filter(n=>n.text.endsWith("/x") && !params.includes(n.id));
+      assert.deepEqual(refs.map(n=>n.binding),[params[0]]);
+    }
+    for(const n of program.nodes){
+      if(n.text.startsWith("L#")) assert.ok(n.type && n.binding!==undefined,`${id}: ${n.text}`);
+    }
+  }
+  console.log(`${fixtures.length} successful fixture graphs validated`);
   for(const change of [x=>delete x.steps,x=>delete x.nodes[0].type,x=>x.nodes[0].tag="Bogus",
     x=>x.format="forma-core/v2",x=>x.nodes[0].children.push(-1)]){
     const bad=structuredClone(doc);

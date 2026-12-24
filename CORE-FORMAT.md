@@ -65,5 +65,27 @@ precede the result; `Variadic` includes a rest element type. `Record`
 contains `Field` pairs and possibly a row tail. `Vector`, `Optional` and
 `Nullable` have one child. `Effect` carries success, `Errors` and `Needs`
 in that order. `Apply`, `Union`, predicates and nominal types preserve
-their child order. `null` means no recorded judgment. This draft still
-needs explicit binder and dispatch metadata before backend use.
+their child order. `null` means no recorded judgment, for example a
+parameter vector, a syntactic head, a pattern or a quoted datum.
+
+## Bindings and dispatch
+
+`binding` on a typed lookup points to a definition name, parameter,
+let or pattern binder, constructor variant, or method or service type
+specification. Primitive references have no declaration ID. Use the ID
+for lexical identity: two expanded resource lambdas can share a spelling.
+Rest parameters have vector type inside the body.
+
+Class steps carry `methods` with zero-based dispatch argument `positions`
+in class parameter order. `nested` dispatches on the first vector element.
+Instance steps carry the corresponding outer type `targets` (`*` matches
+any family). A direct method call or simple alias carries `dispatch` with
+the method name, positions, nesting flag and compatible instance root IDs.
+A concrete call selects one instance. Polymorphic bodies may have several
+candidates; select by the actual argument families at invocation. For a
+method passed through a higher-order parameter, retain the class descriptor
+on the method value. No instance is chosen until that value is applied.
+
+`bench/core-graph.mjs` checks child reachability, cycles, binding targets,
+group bounds and dispatch references after schema validation. These
+structural checks do not repeat type checking.
