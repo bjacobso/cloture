@@ -29,6 +29,20 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-8b. `sh experiments/blood-ui/build.sh` then `python3
+experiments/blood-ui/verify-desk.py` and `python3 experiments/blood-ui/verify.py`
+passed. With `PORT=48376 node experiments/web/serve.mjs` running, `PORT=48376
+node experiments/web/verify-desk.mjs` passed in Chrome. Both scripts imported
+the file, paged, searched, filtered, reviewed and restored totals after restart.
+Native saves are explicit model files; browser DOM uses local storage and
+the test transfers its contents to a new browser. `wc -l examples/expenses/bundle.mjs
+experiments/{blood-ui/verify-desk.py,web/verify-desk.mjs}`: 16 host lines,
+36 and 64 test lines. `git diff --numstat adf40a2 HEAD -- experiments/blood-ui/desktop.blood.in`
+at this commit: +60/−11 Blood host lines, no core or Forma changes.
+`node scripts/gate.mjs` passed before and after (213 per target), as did
+`node bench/desk.mjs`, `node bench/expenses.mjs`, `node bench/lending.mjs`
+and `node experiments/web/{verify,snapshots,data-workspaces}.mjs` run separately.
+
 2026-12-24 · APP-8a. `node bench/desk.mjs` passed the complete checked
 review flow, including required notes, two managers and 52.10 approved
 by Cy. The new `button` was initially unbound at `desk.lisp:48:21`.

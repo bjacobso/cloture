@@ -29,7 +29,7 @@ priv fn widgets(script: Script, model: Data) -> Vec<Widget> fails { Problem } {
         }
         let _ = keys.insert(key.clone())
         if kind == "field" && !field { field = true }
-        else if kind != "heading" && kind != "toggle" {
+        else if kind != "heading" && kind != "toggle" && kind != "button" {
             fail Problem { message: "unsupported widget or second field: $key" }
         }
         let .Some(.Bool(active)) = f.lookup(":active") else { fail Problem { message: "expected :active Bool" } }
@@ -40,12 +40,15 @@ priv fn widgets(script: Script, model: Data) -> Vec<Widget> fails { Problem } {
 
 priv fn mount(prelude: str, path: str, source: str, previous: Option<Data>) -> Desktop fails { Problem } {
     let script = new_script()
-    let _ = load_script(mut script, "ui.lisp", prelude)?
-    let _ = load_script(mut script, path, source)?
-    // Unify both the update result and a retained model with the new init type.
-    // The unchosen branch is checked but never reinitializes the live model.
-    let _ = load_script(mut script, "ui-contract",
-        "(define ui-accept [m] (if true m (init))) (signature ui-check (-> Event View)) (define ui-check [e] (view (ui-accept (update (init) e))))")?
+    if prelude == "--project" {
+        let _ = load_project(mut script, decode_project(source)?)?
+    } else {
+        let _ = load_script(mut script, "ui.lisp", prelude)?
+        let _ = load_script(mut script, path, source)?
+        // A source bundle already supplies this contract as its entry.
+        let _ = load_script(mut script, "ui-contract",
+            "(define ui-accept [m] (if true m (init))) (signature ui-check (-> Event View)) (define ui-check [e] (view (ui-accept (update (init) e))))")?
+    }
     let initial = call_script(script, "init", [])?
     let model = match previous { .Some(old) => call_script(script, "ui-accept", [old.clone()])?, .None => initial }
     let rows = widgets(script, model)?
@@ -96,6 +99,9 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
         if !app.error.is_empty() { v.text("diagnostic", app.error, ui.StyleId.none()) }
         for row in app.widgets {
             if row.kind == "heading" { v.text(row.key, row.label, title) }
+            else if row.kind == "button" {
+                ui.kit.button(mut v, row.key, row.label, ui.kit.ButtonStyle { fill: true }, .Light, UiMsg.Toggle(row.key.clone()))
+            }
             else if row.kind == "field" {
                 v.field(row.key, row.label, row.value, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: input }, |move text| .Edit(move text))
             } else {
@@ -109,17 +115,43 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
 priv fn tap(mut scene: ui.Scene<UiMsg>, mut app: Desktop, key: str) -> bool needs { ui.WindowHost } {
     let .Some(r) = scene.rect_of(ui.key("root").child(key)) else { return false }
     let x = r.x + 6.0
+    // Focus after existing text so a scripted backspace edits the last scalar.
+    for row in app.widgets {
+        if row.key == key && row.kind == "field" { x = r.x + r.w - 10.0 }
+    }
     let y = r.y + r.h * 0.5
     scene.input_with(mut app, .Down { x, y }, ui_draw, ui_on)
     scene.input_with(mut app, .Up { x, y }, ui_draw, ui_on)
     true
 }
 
+priv fn save_model(model: Data, path: str) needs { std.sys.Fs } fails { Problem } {
+    let wire = WireWriter { capacity: 4194304, temporary: 67108864 }
+    provide { LocalCheckpoint } { write_wire(model, mut wire)? }
+    wire.text.push("]")
+    let result = try std.sys.write_text(path, wire.text)
+    if result is .Err(_) { fail Problem { message: "cannot save $path" } }
+}
+
+priv fn restore_model(mut app: Desktop, text: str) fails { Problem } {
+    let decoded = try std.json.decode<Vec<str>>(text)
+    let .Ok(tokens) = decoded else { fail Problem { message: "invalid saved model" } }
+    let pos = 0u64
+    let value = read_wire(tokens, mut pos, 0)?
+    if pos != tokens.len() { fail Problem { message: "trailing model data" } }
+    let checked = call_script(app.script, "ui-accept", [value])?
+    let rows = widgets(app.script, checked)?
+    app.model = checked
+    app.widgets = rows
+}
+
 priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: str, move source: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
-    let sh = ui.Window.open(400.0, 320.0, "Forma", .Light, ui.SurfaceMode.Standard {})
+    let width: f32 = if prelude == "--project" { 760.0 } else { 400.0 }
+    let height: f32 = if prelude == "--project" { 620.0 } else { 320.0 }
+    let sh = ui.Window.open(width, height, "Forma", .Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
-    let scene = ui.Scene.new<UiMsg>(400.0, 320.0)
+    let scene = ui.Scene.new<UiMsg>(width, height)
     let ev = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText { advance: 8.5 }
     let i = 2u64
@@ -138,7 +170,24 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: str, move source: str)
             if i >= args.len() { return 2 }
             let arg = args[i]
             i += 1
-            if op == "--tap" {
+            if op == "--file-event" {
+                if i >= args.len() { return 2 }
+                let input: Option<str> = try std.sys.Fs.read_text(args[i])
+                i += 1
+                let .Some(data) = input else { std.sys.Stdio.eprintln("cannot read input"); return 1 }
+                let result = try send(mut app, arg, data)
+                if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                scene.invalidate()
+            } else if op == "--save-model" {
+                let result = try save_model(app.model, arg)
+                if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+            } else if op == "--restore-model" {
+                let input: Option<str> = try std.sys.Fs.read_text(arg)
+                let .Some(data) = input else { std.sys.Stdio.eprintln("cannot read model"); return 1 }
+                let result = try restore_model(mut app, data)
+                if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                scene.invalidate()
+            } else if op == "--tap" {
                 if !tap(mut scene, mut app, arg) { std.sys.Stdio.eprintln("no target $arg"); return 1 }
             } else if op == "--type" {
                 scene.input_with(mut app, .Commit { text: arg.clone() }, ui_draw, ui_on)
@@ -179,7 +228,7 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: str, move source: str)
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() < 2 { std.sys.Stdio.eprintln("usage: forma-ui ui.lisp app.lisp"); return 2 }
-    let p: Option<str> = try std.sys.Fs.read_text(args[0])
+    let p: Option<str> = if args[0] == "--project" { .Some("--project") } else { try std.sys.Fs.read_text(args[0]) }
     let a: Option<str> = try std.sys.Fs.read_text(args[1])
     let .Some(prelude) = p else { std.sys.Stdio.eprintln("cannot read ${args[0]}"); return 2 }
     let .Some(source) = a else { std.sys.Stdio.eprintln("cannot read ${args[1]}"); return 2 }

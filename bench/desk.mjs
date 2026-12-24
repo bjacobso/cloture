@@ -4,9 +4,8 @@ import {createSession} from "../wasm/session.mjs";
 import {Workspace} from "../experiments/web/live.mjs";
 
 const read = path => readFileSync(path,"utf8");
-const modules = ["examples/expenses/import","examples/expenses/decide","examples/expenses/policy",
-  ...["money","days","text","delimited","dict","set","org","expenses"].map(n=>"preludes/"+n)]
-  .map(n=>({path:`/${n}.lisp`,source:read(`${n}.lisp`)}));
+import {deskSource} from "../examples/expenses/bundle.mjs";
+const {modules} = deskSource();
 const wasm = await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
 const open = () => new Workspace(()=>createSession(wasm),read("experiments/ui/ui.lisp"),
   "examples/expenses/desk","","",modules);

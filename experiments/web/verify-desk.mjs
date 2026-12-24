@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import {chromium} from "../../build/web-tools/node_modules/playwright/index.mjs";
+
+const url = `http://127.0.0.1:${process.env.PORT || 48137}/`;
+const launch = ()=>chromium.launch({channel:"chrome",headless:true});
+let browser = await launch();
+const errors = [];
+async function open(storageState) {
+  const page = await browser.newPage({storageState});
+  page.setDefaultTimeout(12000);
+  page.on("pageerror", e=>errors.push(e.message));
+  await page.goto(url);
+  await page.click('[data-app="desk"]');
+  return page;
+}
+try {
+  let page = await open();
+  const row = key => page.locator(`[data-key="${key}"]`);
+  const click = key => row(key).click();
+  const text = key => row(key).textContent();
+  await page.locator("#upload").setInputFiles("examples/expenses/sample.txt");
+  await row("claim-3").waitFor();
+  assert.equal(await text("count"),"32 claims · 8 import errors");
+  assert.match(await text("claim-3"),/missing-receipt/);
+  await click("next");
+  await row("claim-5").waitFor();
+  await row("search").fill("Rail");
+  await click("category");
+  await click("status");
+  assert.match(await text("count"),/^1 claims/);
+  assert.equal(await text("category"),"Category: travel");
+  assert.equal(await text("status"),"Status: review");
+  await click("claim-2");
+  await row("note").fill("ticket checked");
+  await click("approve");
+  await row("search").fill("");
+  await click("claim-5");
+  assert.match(await text("reviewer"),/bea/);
+  await row("note").fill("first review");
+  await click("approve");
+  await click("claim-5");
+  assert.match(await text("reviewer"),/cy/);
+  await row("note").fill("duplicate fare");
+  await click("reject");
+  await click("totals");
+  assert.match(await text("by-category"),/travel: 52.10/);
+  assert.match(await text("by-approver"),/cy: 52.10/);
+  const model = await page.textContent("#model");
+  assert.match(model,/first review.*duplicate fare/);
+  await page.click("#snapshot");
+  await page.waitForFunction(()=>localStorage.getItem("forma:workspace:v1:desk"));
+  const storage = await page.context().storageState();
+  await browser.close();
+  browser = await launch();
+  page = await open(storage);
+  await page.click("#resume");
+  await row("by-approver").waitFor();
+  assert.equal(await page.textContent("#model"),model);
+  await click("back");
+  await row("search").waitFor();
+  assert.equal(await page.textContent("[role=alert]"),"");
+  assert.deepEqual(errors,[]);
+  console.log("Chrome: file, queue, search, filters, notes, approvals, rejection, totals and restart passed");
+} finally { await browser.close(); }

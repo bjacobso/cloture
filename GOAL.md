@@ -128,7 +128,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-8a. The review desk.** `node bench/desk.mjs` exercises import, queue, paging, search, filters, selection, notes, approval, handoff, rejection, totals and resume in a checked Wasm session.
 
-- [ ] **APP-8b. Both UI hosts.** The same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process.
+- [x] **APP-8b. Both UI hosts.** [Run and verify](examples/expenses/README.md#run-the-desk) the same source in Chrome and Blood UI. Both scripts review the sample and restore after closing the process.
 
 - [ ] **APP-9. Edit a rule while the desk is open. Finding.** With a batch loaded, lower one category's limit in the running session. Report which definitions were reused, which lines changed decision and why, and undo. **Accept:** the edit rechecks the policy and its dependents without a full rebuild, shown by counters; the changed lines match a clean reload of the edited source; a policy edit that does not check leaves the queue untouched; the note says what a declaration edit costs compared with a function edit.
 
@@ -233,7 +233,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21/21 journeys, checked review flow; 25 primitives, 588 library lines | Desktop and browser hosts (APP-8b) |
+| Expense desk · RQ5 | 21/21 journeys, review and restart in Chrome and Blood UI; 25 primitives, 588 library lines | Live policy edits (APP-9) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

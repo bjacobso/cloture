@@ -28,11 +28,13 @@ function render() {
     let node = [...panel.children].find(n => n.dataset.key === key);
     if (node?.dataset.kind !== kind) {
       node?.remove();
-      node = document.createElement({heading:"h1",field:"input",toggle:"label"}[kind]);
+      node = document.createElement({heading:"h1",field:"input",toggle:"label",button:"button"}[kind]);
       Object.assign(node.dataset, {key,kind});
       if (kind === "field") {
         node.type = "search";
         node.oninput = () => dispatch(key, node.value);
+      } else if (kind === "button") {
+        node.onclick = () => dispatch(key,"");
       } else if (kind === "toggle") {
         const box = document.createElement("input");
         box.type = "checkbox";
@@ -40,7 +42,7 @@ function render() {
         node.append(box, document.createElement("span"));
       } else node.setAttribute("aria-live", "polite");
     }
-    if (kind === "heading") node.textContent = label;
+    if (kind === "heading" || kind === "button") node.textContent = label;
     if (kind === "field") {
       node.setAttribute("aria-label", label);
       node.placeholder = label;
@@ -86,6 +88,9 @@ function select(name) {
   if (current && apps.get(current).busy) return;
   if (current) Object.assign(apps.get(current), {draft:source.value, expression:expr.value});
   current = name;
+  if (name === "desk" && scene) closeScene();
+  byId("canvas").hidden = name === "desk";
+  byId("imports").hidden = name !== "desk";
   for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.app === name);
   const link = document.querySelector("a");
   link.href = `${name}.lisp`;
@@ -153,6 +158,25 @@ try {
     await app.apply(text);
     apps.set(name, app);
   }
+  const desk = JSON.parse(await asset("desk.json"));
+  const workspace = new Workspace(()=>createSession(module),prelude,desk.name,"","",desk.modules);
+  await workspace.apply(desk.source);
+  apps.set("desk",workspace);
+  async function loadBatch(input) {
+    try {
+      const value = await input;
+      if (current !== "desk" || workspace.busy) return;
+      if (workspace.model.queue.length && !confirm("Replace the queue and all review notes?")) return;
+      error.textContent = "";
+      dispatch("import",value);
+    } catch (e) { error.textContent = e.message; }
+  }
+  byId("sample").onclick = () => loadBatch(asset("sample.txt"));
+  byId("upload").onchange = e => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (file) loadBatch(file.text());
+  };
   for (const button of buttons) button.onclick = () => select(button.dataset.app);
   byId("canvas").onclick = async () => {
     if (scene) return closeScene();

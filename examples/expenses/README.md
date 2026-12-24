@@ -95,6 +95,33 @@ Totals cover all approved claims regardless of filters. Manual reviews do
 not rerun later claims. The demo simulates reviewers and has no identity
 provider or persistent accounting ledger.
 
+## Run the desk
+
+Run these from the repository root with Blood on PATH:
+
+```sh
+sh experiments/blood-ui/build.sh
+node examples/expenses/bundle.mjs > build/desk.json
+build/forma-ui --project build/desk.json --file-event import examples/expenses/sample.txt
+```
+
+Desktop imports and saves are ordered command-line operations. Append
+`--save-model build/desk-model.json` to capture the model at that step,
+or replace the file event with `--restore-model build/desk-model.json`.
+This stores session data only. Supply the project again on restart.
+There is no autosave on window close.
+
+For the browser, build Wasm with `node scripts/build-session.mjs`, then run
+`node experiments/web/serve.mjs`. Open http://127.0.0.1:48137/ and choose
+**Expenses** → **Load sample** or **Import file**. Use **Save workspace**
+before closing and **Resume workspace** on return. Browser snapshots include
+source history and require matching dependencies. The desk uses DOM controls;
+the optional 400×320 canvas remains available for tasks and the lamp.
+
+Verify both flows with `python3 experiments/blood-ui/verify-desk.py` and,
+with the server running, `node experiments/web/verify-desk.mjs` (Chrome and
+`npm install --prefix build/web-tools --no-save playwright@1.58.2`).
+
 ```sh
 ./forma trace examples/expenses/policy.lisp
 ./forma emit-json examples/expenses/policy.lisp
