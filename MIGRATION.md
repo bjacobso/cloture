@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-1c. `node bench/core-agreement.mjs` compared checked
+native execution to `evaluateCore` after unlinking each source. All 111
+successful fixtures and 10,000 EV-4 programs (seed 1, size 8) agreed.
+The model also matched `examples/text.lisp` and `examples/lending-explore.lisp`.
+It uses JS recursion and covers the portable subset; see [limits](CORE-FORMAT.md).
+`node bench/core-export.mjs`, lending and the gate passed. The gate now
+runs the successful fixtures and ten draws, or all 10,000 with `--full`.
+
 2026-12-24 · BACK-1b. `node bench/core-export.mjs` checked 111 successful
 fixture exports, including reordered dispatch, a polymorphic call with
 two candidates, an alias and separate resource body/release binders.

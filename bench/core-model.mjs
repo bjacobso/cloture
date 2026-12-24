@@ -1,3 +1,4 @@
+import {coreGraph} from "./core-graph.mjs";
 // Executable judgments for CORE.md. Arrays are compound syntax; a leading
 // internal symbol distinguishes vector and record literals from calls.
 const V = Symbol("vector"), R = Symbol("record");
@@ -483,6 +484,7 @@ function datum(e) {
 }
 function show(v) {
   if (v===null) return "nil";
+  if (v.effect) return "#<effect>";
   if (typeof v==="symbol") return v.description;
   if (v.tag && !v.values) return v.tag;
   if (v.params) return "#<function>";
@@ -514,4 +516,178 @@ export function model(source) {
   const items=plan(read(source));
   const {type,families}=check(items);
   return {type:typeName(type),value:show(evaluate(items,families))};
+}
+
+// Interpret checked IDs directly. This path shares the value operations
+// above, but never calls the reader, planner or type checker.
+export function evaluateCore(doc) {
+  const graph=coreGraph(doc), node=id=>graph.get(id);
+  const globals=new Map(), methods=new Map(), families=new Map();
+  const children=n=>n.children.map(node);
+  const name=n=>n.children.length?node(n.children[0]).text:n.text;
+  const error=(n,msg)=>{throw Error(`${n.at}: ${msg}`)};
+  function quoted(n){
+    if(n.tag==="Text") return JSON.stringify(n.text.slice(1));
+    const end={"(":")","[":"]","{":"}"}[n.text];
+    return end?n.text+children(n).map(quoted).join(" ")+end:n.text;
+  }
+  function family(x){
+    if(x===null) return "Unit";
+    if(Array.isArray(x)) return "Vector";
+    if(x.tag) return families.get(x.tag);
+    return {bigint:"Int",boolean:"Bool",string:"String"}[typeof x];
+  }
+  function call(fn,args,n){
+    if(fn.params){
+      const local=new Map(fn.env);
+      for(const [i,p] of fn.params.entries()){
+        if(p.text==="&"){local.set(fn.params[i+1].id,args.slice(i));break;}
+        local.set(p.id,args[i]);
+      }
+      return expr(fn.body,local);
+    }
+    if(fn.method){
+      const {positions,nested,instances}=fn.method;
+      const targets=positions.map(i=>family(nested?args[i][0]:args[i]));
+      const matches=instances.filter(s=>s.targets.every((t,i)=>t==="*"||t===targets[i]));
+      if(matches.length!==1 || (n.dispatch&&!n.dispatch.instances.includes(matches[0].id)))
+        error(n,"invalid instance selection");
+      return call(matches[0].body,args,n);
+    }
+    if(fn.service) return {effect:providers=>{
+      const handler=providers.get(Symbol.for(":"+fn.service));
+      if(!handler) error(n,`missing ${fn.service}`);
+      const value=call(handler,args,n);
+      return value?.effect?value.effect(providers):value;
+    }};
+    if(fn.tag) return {tag:fn.tag,values:args};
+    const [f,x,y]=args;
+    switch(fn.description){
+      case "reduce": return y.reduce((a,b)=>call(f,[a,b],n),x);
+      case "map": return x.map(v=>call(f,[v],n));
+      case "filter": return x.filter(v=>call(f,[v],n));
+      default:
+        try {return primitive(fn.description,args);}
+        catch(e){error(n,e.message);}
+    }
+  }
+  class Failure { constructor(value){this.value=value;} }
+  function action(n,env){
+    const [head,a,b,c]=children(n), op=head.text;
+    const x=expr(a,env);
+    if(op==="run-effect") return x.effect(new Map());
+    const y=b&&expr(b,env), release=op==="F#scope"&&expr(c,env);
+    return {effect:providers=>{
+      const invoke=(f,v)=>call(f,[v],n).effect(providers);
+      switch(op){
+        case "succeed": return x;
+        case "fail": throw new Failure(x);
+        case "provide": return y.effect(new Map([...providers,...x]));
+        case "F#bind": return invoke(y,x.effect(providers));
+        case "F#catch":
+          try{return x.effect(providers);}
+          catch(e){if(e instanceof Failure&&e.value.tag===c.text) return invoke(y,e.value);throw e;}
+        case "F#scope":{
+          const v=x.effect(providers);
+          let result, failure;
+          try{result=invoke(y,v);}catch(e){failure=e;}
+          try{invoke(release,v);}catch(e){failure??=e;}
+          if(failure) throw failure;
+          return result;
+        }
+        default: error(n,`unsupported action ${op}`);
+      }
+    }};
+  }
+  function expr(n,env){
+    const xs=children(n), at=i=>expr(xs[i],env);
+    switch(n.tag){
+      case "Number":
+        if(!/^-?\d+$/.test(n.text)) error(n,"unsupported numeric literal");
+        return integer(BigInt(n.text));
+      case "Unit": return null;
+      case "Text": return n.text.slice(1);
+      case "Boolean": return n.text==="true";
+      case "Keyword": return Symbol.for(n.text);
+      case "Quote": return {syntax:quoted(xs[1])};
+      case "Symbol": return Symbol.for(xs[1].text);
+      case "Lookup":
+        if(n.binding!==undefined){
+          if(env.has(n.binding)) return env.get(n.binding);
+          if(globals.has(n.binding)) return globals.get(n.binding);
+          error(n,`unbound ${n.text}`);
+        }
+        if(n.text==="None") return {tag:"None",values:[]};
+        if(n.text==="Some") return {tag:"Some"};
+        return Symbol.for(n.text);
+      case "Vector": return xs.map((_,i)=>at(i));
+      case "Record":{
+        const r=new Map();
+        for(let i=0;i<xs.length;i+=2) r.set(at(i),at(i+1));
+        for(const key of n.optional){
+          const k=Symbol.for(key);
+          r.set(k,r.has(k)?{tag:"Some",values:[r.get(k)]}:{tag:"None",values:[]});
+        }
+        return r;
+      }
+      case "Lambda": return {params:children(xs[1]),body:xs[2],env};
+      case "Let":{
+        const local=new Map(env);
+        for(const [p,v] of entries(children(xs[1]))) local.set(p.id,expr(v,local));
+        return expr(xs[2],local);
+      }
+      case "Match":{
+        const v=at(1);
+        for(const [pat,body] of entries(xs.slice(2))){
+          if(name(pat)!=="_"&&name(pat)!==v.tag) continue;
+          const local=new Map(env);
+          children(pat).slice(1).forEach((p,i)=>local.set(p.id,v.values[i]));
+          return expr(body,local);
+        }
+        error(n,"unmatched tag");
+      }
+      case "If": return at(1)?at(2):at(3);
+      case "Ascribe": return at(1);
+      case "Call": return call(at(0),xs.slice(1).map(x=>expr(x,env)),n);
+      case "Action": return action(n,env);
+      default: error(n,`unsupported ${n.tag}`);
+    }
+  }
+  let result=null;
+  for(const step of doc.steps){
+    const root=node(step.id), xs=children(root);
+    switch(step.kind){
+      case "Signature": break;
+      case "Define": globals.set(xs[1].id,expr(xs[2],globals));break;
+      case "Expression": result=expr(root,globals);break;
+      case "TypeDecl":
+        if(name(xs[2])==="Tagged") for(const variant of children(xs[2]).slice(1)){
+          families.set(name(variant),name(xs[1]));
+          globals.set(variant.id,{tag:name(variant)});
+        }
+        break;
+      case "Service":
+        for(const decl of xs.slice(2)){
+          const [,key,spec]=children(decl);
+          globals.set(spec.id,{service:`${xs[1].text}.${key.text}`});
+        }
+        break;
+      case "Class":
+        for(const descriptor of step.methods){
+          const decl=xs.slice(2).find(d=>node(d.children[1])?.text===descriptor.name);
+          const method={...descriptor,instances:[]};
+          methods.set(descriptor.name,method);
+          globals.set(decl.children[2],{method});
+        }
+        break;
+      case "Instance":
+        for(const decl of xs.slice(2).filter(d=>name(d)==="define")){
+          const [,key,body]=children(decl);
+          methods.get(key.text).instances.push({...step,body:expr(body,globals)});
+        }
+        break;
+      default: error(root,`unsupported ${step.kind}`);
+    }
+  }
+  return show(result);
 }

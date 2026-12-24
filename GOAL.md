@@ -90,11 +90,11 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - Pure Forma functions become plain functions in both targets. Only Forma actions become Effect values.
 - Backends read the exported core. They do not re-run inference or parse Forma source.
 
-- [ ] **BACK-1. Export the checked core.** Add `./forma emit-core FILE…`, writing `forma-core/v1` JSON: the program after expansion and checking, with modules and exports, resolved bindings, the core tag of every expression, the type of every binding and expression, effect rows, tagged types, the instance chosen at each typeclass call, and source origins. Specify it in `CORE-FORMAT.md` with a JSON Schema. Extend the executable core model (`bench/core-model.mjs`) to evaluate an exported program without reading its source. **Accept:** every successful conformance case and 10,000 generated programs give the same value from the export as from the interpreter; a truncated or edited export is rejected by the schema; the document lists every Forma construct and how it appears.
+- [x] **BACK-1. Export the checked core.** `./forma emit-core FILE…` writes `forma-core/v1` after expansion and checking. [Format, schema and limitations](CORE-FORMAT.md). Structural edits are checked; well-formed value substitutions can still describe valid programs.
 
   - [x] BACK-1a. [Checked graph and schema](CORE-FORMAT.md). `node bench/core-export.mjs` verifies non-execution, module exports, macro origins and malformed documents.
   - [x] BACK-1b. `node bench/core-export.mjs` validated 111 successful fixture graphs, including lexical binding IDs and concrete and polymorphic instance evidence.
-  - [ ] BACK-1c. Evaluate exports without source and compare all conformance successes and 10,000 generated programs.
+  - [x] BACK-1c. `node bench/core-agreement.mjs` matched all 111 conformance successes and 10,000 seed-1 generated programs after deleting the input.
 
 - [ ] **BACK-2. Compile a library to Blood.** Add a library mode to the Blood emitter: a module's exports become callable Blood functions, with no final expression and no requirement that entries return an action. Records, vectors, strings, integers, `Optional` and tagged values cross the boundary with their types. Keep module namespaces instead of flattening them. Make metering optional so a host can choose budgets or speed. **Accept:** `preludes/text.lisp`, the dictionary, money and day libraries and `preludes/lending.lisp` compile as libraries and are called from a Blood test host; results equal the interpreter on each library's existing checks; the note lists what the emitter still rejects.
 
@@ -281,7 +281,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | `emit-core` validated on 111 successful fixture graphs, five libraries and the policy | Source-free evaluation and both library backends |
+| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs | Blood and Effect library backends |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

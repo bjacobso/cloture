@@ -34,6 +34,7 @@ for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
 stage("core judgments", node, "bench/core-cases.mjs");
+stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 if (full) {
   stage("isolated Python", node, "bench/independent.mjs");

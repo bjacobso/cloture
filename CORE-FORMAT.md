@@ -89,3 +89,36 @@ on the method value. No instance is chosen until that value is applied.
 `bench/core-graph.mjs` checks child reachability, cycles, binding targets,
 group bounds and dispatch references after schema validation. These
 structural checks do not repeat type checking.
+
+## Operation inventory
+
+`Lookup` without a binding can denote `+`, `-`, `*`, `quot`, `=`, `<`,
+`<=`, `>`, `>=`, `not`, `sqrt`, `get`, `assoc`, `first`, `nth`, `count`,
+`reverse`, `conj`, `concat`, `map`, `filter`, `reduce`, `nullable-or`,
+`str`, `text-chars`, `Some` or `None`. A field projection becomes a `get`
+call with a keyword. Optional construction wraps supplied fields listed in
+`optional` in `Some` and inserts `None` for missing ones.
+
+`Action` heads `succeed`, `fail` and `run-effect` take one operand.
+`provide` and `handle` take a handler record and an action. A service
+request is a `Call` to the qualified operation. `effect` and `await`
+expand to `F#bind` (action, continuation) and `succeed`. `catch` becomes
+`F#catch` (action, handler, error name); `with-resource` becomes `F#scope`
+(acquisition, body function, release function). Error declarations
+expand to single-constructor tagged types.
+
+`F#symbol`, `F#type`, `F#ref` and `F#entry` introduce `Symbol`, `Schema`,
+`Reference` and `Entry` respectively. Expansion-time `SyntaxOp` heads
+are `F#input`, `F#build`, `F#splice`, `F#syntax-kind`, `F#syntax-token`,
+`F#syntax-children` and `F#syntax-error`. Quasiquotation, unquotation,
+splicing and generated declaration groups generally disappear during
+expansion. A quoted tree retains its data, including unbound names.
+
+## Source-free checks
+
+`node bench/core-agreement.mjs` runs successful fixtures and 10,000 EV-4
+programs (seed 1, size 8). It deletes the input before passing the parsed
+document to `evaluateCore`. The model uses JS recursion and targets the
+portable fixture subset. It does not model resource budgets, floating
+point, `handle`, or runtime schema, reference, entry or syntax operations.
+The default gate samples ten generated programs; `--full` runs all 10,000.
