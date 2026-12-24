@@ -50,8 +50,31 @@ try {
     return [node.ariaLabel,box.left-root.left,box.top-root.top,box.width,box.height];
   })),native);
   await check("Tasks   1 / 3 complete");
-  const search = page.locator("#access input");
+  const cdp = await page.context().newCDPSession(page);
+  async function controls() {
+    const {nodes} = await cdp.send("Accessibility.getFullAXTree");
+    return nodes.filter(n=>!n.ignored && (n.role.value==="switch" ||
+      (n.role.value==="textbox" && n.name.value==="Search tasks")))
+      .map(n=>[n.role.value,n.name.value,n.properties.find(p=>p.name==="checked")?.value.value ?? n.value?.value ?? ""]);
+  }
+  assert.deepEqual(await controls(),[
+    ["textbox","Search tasks",""],["switch","book train","false"],
+    ["switch","pack bag","false"],["switch","call sam","true"]
+  ]);
+  assert.equal(await page.locator("#access").evaluate(el=>getComputedStyle(el).opacity),"0");
+  const search = page.getByRole("textbox",{name:"Search tasks"});
   await search.focus();
+  for (const label of ["book train","pack bag","call sam"]) {
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(()=>document.activeElement.ariaLabel),label);
+  }
+  await search.focus();
+  await cdp.send("Input.imeSetComposition",{text:"に",selectionStart:1,selectionEnd:1});
+  assert.equal(await search.inputValue(),"に");
+  await cdp.send("Input.insertText",{text:"日"});
+  assert.deepEqual(await controls(),[["textbox","Search tasks","日"]]);
+  assert.equal(JSON.parse(await page.textContent("#model")).query,"日");
+  await page.keyboard.press("Backspace");
   for (const [i,key] of [..."rainx"].entries()) {
     await page.keyboard.type(key);
     assert.equal(await search.evaluate(el=>el===document.activeElement && el.selectionStart),i+1);
@@ -63,6 +86,7 @@ try {
   await page.keyboard.press("Space");
   await check("Tasks   1 / 1 complete");
   await contrast(page);
+  assert.deepEqual(await controls(),[["textbox","Search tasks","rain"],["switch","book train · selected","true"]]);
   assert.equal(await page.getByRole("switch",{name:/book train.*selected/}).isChecked(), true);
   const source = await page.inputValue("#source");
   await page.fill("#source",source.replace("Tasks   ", "Today   "));
@@ -94,9 +118,11 @@ try {
   }
   await page.click("[data-app=light]");
   await contrast(page,true);
+  assert.deepEqual(await controls(),[["switch","Reading lamp","false"]]);
   const lamp = await page.getByRole("switch").boundingBox();
   await page.mouse.click(lamp.x+10,lamp.y+12);
   await check("Light on");
+  assert.deepEqual(await controls(),[["switch","Reading lamp","true"]]);
   assert.equal(await page.getByRole("switch",{name:"Reading lamp"}).isChecked(), true);
   assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
   await page.click("#canvas");

@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · UI-1d. `node experiments/web/verify-canvas.mjs --serve`
+read Chrome's accessibility tree before and after input, tabbed through
+the three tasks, composed `に` and committed `日` through CDP. The model
+received the committed text. No physical IME or screen reader tested.
+`node scripts/gate.mjs` passed before and after (213 per implementation);
+web verify, snapshots and lending passed too.
+
 2026-12-24 · UI-1c. `node scripts/gate.mjs` before and `node
 scripts/gate.mjs --full` after passed including native UI, Chrome and
 213 fixtures per implementation. `node experiments/web/verify-canvas.mjs

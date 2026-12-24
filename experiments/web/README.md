@@ -45,6 +45,13 @@ space in each row, excluding the indicator, edge antialiasing and borders.
 The 4.5:1 threshold applies to the light theme. This test samples the
 renderer Chrome selects; it does not certify every GPU or font.
 
+The test reads Chrome's accessibility tree for textbox and switch names,
+values and checked states. It tabs through the task rows and uses Chrome's
+IME protocol to compose `に` and commit `日`. The invisible editor supports
+composition, clipboard and keyboard selection. No person using a screen
+reader or platform candidate window has tested this path. The scene still
+accepts only one editable field and a short list.
+
 Run (Ctrl/Command + Enter) checks the draft and validates the current model
 and new view before replacing the previous app. Edit `Tasks   ` in the
 heading, run the draft and enter `:changes` to see the reused module graph,
