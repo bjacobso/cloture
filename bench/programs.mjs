@@ -9,7 +9,7 @@ export function random(seed) {
 }
 
 export const rules = ["R1","B1","B2","N1","D1","D2","T1","T2","T3","T4"];
-export const features = {tagged:["T4","T7"]};
+export const features = {tagged:["T4","T7"],classes:["T5","T6","T9"]};
 const leaf = n => ({source:String(n), children:[]});
 const form = (render,...children) => ({
   source:render(...children.map(c => c.source)), render, children
@@ -48,6 +48,28 @@ export function generate(rand, rule, size) {
       const yes = rand(2);
       return form((x,y) => `(type Choice (Tagged (Yes Int) No)) (match ${yes ? `(Yes ${x})` : "(No)"} (Yes k) k No ${y})`,a,b);
     }
+    case "T5": {
+      const mode = rand(2) ? "On" : "Off";
+      return form((x,y) => `(type Mode (Tagged On Off))
+(typeclass (Enabled a) (signature enabled (-> a Bool)))
+(instance (Enabled Mode) (define enabled [m] (match m On true Off false)))
+(if (enabled (${mode})) ${x} ${y})`,a,b);
+    }
+    case "T6": {
+      const depth = 1+rand(Math.min(size,4));
+      return form(x => `(type (Box a) (Tagged (Pack a)))
+(typeclass (Score a) (signature score (-> a Int)))
+(instance (Score Int) (define score [n] n))
+(instance (Score (Box a)) :where [(Score a)]
+  (define score [b] (match b (Pack x) (+ 1 (score x)))))
+(define measure score)
+(measure ${"(Pack ".repeat(depth)}${x}${")".repeat(depth)})`,a);
+    }
+    case "T9": return form((x,y) => `(typeclass (Pair a b) (signature pair (-> a b Int)))
+(instance (Pair Int Bool) (define pair [x y] x))
+(instance (Pair Bool Int) (define pair [x y] y))
+(define use [a b] (pair a b))
+(+ (use ${x} true) (use false ${y}))`,a,b);
     case "T7": {
       const flag = rand(2) ? "true" : "false";
       return form((x,y) => `(type (Value a) (Tagged (I Int :returns (Value Int)) (B Bool :returns (Value Bool))))

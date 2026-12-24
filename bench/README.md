@@ -32,6 +32,11 @@ declarations and generated payloads. Use `--count 100 --plant` with
 the same feature to exercise shrinking. The default EV-4 sequence stays
 independent of feature selection.
 
+`--feature classes` rotates through nominal dispatch on two constructors
+of a tagged family (T5), a method alias with nested prerequisites (T6)
+and two opposite instance orders called through a generalized helper
+(T9). The T6 payload is wrapped between one and `min(size,4)` times.
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs

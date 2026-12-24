@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-6b. `node bench/fuzz.mjs --feature classes --seed 1 --count 10000`
+twice produced `d5cf17249bd7b298349b2fb2705fe1ca0c986cffdcc5a2ecb19a5da7089a793f`.
+All four observations agreed for T5 (3,334), T6 (3,333) and T9 (3,333).
+`--count 100 --plant` reduced 27 forms to `(reduce + 0 [0])` at index
+1. The generic instance recurses through at most four boxes.
+
 2026-12-24 · EV-6a. `node bench/fuzz.mjs --feature tagged --seed 1 --count 10000`
 twice gave `0b9afce9b717bf984aedf5cf2e891cca0e166c89396787fb7d15dcbbeb9adbd4`.
 All 5,000 T4 and 5,000 T7 samples agreed across checked native, Wasm,
