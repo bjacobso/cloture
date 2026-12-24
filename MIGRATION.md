@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-10. `node bench/reach.mjs` measured distinct sources,
+size and depth. Two runs of `node bench/faults.mjs` agreed: the seven
+suites caught 13/20 private native faults at seed 1 and 100 draws each.
+The second run also verified that `python3 bench/fault-fixtures.py`
+fails on each survivor and passes on the control. See the [matrix and
+limits](findings/0012-generators.md). `node bench/fuzz.mjs --count 10000`
+passed alone and separately with `--feature` tagged, classes, templates
+and actions. `node bench/soundness.mjs --count 10000` passed 30,000
+observations. `node bench/revise-fuzz.mjs --count 1000` passed 5,000
+edits. None of the larger counts determines the mutation scores.
+`node scripts/gate.mjs` before and `node scripts/gate.mjs --full` after
+passed, including 213 cases per target and the new native fixtures.
+
 2026-12-24 · UI-1e. `node experiments/web/shots.mjs` captured seven
 states on an ephemeral port, checking contrast, the changed graph,
 REPL comparison and rejected edit. Copied `build/shots/1-tasks-initial.png`

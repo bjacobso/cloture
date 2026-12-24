@@ -3,7 +3,8 @@ import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {parseArgs} from "node:util";
 import {createSession, FormaError} from "../wasm/session.mjs";
-import {generate, random} from "./programs.mjs";
+import {sequence} from "./samples.mjs";
+import {random} from "./programs.mjs";
 
 const {values} = parseArgs({options:{
   seed:{type:"string",default:"1"}, count:{type:"string",default:"1000"}
@@ -11,43 +12,7 @@ const {values} = parseArgs({options:{
 const seed = Number(values.seed), count = Number(values.count);
 if ((seed >>> 0) !== seed || !Number.isSafeInteger(count) || count < 1) throw Error("Invalid seed or count");
 const rand = random(seed);
-const rules = ["R1","B1","B2","N1","D1","D2","T3"];
-const term = () => generate(rand,rules[rand(rules.length)],3).source;
 const module = await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
-
-function sequence() {
-  const n = rand(20);
-  const steps = [];
-  const declarations = {
-    f:`${rand(2) ? "(signature f (-> Int Int)) " : ""}(define f [n] (+ n ${term()}))`,
-    g:`(define g [n] (* ${rand(5)+1} (f n)))`,
-    spare:`(define spare [f] (+ f ${term()}))`
-  };
-  const snapshot = (kind, defs) => steps.push({kind, source:Object.values(defs).join("\n"),
-    expr:`[${Object.keys(defs).sort().map(key => defs[key].startsWith("(define extra (") ? key : `(${key} ${n})`).join(" ")}]`});
-  snapshot("initial",declarations);
-  const reject = rand(4) === 0;
-  const replacement = {...declarations,f:reject ? "(define f [n] false)" : `(define f [n] (- n ${term()}))`};
-  snapshot("replace",replacement);
-  const accepted = reject ? declarations : replacement;
-  const added = {...accepted,extra:rand(2) ? `(define extra [n] (+ (g n) ${term()}))` :
-    `(define extra (+ (g ${n}) ${term()}))`};
-  snapshot("add",added);
-  const deleted = {...added};
-  const key = ["spare","extra","f","g"][rand(4)];
-  delete deleted[key];
-  snapshot("delete",deleted);
-  // Undo the last successful edit. Dropping f or g must reject, so in
-  // those cases the last published edit was the addition.
-  const current = key === "spare" || key === "extra" ? added : accepted;
-  snapshot("undo",current);
-  const entries = Object.entries(current);
-  const first = rand(entries.length);
-  const second = (first + 1 + rand(entries.length-1)) % entries.length;
-  [entries[first],entries[second]] = [entries[second],entries[first]];
-  snapshot("reorder",Object.fromEntries(entries));
-  return steps;
-}
 
 function attempt(fn) {
   try { return [fn(),null]; }
@@ -89,7 +54,7 @@ async function verify(steps, native) {
 }
 
 for (let start=0; start<count; start+=50) {
-  const batch = Array.from({length:Math.min(50,count-start)},sequence);
+  const batch = Array.from({length:Math.min(50,count-start)},()=>sequence(rand));
   const p = spawnSync("python3",["bench/revise-native.py"],{
     input:JSON.stringify(batch),encoding:"utf8",maxBuffer:16<<20
   });

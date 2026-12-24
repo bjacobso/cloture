@@ -39,6 +39,7 @@ if (full) {
   stage("isolated Python", node, "bench/independent.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
+  stage("generator blind spots", "python3", "bench/fault-fixtures.py");
   stage("web", node, "experiments/web/verify.mjs");
   stage("desktop scene", "sh", "experiments/blood-ui/build.sh");
   stage("desktop input", "python3", "experiments/blood-ui/verify.py");

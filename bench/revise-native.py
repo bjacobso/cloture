@@ -28,6 +28,8 @@ def run(sequence):
             with Session() as clean:
                 _, expected = attempt(lambda: clean.load("app", source))
                 report, actual = attempt(lambda: live.revise("app", source))
+                if step["kind"] == "initial" and expected is not None:
+                    raise AssertionError(("valid initial program rejected", step, expected))
                 if expected != actual:
                     raise AssertionError((step, expected, actual))
                 if expected is None:
