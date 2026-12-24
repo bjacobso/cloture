@@ -60,7 +60,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] **LIVE-9c.** Eager value definitions re-evaluate dependents in order.
   - [x] **LIVE-9d.** Added definitions.
   - [x] **LIVE-9e.** Removed definitions.
-  - [ ] **LIVE-9f.** Reordered definitions.
+  - [x] **LIVE-9f.** Reordered definitions.
   - [ ] **LIVE-9g.** Edit one project module without rebuilding the graph; show browser task function reuse with counters.
 
 - [ ] **LIVE-2. Incremental equals clean, by search. Finding.** The eight revision cases are hand-written. Using EV-4, generate edit sequences: replace, add, delete, reorder, undo. After each step compare types, values and diagnostics with a clean rebuild of the same source. **Accept:** `node bench/revise-fuzz.mjs --seed 1 --count 1000` is clean on native and Wasm, the reuse rate is reported per edit kind, and any divergence is shrunk into `bench/revisions.json`.
@@ -164,7 +164,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
-| Live development | Signed REPL reuse, eager updates, insertions, deletions and undo; 24 shared cases and 16 Wasm deletion subsets | Reorder and project edits; reclaim old syntax |
+| Live development | Signed REPL reuse, eager and structural updates, undo; 29 shared cases, 16 Wasm deletion subsets and 24 permutations | Project edits; reclaim old syntax |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |

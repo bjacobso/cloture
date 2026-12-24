@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9f. The definition index now accepts reordered names.
+`node scripts/gate.mjs --full` compares reordered functions, an eager
+dependency moved too late, and a forward reference split by an initializer
+against fresh native and Wasm sessions. `node bench/sessions.mjs` exercises
+24 permutations of a four-binding file. The valid orders keep the chain
+`base`, `f`, `cached` in that order, with `spare` anywhere. Reused bindings
+still retain their original diagnostic positions.
+
 2026-12-24 · LIVE-9e. `node scripts/gate.mjs --full` checks removal from
 the type and runtime environments. Deleting `added` reused all five
 surviving definitions. Deleting `f` while `a` still calls it failed and

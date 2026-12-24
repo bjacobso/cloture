@@ -65,6 +65,32 @@ for (let mask=0; mask<16; mask++) {
   } finally { edited.dispose(); clean.dispose(); }
 }
 
+function* permutations(xs) {
+  if (!xs.length) { yield []; return; }
+  for (const x of xs)
+    for (const tail of permutations(xs.filter(y => y !== x))) yield [x,...tail];
+}
+const reordered = await createSession(module);
+try {
+  reordered.revise("order",definitions.join(" "));
+  for (const permutation of permutations(definitions)) {
+    const clean = await createSession(module);
+    const source = permutation.join(" ");
+    try {
+      const positions = definitions.map(d => permutation.indexOf(d));
+      if (positions[0] < positions[1] && positions[1] < positions[2]) {
+        clean.load("order",source);
+        assert.match(reordered.revise("order",source), /reused 4, rechecked 0/);
+        assert.equal(reordered.probe("test","cached"),clean.probe("test","cached"));
+      } else {
+        assert.throws(() => clean.load("order",source),FormaError);
+        assert.throws(() => reordered.revise("order",source),FormaError);
+        assert.equal(reordered.probe("test","cached"),"6");
+      }
+    } finally { clean.dispose(); }
+  }
+} finally { reordered.dispose(); }
+
 const trace = await load(readFileSync("build/forma-api.wasm"),"trace");
 assert.throws(()=>trace("(macro (again x) `(again ~x)) (again 0)"),/expansion limit/);
 assert.throws(()=>trace("(macro (id x) `~x) (id 42)",{outputBytes:2}),/output budget exhausted/);

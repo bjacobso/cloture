@@ -22,5 +22,10 @@
   ["(define d 3) (define f [n] (quot n d)) (define added [n] (f n)) (define a (f 12)) (define b (+ a 1)) (define other 7) (define other 8)", "other", "7", null],
   ["(define d 3) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "5", "revision 15: reused 5, rechecked 0"],
   ["(define d 3) (define a (f 12)) (define b (+ a 1)) (define other 7)", "(f 12)", "4", null],
-  ["(define d 3) (define f [n] (quot n d)) (define a (added 12)) (define b (+ a 1)) (define other 7)", "b", "5", null]
+  ["(define d 3) (define f [n] (quot n d)) (define a (added 12)) (define b (+ a 1)) (define other 7)", "b", "5", null],
+  ["(define other 7) (define d 3) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1))", "b", "5", "revision 16: reused 5, rechecked 0"],
+  ["(define other 7) (define d 3) (define f [n] (quot n d)) (define b (+ a 1)) (define a (f 12))", "b", "5", null],
+  ["(define other 7) (define d 3) (define f [n] (quot n d)) (define g [n] (f n))", "(g 12)", "4", "revision 17: reused 3, rechecked 1"],
+  ["(define d 3) (define g [n] (f n)) (define f [n] (quot n d)) (define other 7)", "(g 12)", "4", "revision 18: reused 4, rechecked 0"],
+  ["(define d 3) (define g [n] (f n)) (define other 7) (define f [n] (quot n d))", "(g 12)", "4", null]
 ]

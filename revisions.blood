@@ -163,15 +163,12 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     else if old.names.len() == 0 { reason = "no reusable definitions" }
     else if old.path != path { reason = "file changed" }
     else {
-        let next: u64 = 0
+        let shared = false
         for key in file.names {
             if !seen.insert(key.clone()) { reason = "duplicate binding"; break }
-            if previous.lookup(key) is .Some(index) {
-                if index < next { reason = "binding order changed"; break }
-                next = index + 1
-            }
+            if previous.contains(key) { shared = true }
         }
-        if next == 0 && reason.is_empty() { reason = "no shared bindings" }
+        if !shared && reason.is_empty() { reason = "no shared bindings" }
     }
     let work: Vec<u64> = []
     let names: Vec<str> = []

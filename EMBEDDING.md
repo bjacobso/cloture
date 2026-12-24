@@ -209,8 +209,8 @@ the successful revision number, reused and rechecked counts and affected
 names, or the reason for a full rebuild. Errors leave the session unchanged.
 An ordinary `load` ends incremental editing; start a new session to resume.
 
-Files consisting of functions and eager values qualify when existing
-bindings retain their relative order. Inserting or deleting a definition
+Files consisting of functions and eager values qualify when at least one
+binding name survives. Reordering, inserting or deleting a definition
 preserves independent bindings. A reference to a deleted name rejects
 the edit. Adding, removing or editing a signature invalidates the
 definition and its transitive callers. The reader and resolver visit the whole file.
