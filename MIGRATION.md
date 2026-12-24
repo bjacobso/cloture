@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-8a. `node bench/desk.mjs` passed the complete checked
+review flow, including required notes, two managers and 52.10 approved
+by Cy. The new `button` was initially unbound at `desk.lisp:48:21`.
+`wc -l examples/expenses/desk.lisp experiments/ui/ui.lisp bench/desk.mjs`
+gives 146 application (+129), 20 shared UI (+4) and 60 test lines. No
+Blood changes. The desk uses a fixed sample day, simulated reviewers
+and a fresh ledger on each import. `node scripts/gate.mjs` passed before
+and after (213 per target). Also passed: `node bench/expenses.mjs`,
+`node bench/expense-import.mjs`, `node bench/expense-policy.mjs`,
+`node bench/lending.mjs`, `node experiments/web/data-workspaces.mjs`,
+`node experiments/web/verify.mjs` and `node experiments/web/snapshots.mjs`.
+Native and DOM button rendering remain for APP-8b.
+
 2026-12-24 · LIVE-11. `node experiments/web/data-workspaces.mjs`
 restored lending and the 32-record desk in new processes with matching
 views and next events. The checked `ui-accept` contract replaces model

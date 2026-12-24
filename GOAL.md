@@ -102,6 +102,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Compiling money and decisions | Existing N1 `quot` rejected by standalone emitter | Compiler | 4 | 0 | `./forma emit-blood examples/expenses/summary.lisp` stopped at `money.lisp:49:13` even though `percent` was unused. No new primitive. |
 | Import | Quoted fields and located row errors | `delimited.lisp` | 0 | 60 library, 31 app | Single-line fields, one-based scalar columns |
 | Desk restart | Arbitrary checked models and imported modules | Web workspace | 0 | 17 app | `ui-accept` checks the model; grants never persist |
+| Review, navigation | Momentary command | Shared `button` | 0 | 4 UI | A toggle persists a Boolean; a command sends its key once. Also usable for lending renewals. |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -125,7 +126,9 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **LIVE-11. Workspaces for any data-only model.** `node experiments/web/data-workspaces.mjs` checks the imported batch and lending model across process restarts.
 
-- [ ] **APP-8. The review desk.** A model-view-update application over the shared UI library: import a batch, list the queue with decision and reasons, search by text, filter by status and category, select a line, approve or reject with a note, and show totals by category and by approver. **Accept:** the same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process; the UI library gains only widgets a second application could use, each listed in the gap ledger.
+- [x] **APP-8a. The review desk.** `node bench/desk.mjs` exercises import, queue, paging, search, filters, selection, notes, approval, handoff, rejection, totals and resume in a checked Wasm session.
+
+- [ ] **APP-8b. Both UI hosts.** The same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process.
 
 - [ ] **APP-9. Edit a rule while the desk is open. Finding.** With a batch loaded, lower one category's limit in the running session. Report which definitions were reused, which lines changed decision and why, and undo. **Accept:** the edit rechecks the policy and its dependents without a full rebuild, shown by counters; the changed lines match a clean reload of the edited source; a policy edit that does not check leaves the queue untouched; the note says what a declaration edit costs compared with a function edit.
 
@@ -230,7 +233,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21/21 journeys, imported batch restored in a fresh process; 25 primitives, 588 library lines | Review desk (APP-8) |
+| Expense desk · RQ5 | 21/21 journeys, checked review flow; 25 primitives, 588 library lines | Desktop and browser hosts (APP-8b) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

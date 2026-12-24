@@ -14,3 +14,7 @@
 (signature toggle (-> String String Bool Widget))
 (define toggle [key label active]
   {:kind "toggle" :key key :label label :value "" :active active})
+
+(signature button (-> String String Widget))
+(define button [key label]
+  {:kind "button" :key key :label label :value "" :active false})

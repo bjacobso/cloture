@@ -60,7 +60,7 @@ function view(session, model) {
   const keys = new Set();
   let fields = 0;
   for (const {key,kind,label,value,active} of rows) {
-    if (!key || keys.has(key) || !["heading","field","toggle"].includes(kind) ||
+    if (!key || keys.has(key) || !["heading","field","toggle","button"].includes(kind) ||
         typeof key !== "string" || typeof label !== "string" ||
         typeof value !== "string" || typeof active !== "boolean" ||
         (kind === "field" && ++fields > 1))

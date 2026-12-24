@@ -9,7 +9,7 @@ const module = await WebAssembly.compile(readFileSync("build/forma-session-v1.wa
 const ui = read("experiments/ui/ui.lisp");
 const datasets = [
   ["examples/lending-ui",["preludes/lending"],{target:"late",value:""}],
-  ["examples/expenses/desk",["examples/expenses/import","examples/expenses/decide",
+  ["examples/expenses/desk",["examples/expenses/import","examples/expenses/decide","examples/expenses/policy",
     ...["money","days","text","delimited","dict","set","org","expenses"].map(n=>"preludes/"+n)],
     {target:"import",value:read("examples/expenses/sample.txt")}]
 ];

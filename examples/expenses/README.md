@@ -48,6 +48,7 @@ Run from the repository root after building the CLI:
 node bench/expenses.mjs
 node bench/expenses.mjs --standalone
 node bench/expense-import.mjs
+node bench/desk.mjs
 node scripts/build-native.mjs
 python3 bench/money-days.py
 ```
@@ -83,6 +84,16 @@ amounts followed by `"auto"` or the final reviewer role. Keep the organization
 and category vectors inline: expansion checks literal role references and
 duplicate category names before evaluation. The declarations do not check
 manager cycles or whether a role is reachable from every employee.
+
+The desk starts with the sample's explicit day 20000. Import replaces the
+queue, with zero prior spend and automatic approvals applied in file order
+per claimant, month and category. Search is case-sensitive. Cycle the status
+or category filter, or open a claim to see its notes. Only claims in review
+accept actions. Each reviewer must supply a note. Approval advances the
+route; the last reviewer gets credit in the totals. Rejection stops review.
+Totals cover all approved claims regardless of filters. Manual reviews do
+not rerun later claims. The demo simulates reviewers and has no identity
+provider or persistent accounting ledger.
 
 ```sh
 ./forma trace examples/expenses/policy.lisp
