@@ -15,6 +15,15 @@ supplies today's day number (days since 1970-01-01). Equal limits pass and
 receipts are required at the threshold. An approval increases spend; other
 outcomes leave it unchanged.
 
+Amounts import with an optional minus, digits with optional three-digit
+comma groups, a point and two fractional digits. `parse-money`, `sum-cents`
+and `percent` return `{:ok Bool :value Int}`; ignore the value on failure.
+Sums reject any intermediate overflow. Rates are whole percentages from
+0 to 100; half cents round away from zero. Dates use the Gregorian calendar
+from `0001-01-01` through `9999-12-31`. `parse-day` and `days-between`
+use the same result shape. Invalid day numbers format as empty text and
+have weekday zero. Monday is 1 and Sunday is 7.
+
 Collect all applicable reasons in order: unknown person, unknown category,
 nonpositive amount, future day, closed project, line limit, monthly cap,
 missing project, missing receipt. The first seven reject the claim. Missing
@@ -35,7 +44,10 @@ Run from the repository root after building the CLI:
 ./forma run examples/expenses/run.lisp
 ./forma run examples/expenses/scan.lisp
 ./forma run examples/expenses/reasons.lisp
+./forma run examples/expenses/summary.lisp
 node bench/expenses.mjs
+node scripts/build-native.mjs
+python3 bench/money-days.py
 ```
 
 Every decision is still unimplemented. `scan.lisp` exposes the raw row

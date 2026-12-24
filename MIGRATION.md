@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-4. `./forma run examples/expenses/summary.lisp` shows
+Ada's `18.00` on `2024-10-04`. After `node scripts/build-native.mjs`,
+`python3 bench/money-days.py` compared native Forma with Python integer
+formatting and Gregorian dates for 10,000 signed 64-bit amounts (seed 42)
+and every day from 1900 through 2100 (73,414). Malformed values, endpoint
+dates, weekdays, subtraction, sums, percentages and overflow passed.
+Years span 0001–9999; rates are integers 0–100 with ties rounded away
+from zero. The exhaustive run used native sessions only. `wc -l
+preludes/{days,money}.lisp examples/expenses/summary.lisp bench/money-days.py`
+gives 51, 51, 7 and 75; one extra host assertion and zero Blood changes.
+`node scripts/gate.mjs` passed before and after (213 per target), as did
+`node bench/expenses.mjs` and `node bench/lending.mjs`.
+
 2026-12-24 · APP-3. `./forma check examples/expenses/reasons.lisp`
 first failed to find `dict.lisp`; the completed tally infers its types.
 `node bench/expenses.mjs` verified counts and tie order. [Measurements](findings/0011-keyed-collections.md)

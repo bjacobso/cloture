@@ -5,6 +5,7 @@ const run = (op, file) => execFileSync("./forma", [op, `examples/expenses/${file
 const data = file => JSON.parse(run("emit-json", file)).value;
 run("check", "journeys");
 const cases = data("journeys");
+assert.deepEqual(data("summary"), {person:"ada", amount:"18.00", date:"2024-10-04"});
 const report = data("run");
 assert.equal(cases.length, 21);
 assert.equal(new Set(cases.map(c => c.name)).size, cases.length);

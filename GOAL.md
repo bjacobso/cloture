@@ -97,6 +97,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Quoted import row, task search | Inspect arbitrary strings | `chars` (APP-2a) | 35 | 6 app | `str` builds strings and `=` compares whole values. Neither can extract an unknown field. The task list required pre-split input. |
 | Task search, import fields | Search, split, case, integers | `text.lisp` | 0 | 92 library | [Scalar positions and ASCII case](findings/0010-text.md); task list −8 lines |
 | Reason tally | Dynamic keys, unique reasons, ranking | Dictionary, set, sequence | 0 | 53 library, 10 app | [Vector costs and limits](findings/0011-keyed-collections.md) |
+| Claim preview and import | Integer cents and Gregorian dates | `money.lisp`, `days.lisp` | 0 | 102 library, 7 app | Whole percentages; years 0001–9999 |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -108,7 +109,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-3. Keyed collections. Finding.** [Measured at 10, 1,000 and 100,000](findings/0011-keyed-collections.md). `node bench/keyed.mjs` checks inferred vector operations. Retain filtering for `group-by` and `frequencies-by`.
 
-- [ ] **APP-4. Money and days.** `preludes/money.lisp`: cents to and from text such as `1,234.50`, rejection of malformed amounts as data, sums and percentages with stated rounding. `preludes/days.lisp`: a day number to and from `YYYY-MM-DD`, validity including leap years, difference in days, day of week. **Accept:** round trips over every day from 1900 to 2100 and 10,000 seeded amounts; overflow near the 64-bit limit is reported, not wrapped.
+- [x] **APP-4. Money and days.** `python3 bench/money-days.py` checks 73,414 days, 10,000 seeded amounts, malformed inputs and overflow. [Formats and rounding](examples/expenses/README.md).
 
 - [ ] **APP-5. The policy language.** `preludes/expenses.lisp` defines declarations for a category with a per-line limit, a receipt threshold, a monthly cap and an approval rule. A separate `preludes/org.lisp` defines people, roles and reporting lines. A policy refers to roles declared in the org library. **Accept:** `examples/expenses/policy.lisp` reads as policy with no helper code in it; a wrong type, an unknown role and a duplicate category are each rejected at the argument the author wrote, shown by an expansion trace; `./forma emit-json` exports the policy and org as `forma-data/v1`; the gap ledger records anything the `form` and `macro` system could not express.
 
@@ -223,7 +224,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21 pending journeys; quoted row scan and reason tally; 25 primitives, 362 library lines | Money and days (APP-4) |
+| Expense desk · RQ5 | 21 pending journeys; claim preview, scan and reason tally; 25 primitives, 464 library lines | Policy language (APP-5) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
