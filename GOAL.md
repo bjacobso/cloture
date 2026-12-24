@@ -94,6 +94,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
+| APP-7 | Delimited records with located errors | `delimited.lisp` | 0 | 61 | One physical line per record, one-based scalar columns |
 | APP-6a | Compile the money library | Standalone lowering of existing N1 `quot` | 7 | 0 | `emit-blood` rejected `money.lisp:52:13` |
 | APP-5 | Typed policies with cross-references | Organization and expense macros | 0 | 64 | A typed declaration sees only its own arguments. The enclosing template checks sibling syntax; it cannot inspect a runtime organization value. |
 | APP-4 | Render and validate submissions | Money and Gregorian date libraries | 0 | 105 | Checked cents, ISO weekdays, explicit epoch |
@@ -132,7 +133,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-6b. Decisions with reasons.** [Pure decision function](examples/expenses/decide.lisp). `node examples/expenses/run.mjs --standalone` verified 20 identical reports across three targets and one isolated failure.
 
-- [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
+- [x] **APP-7. Import with located errors.** `node bench/expense-import.mjs` verified 32 records and eight located errors from 40 data lines on native and Wasm. `preludes/delimited.lisp` handles quoted fields and recovers at physical line boundaries.
 
 - [ ] **LIVE-11. Workspaces for any data-only model.** As specified under [Later](#live--live-forma-development). Done here because APP-8 needs it. **Accept:** as written there, plus the expense desk model saves and restores with no host code specific to it.
 
@@ -248,7 +249,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts and four policy diagnostics checked | Batch import and review |
+| Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |

@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-7. `./forma check examples/expenses/import.lisp` exposed
+the missing delimited library. Adapted `cd3c494` for five semicolon fields,
+optional slicing and scalar positions. `node bench/expense-import.mjs`
+verified 32 records and eight errors with exact line, column and reason
+on native and Wasm. Each record occupies one physical line, so an
+unfinished quote cannot swallow the next record. `node examples/expenses/run.mjs`
+with `--standalone` passed 20 journeys with the same 4,208-byte report
+on all three targets. Lending passed. `node scripts/gate.mjs` passed
+before and after, including 213 fixtures per implementation.
+
 2026-12-24 · APP-6b. `node examples/expenses/run.mjs --standalone`
 produced identical 4,208-byte reports on native, Wasm and a standalone
 binary. All 20 journeys passed. Changing just the team lunch expectation

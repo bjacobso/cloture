@@ -22,8 +22,22 @@ to print the failing names for the current source.
 claimant's monthly totals and today's day number. Only automatic approval
 adds to spending. A rejection retains all applicable receipt and limit
 reasons. A missing or cyclic reporting chain returns `no-approver`.
-The runner currently handles one normalized line or the malformed raw
-amount fixture. General batch import follows separately.
+Each journey submits one normalized line or exercises the batch boundary.
+
+## Batch import
+
+`node bench/expense-import.mjs` sends [the sample](sample.txt) to
+`import-batch` on native and Wasm. The header names five fields in order:
+`person;category;amount;date;receipt`. Each of the 40 data lines produces
+one expense or its first error. The sample yields 32 expenses and eight
+errors. Receipt values are `yes`, `no` and `unknown`.
+
+`preludes/delimited.lisp` accepts a single-character delimiter, quoted
+fields, doubled quotes, CRLF and LF. Blank lines count for locations
+and produce no record. Columns count Unicode scalars starting at one.
+A quoted field starts at its opening quote. Fields cannot span lines:
+an unfinished quote fails only that physical line. A bad header produces
+an error and subsequent rows use the declared column order.
 `reasons.lisp` counts journeys by expected reason. A repeated reason
 within one journey counts once. Ties retain first appearance order.
 
