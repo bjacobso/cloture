@@ -16,7 +16,7 @@ function failsAt(stage, detail) {
 }
 try {
   for (const file of [...readdirSync(".").filter(f => f.endsWith(".blood")),
-    "scripts","bench","conformance","wasm","examples","preludes"])
+    "scripts","bench","conformance","wasm","examples","preludes","CORE.md","GOAL.md","SPEC.md"])
     cpSync(file,join(cwd,file),{recursive:true});
   const test = join(cwd,"negative.blood");
   writeFileSync(test,'namespace forma\ntest "gate sentinel" { assert false }\n');
@@ -28,4 +28,7 @@ try {
   item.expect.value = "deliberately wrong";
   writeFileSync(path,JSON.stringify(fixtures));
   failsAt("conformance native",item.id);
+  fixtures.cases = fixtures.cases.filter(c => !c.id.startsWith("T2."));
+  writeFileSync(path,JSON.stringify(fixtures));
+  failsAt("fixture coverage","Coverage requires");
 } finally { rmSync(cwd,{recursive:true,force:true}); }

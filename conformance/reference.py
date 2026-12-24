@@ -652,7 +652,7 @@ def infer_effect(op, n, args, env):
         for key, handler in zip(pairs[::2], pairs[1::2]):
             name = key.token[1:]
             declared = lookup(env, key, name)
-            unify(arrow(*declared[1:-1], declared[-1][1]), infer(handler, env), handler)
+            unify(arrow(*declared[1:-1], declared[-1][1]), infer(handler, env), args[0])
             needs.discard(name)
         return effect(t[1], t[2], needs)
     t = action(args[0])
@@ -858,7 +858,10 @@ def check(program):
     env, pending, declared = primitives(), {}, set()
     t = "Unit"
     for name, sig in constructors.items():
-        env[name] = sig, free(sig)
+        # Keep constructor arrows for pattern inference. The built-in
+        # absence value is used directly in expression position.
+        value_type = sig[-1] if name == "None" else sig
+        env[name] = value_type, free(value_type)
     for n in program:
         if n.token == "(" and n.children[0].token == "define" and len(n.children) == 4:
             env[n.children[1].token] = (Var(), set())
@@ -1140,6 +1143,7 @@ def observe(source, trace=False):
         program = expander.program(read(source))
         t = typename(check(program), {})
         env = {k: (lambda args, site, name=k: Tagged(name, args)) for k in constructors}
+        env["None"] = Tagged("None", [])
         env.update({key: dispatch(method, env) for key, method in methods.items()})
         for expr in program:
             value = evaluate(expr, env)

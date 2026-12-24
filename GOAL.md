@@ -81,7 +81,7 @@ Tracks in default priority order. Items within a track are ordered.
 
 ### EV · Evidence you can trust
 
-- [ ] **EV-3. Fixture depth.** Bring every rule to at least three successful and two rejection or boundary cases. Start with the thinnest: T2, L1, T4, T5, T9, E1. Derive each new case from a sentence in `SPEC.md` that no existing case exercises, and name that sentence in the commit. **Accept:** `node conformance/run.mjs --coverage` prints counts per rule and fails below the floor; all three implementations pass.
+- [x] **EV-3. Fixture depth.** `node conformance/run.mjs --coverage` checks three successes and two rejections or boundaries per rule. All 192 fixtures passed on three implementations. Removing T2 failed the gate at fixture coverage.
 - [ ] **EV-5. Soundness by search. Finding.** Using EV-4, assert that a program that checks never fails at run time except with a category `SPEC.md` names (`run/overflow`, `run/division-by-zero`, `run/bounds`). Generate ill-typed mutants and assert the checker rejects them or they run without a type failure. **Accept:** the note reports programs tried, failures found and each one's resolution.
 - [ ] **EV-6. Extend the generator.** Add tagged types and `match` (T4, T7), typeclasses (T5–T6, T9), template macros (L2) and actions with local handlers (E1–E2). One feature per iteration. **Accept:** same as EV-4 for each feature, with the per-feature count in the scorecard.
 - [ ] **EV-7. Standalone agreement.** Add compiled executables as a target in the generator wherever a rule applies. **Accept:** the unsupported rules are listed explicitly; everything else agrees.
@@ -170,7 +170,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
-| V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
+| V2 language draft | Native, Wasm, Python and relocated Python passed 192/192 across 27 rules. A1: 95 same, 2 different, 1 unchecked failure per Blood target | Probe rule interactions and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
@@ -250,6 +250,7 @@ node bench/compare.mjs --vector-library
 node conformance/run.mjs
 node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py
+node conformance/run.mjs --coverage
 node bench/independent.mjs
 node bench/compare.mjs ../forma-lang
 node bench/check.mjs ../forma-lang

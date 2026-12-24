@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-3. `node conformance/run.mjs --coverage` enumerates
+27 rules from the spec and counts 192 distinct fixtures. Each rule has
+at least three ordinary successes and two rejections or erasure boundaries.
+`node bench/independent.mjs` passed 192/192 with relocated inputs.
+The new cases exposed a Python `None` constructor/value disagreement and
+a provider mismatch site discrepancy. T3 and E1 now state the expression
+syntax and provider-record location explicitly. Coverage measures counts;
+it cannot establish that all interactions are covered.
+`node bench/gate-failures.mjs` caught the removed T2 rule, incorrect
+fixture result and deliberately failing Blood test at their respective stages.
+
 2026-12-24 · WRITE-2. [Three findings](README.md#findings) reproduced
 from a clean local clone of `a327974` with the README tools on macOS.
 `node scripts/gate.mjs --full` passed with 125 uncached Blood tests.

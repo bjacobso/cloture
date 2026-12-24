@@ -6,6 +6,8 @@ import {isDeepStrictEqual} from "node:util";
 
 const {version,cases:all}=JSON.parse(readFileSync(new URL("./cases.json",import.meta.url)));
 const external=process.argv.slice(2);
+const coverage=external[0]==="--coverage";
+if (coverage) external.shift();
 let cases=all;
 if (external[0]==="--rules") {
   external.shift();
@@ -19,6 +21,26 @@ const ids=new Set();
 for (const {id,source,expect} of cases) {
   if (!id || ids.has(id) || !source || !expect) throw Error(`Invalid fixture ${id}`);
   ids.add(id);
+}
+if (coverage) {
+  const spec=readFileSync(new URL("../SPEC.md",import.meta.url),"utf8");
+  const rules=[...spec.matchAll(/^### ([A-Z]\d+) ·/gm)].map(m=>m[1]);
+  const counts=new Map(rules.map(rule=>[rule,[0,0]]));
+  for (const {id,expect,unchecked} of all) {
+    const row=counts.get(id.split(".")[0]);
+    if (!row) throw Error(`Unknown fixture rule ${id}`);
+    // Distinct fixtures: an erasure exception exercises the A1 boundary.
+    const boundary = unchecked && (unchecked.failure || unchecked.value !== expect.value);
+    row[expect.phase || boundary ? 1 : 0]++;
+  }
+  console.log("rule success rejection-or-boundary");
+  for (const [rule,[ok,edge]] of counts) {
+    console.log(rule,ok,edge);
+    if (ok<3 || edge<2) process.exitCode=1;
+  }
+  if (process.exitCode) throw Error("Coverage requires three successes and two rejections or boundaries per rule");
+  console.log(`${rules.length} rules meet the 3+2 floor across ${all.length} fixtures`);
+  if (!external.length) process.exit(0);
 }
 const input=JSON.stringify({version,cases:cases.map(({id,source,trace})=>({id,source,trace}))});
 const adapter=fileURLToPath(new URL("./blood.mjs",import.meta.url));

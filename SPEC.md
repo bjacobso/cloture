@@ -128,6 +128,10 @@ The last type in an arrow is its result. `(-> Int)` takes no arguments; `(-> Int
 
 For a record literal checked against a declared record type, an omitted `(Optional T)` field becomes `None`; a supplied `T` becomes `(Some value)`. An already optional value retains its constructor. Other fields must be present. `(Nullable T)` for `Int`, `Bool` or `String` permits `nil` or a value of `T`. Nullability does not imply omission. A nullable value cannot be used as a bare `T`. `(nullable-or value default)` evaluates both arguments and returns `default` only when `value` is `nil`.
 
+The built-in absence value is written `None` in an expression and prints
+as `(None)`. Unlike a user-declared nullary constructor, it is already
+a value. Calling it as `(None)` produces `check/mismatch` at `None`.
+
 ### T4 · Tagged choices
 
 `(type Name (Tagged (Case T ...) Other ...))` defines a family of constructors. A nullary constructor is applied as `(Other)`. In `(match subject pattern body ...)` evaluate the subject once, bind constructor payloads in the selected arm and evaluate that arm. A bare constructor pattern matches a nullary case. `_` matches any remaining case. Arms must have compatible results. Missing cases produce `check/missing-case` at the `match` keyword (T4.exhaustive). Repeated cases produce `check/duplicate-case` at the repeated pattern. Reject an unreachable wildcard and any arm after a wildcard.
@@ -240,6 +244,10 @@ On failure keep the primary location and category. Report only the failing expan
 `(Effect A [E ...] [R ...])` describes success `A`, possible typed failures and required operations. Omitted rows are empty in closed annotations. Labels have set semantics. `(service S (signature op (-> ... (Effect A [E ...]))))` introduces `S.op` whose action requires `S.op`. Constructing an action performs no service request.
 
 `(provide {:S.op handler} action)` supplies a local pure handler whose parameters and success type match the operation. Discharge that requirement. `run-effect` executes an action only if no requirement or failure can escape; otherwise reject with `check/unresolved-effects`. A portable program has no ambient authority.
+
+If the inferred handler type disagrees with the operation signature,
+report `check/mismatch` at the provider record. Errors inside the handler
+body retain their own locations.
 
 ### E2 · Sequencing and recovery
 

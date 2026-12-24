@@ -28,11 +28,13 @@ if (full) stage("build native session", node, "scripts/build-native.mjs");
 stage("blood test", blood, "test");
 stage("blood lint", blood, "lint");
 stage("core inventory", node, "bench/core-inventory.mjs");
+stage("fixture coverage", node, "conformance/run.mjs", "--coverage");
 for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 if (full) {
+  stage("isolated Python", node, "bench/independent.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
   stage("web", node, "experiments/web/verify.mjs");

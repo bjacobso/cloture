@@ -158,8 +158,12 @@ failure. Use `node scripts/gate.mjs --full` to include native and Wasm
 sessions, web, snapshots and lending. The full run also needs a C compiler,
 `nm` and `llvm-objcopy` (`objcopy` on Linux). See the
 [native build instructions](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
-Run `node bench/gate-failures.mjs` to verify failure handling in a disposable
-copy with an intentionally failing test and an incorrect fixture.
+`node conformance/run.mjs --coverage` lists every rule heading from the spec.
+Each needs three ordinary successes and two rejections or boundaries.
+A successful checked case with a different expected unchecked observation
+counts only as a boundary. Run `node bench/gate-failures.mjs` to verify
+the gate rejects a failing test, a wrong result and a missing rule in a
+disposable copy.
 
 See the [executable language examples](conformance/cases.json), [development goals](GOAL.md) and [benchmark methodology](bench/README.md).
 
