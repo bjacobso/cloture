@@ -1,0 +1,135 @@
+namespace forma
+
+priv struct LiveFile {
+    path: str = ""
+    revision: u64 = 0
+    names: Vec<str> = []
+    forms: Vec<str> = []
+}
+
+@derive(Copy)
+priv struct Caller { index: u64, next: u64 }
+priv struct Callers {
+    heads: Map<str,u64> = Map.new()
+    edges: Vec<Caller> = []
+}
+
+// read_script has already renamed parameters, let and pattern bindings.
+// Collect references to functions passed as values as well as direct calls.
+priv fn live_edges(nodes: Vec<Node>, id: u64, caller: u64, positions: Map<str,u64>,
+                   mut graph: Callers, mut budget: Budget) needs { Checkpoint } fails { Problem } {
+    let n = nodes[id]
+    if n.core is .Quote { return }
+    if n.core is .Lookup && positions.contains(n.text) {
+        scratch(mut budget.temporary_bytes, 1, 80, n.at, "live dependencies")?
+        graph.edges.push(Caller { index: caller, next: graph.heads.lookup(n.text) ?? 0 })
+        graph.heads.insert(n.text.clone(), graph.edges.len())
+    }
+    for child in n.children { live_edges(nodes, child, caller, positions, mut graph, mut budget)? }
+}
+
+// Compare authored forms, independent of arena-local lexical IDs. Keep the
+// original byte positions when reading the candidate into the live arena.
+priv fn live_file(path: str, source: str, mut budget: Budget) -> LiveFile needs { Checkpoint } fails { Problem } {
+    scratch(mut budget.temporary_bytes, source.len(), 2, path, "revision source")?
+    let r = Reader { path: path.clone(), source: source.clone() }
+    let raw: Vec<Node> = []
+    let file = LiveFile { path: path.clone() }
+    loop {
+        skip(mut r)?
+        if r.pos == source.len() { break }
+        let start = r.pos
+        let _ = read_node(mut r, mut raw, 0, mut budget)?
+        file.forms.push(source[start..r.pos].clone())
+    }
+    file
+}
+
+priv fn live_functions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile) -> bool {
+    for id in roots {
+        let xs = nodes[id].children
+        if form_head(nodes, id) != "define" || xs.len() != 3 ||
+            !(nodes[xs[2]].core is .Lambda(_, _)) { return false }
+        file.names.push(nodes[xs[1]].text.clone())
+    }
+    roots.len() > 0
+}
+
+priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64>,
+                 mut budget: Budget) -> Set<u64> needs { Checkpoint } fails { Problem } {
+    let positions: Map<str,u64> = Map.new()
+    let graph = Callers {}
+    let queue: Vec<u64> = []
+    let dirty: Set<u64> = Set.new()
+    for i in 0..roots.len() {
+        positions.insert(file.names[i].clone(), i)
+        if old.forms[i] != file.forms[i] { queue.push(i); let _ = dirty.insert(i) }
+    }
+    for i in 0..roots.len() {
+        live_edges(nodes, nodes[roots[i]].children[2], i, positions, mut graph, mut budget)?
+    }
+    // Every removed edge starts at an edited (already dirty) definition.
+    // Closing over candidate callers therefore covers split and merged cycles.
+    let cursor: u64 = 0
+    while cursor < queue.len() {
+        let link = graph.heads.lookup(file.names[queue[cursor]]) ?? 0
+        while link > 0 {
+            let edge = graph.edges[link - 1]
+            if dirty.insert(edge.index) { queue.push(edge.index) }
+            link = edge.next
+        }
+        cursor += 1
+    }
+    dirty
+}
+
+// A revision owns the entire script. Ordinary loads invalidate this cache.
+priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -> str needs { Checkpoint } fails { Problem } {
+    let old = script.live
+    if old.revision == 0 && script.session.nodes.len() != 0 {
+        fail Problem { message: "revise requires a dedicated session" }
+    }
+    reserve(mut budget, source.len(), path)?
+    let file = live_file(path, source, mut budget)?
+    file.revision = old.revision + 1
+    let pending = if old.names.len() == 0 { new_script() } else { script.clone() }
+    pending.limits = script.limits.clone()
+    let roots = read_script(mut pending.session.nodes, path, source, mut budget)?
+    let pure = live_functions(pending.session.nodes, roots, mut file)
+    let reason = ""
+    if !pure { file.names = []; reason = "non-function declaration or expression" }
+    else if old.revision == 0 { reason = "initial file" }
+    else if old.path != path || old.names.len() != file.names.len() { reason = "file or declarations changed" }
+    else {
+        for i in 0..file.names.len() {
+            if old.names[i] != file.names[i] { reason = "binding order changed"; break }
+        }
+    }
+    let work: Vec<u64> = []
+    let names: Vec<str> = []
+    if reason.is_empty() {
+        let dirty = affected(old, file, pending.session.nodes, roots, mut budget)?
+        for i in 0..roots.len() {
+            if !dirty.contains(i) { continue }
+            let key = file.names[i]
+            let _ = pending.checker.env.remove(key)
+            let _ = pending.session.globals.remove(key)
+            names.push(key.clone())
+            work.push(roots[i])
+        }
+    } else if old.names.len() > 0 {
+        pending = new_script()
+        pending.limits = script.limits.clone()
+        work = read_script(mut pending.session.nodes, path, source, mut budget)?
+    } else { work = roots.clone() }
+    let program = expand_program(mut pending.session, work, mut budget)?
+    let checked = forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
+    let _ = execute_checked(mut pending.session, checked.steps, mut budget, Atomic.new<bool>(false))?
+    let report = if reason.is_empty() {
+        "revision ${file.revision}: reused ${roots.len() - work.len()}, rechecked ${work.len()} (edited functions and callers): ${std.json.encode(names)}"
+    } else { "revision ${file.revision}: rebuilt ${work.len()} forms: $reason" }
+    output_cost(mut budget, report.len(), path)?
+    pending.live = file
+    script = pending
+    report
+}

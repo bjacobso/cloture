@@ -28,6 +28,7 @@ priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) 
     if l.len() == 12 { budget.temporary_bytes = l[11].to_u64() }
     if budget.output_bytes > capacity { budget.output_bytes = capacity }
     if req.op == "outline" { return source_outline(req.name, req.source, mut budget)? }
+    if req.op == "revise" { return revise(mut script, req.name, req.source, mut budget)? }
     let cancel = Atomic.new<bool>(false)
     if req.op == "inspect" {
         let transient = script.clone()

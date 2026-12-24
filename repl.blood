@@ -1,14 +1,15 @@
 namespace forma
 
 // A line is one submission. Keep successful declaration cells in source order.
-// Rebuild from the initial files on replacement so dependent functions are
-// checked against the candidate, and publish only a fully successful rebuild.
-priv struct Cell { path: str, source: str }
+priv struct Cell { path: str, source: str, function: str = "" }
 priv struct Notebook {
     limits: Budget = Budget {}
     initial: Script
     current: Script
     previous: Option<Script> = .None
+    previous_cells: Vec<Cell> = []
+    report: str = "no replacement"
+    revision: u64 = 1
     cells: Vec<Cell> = []
     definitions: Map<str, u64> = Map.new()
     serial: u64 = 0
@@ -26,6 +27,20 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
     book.serial += 1
     let path = "repl-${book.serial}"
     if source.len() > budget.memory_bytes { fail problem_at(path, "memory budget exhausted", .Budget) }
+    if source == ":changes" {
+        output_cost(mut budget, book.report.len(), path)?
+        return book.report.clone()
+    }
+    if source == ":undo" {
+        let .Some(previous) = book.previous else { fail Problem { message: "no previous revision" } }
+        output_cost(mut budget, 6, path)?
+        book.current = previous.clone()
+        book.cells = book.previous_cells.clone()
+        book.previous = .None
+        book.previous_cells = []
+        book.report = "undone"
+        return "undone"
+    }
     if source.starts_with(":source ") {
         let key = source[8..source.len()].trim()
         let .Some(index) = book.definitions.lookup(key) else {
@@ -51,7 +66,7 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         return "previous: $before\ncurrent: $after"
     }
     if source == ":help" {
-        let help = ":type EXPR | :source NAME | :compare EXPR | :quit | one form per line"
+        let help = ":type EXPR | :source NAME | :compare EXPR | :changes | :undo | :quit | one form per line"
         output_cost(mut budget, help.len(), path)?
         return help
     }
@@ -65,21 +80,46 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         name(nodes[nodes[id].children[1]])?
     } else { "" }
     let cell = Cell { path: path.clone(), source: source.clone() }
+    if !key.is_empty() && nodes[nodes[id].children[2]].core is .Lambda(_, _) { cell.function = key.clone() }
     if book.definitions.lookup(key) is .Some(index) {
         let candidate = book.initial.clone()
-        for i in 0..book.cells.len() {
-            if i == index { let _ = load_script_with_budget(mut candidate, path, source, mut budget, cancel)? }
-            else {
+        let revision = book.revision + 1
+        let report = "revision $revision: rebuilt ${book.cells.len()} cells: initial files or non-function declaration"
+        let pure = book.initial.session.nodes.len() == 0 && !cell.function.is_empty()
+        for old in book.cells { if old.function.is_empty() { pure = false; break } }
+        if pure {
+            candidate = book.current.clone()
+            let file = LiveFile { path: "repl", revision: book.revision }
+            let text = ""
+            for i in 0..book.cells.len() {
                 let old = book.cells[i]
-                let _ = load_script_with_budget(mut candidate, old.path, old.source, mut budget, cancel)?
+                file.names.push(old.function.clone())
+                file.forms.push(old.source.clone())
+                if i == index { text.push(source) } else { text.push(old.source) }
+                text.push("\n")
+            }
+            candidate.live = file
+            provide { LocalCheckpoint } {
+                report = revise(mut candidate, "repl", text, mut budget)?
+            }
+        } else {
+            for i in 0..book.cells.len() {
+                if i == index { let _ = load_script_with_budget(mut candidate, path, source, mut budget, cancel)? }
+                else {
+                    let old = book.cells[i]
+                    let _ = load_script_with_budget(mut candidate, old.path, old.source, mut budget, cancel)?
+                }
             }
         }
         let message = "updated $key"
         output_cost(mut budget, message.len(), path)?
+        book.previous_cells = book.cells.clone()
         let replaced = try book.cells.replace(index, cell)
         if replaced.is_err() { fail problem_at(path, "missing definition cell", .General) }
         book.previous = .Some(book.current.clone())
         book.current = candidate
+        book.revision = revision
+        book.report = report
         return message
     }
     let declaration = head == "define" || head == "define-for-syntax" || head == "macro" || head == "form" ||
@@ -93,6 +133,9 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
     let result = load_script_with_budget(mut candidate, path, source, mut budget, cancel)?
     if result.is_empty() { output_cost(mut budget, 2, path)? }
     book.current = candidate
+    book.previous = .None
+    book.previous_cells = []
+    book.report = "no replacement"
     if !key.is_empty() { book.definitions.insert(key, book.cells.len()) }
     book.cells.push(cell)
     if result.is_empty() { "ok" } else { result }
@@ -127,6 +170,7 @@ test "repl rechecks dependents and retains the last good revision" {
     let book = Notebook { initial: new_script(), current: new_script() }
     assert submit(mut book, "(define fee [n] (+ n 1))")? == "ok"
     assert submit(mut book, "(define total [n] (* 2 (fee n)))")? == "ok"
+    assert submit(mut book, "(define unrelated [fee] (+ fee 7))")? == "ok"
     assert submit(mut book, ":type total")? == "(-> Int Int)"
     let bad = try submit(mut book, "(define fee [n] false)")
     assert bad.is_err()
@@ -134,4 +178,13 @@ test "repl rechecks dependents and retains the last good revision" {
     assert submit(mut book, "(define fee [n] (+ n 2))")? == "updated fee"
     assert submit(mut book, ":source fee")? == "(define fee [n] (+ n 2))"
     assert submit(mut book, ":compare (total 5)")? == "previous: 12\ncurrent: 14"
+    let report = submit(mut book, ":changes")?
+    assert report.contains("reused 1, rechecked 2")
+    let rejected = try submit(mut book, "(define fee [n] false)")
+    assert rejected.is_err()
+    assert submit(mut book, ":changes")? == report
+    assert submit(mut book, "(total 5)")? == "14"
+    assert submit(mut book, ":undo")? == "undone"
+    assert submit(mut book, ":source fee")? == "(define fee [n] (+ n 1))"
+    assert submit(mut book, "(total 5)")? == "12"
 }

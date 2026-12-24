@@ -198,3 +198,20 @@ These counts estimate selected allocations independently of the target allocator
 **Output** counts UTF-8 bytes, including escaping and delimiters, excluding diagnostics and the CLI's trailing newline. `emit-json` counts the complete artifact. Host data counts as its printed Forma representation; journal entries also charge the operation, site, arguments, error name and response. A callback may already have run when its response exceeds a limit. See [byte limit tests](memory.blood).
 
 The synchronous [Wasm adapter](bench/wasm.mjs) accepts `run(source, {parseNodes: 100, parseDepth: 16, checkSteps: 1000, steps: 500, requests: 0, depth: 32, memoryBytes: 8192, outputBytes: 256, signal})`. Counts are unsigned 32-bit integers. Each call starts with fresh bindings. The adapter caps output at 64 KiB and checks `AbortSignal` before entry only. Run `node bench/budgets.mjs` after building the CLI and both Wasm bundles.
+## Editing a single file
+
+Start a dedicated native Python or Wasm JavaScript session and call
+`session.revise("app", source)` with the complete file for each revision.
+Use `session.probe("test", "(total 5)")` to compare results without committing
+an expression. Resubmit an earlier source to undo. The returned text gives
+the successful revision number, reused and rechecked counts and affected
+names, or the reason for a full rebuild. Errors leave the session unchanged.
+An ordinary `load` ends incremental editing; start a new session to resume.
+
+Only files consisting entirely of unsigned function definitions with the
+same names and order qualify. The reader and resolver visit the whole file.
+The checker and evaluator receive only changed forms and their transitive
+callers. Reused closures keep their original source locations. Old syntax
+remains in the arena until a full rebuild or disposal. Use a fresh session
+periodically for long editing runs. Projects and UI contracts require a
+full check.

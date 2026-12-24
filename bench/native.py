@@ -1,5 +1,6 @@
 """Run from the repo root after node scripts/build-native.mjs."""
 import ctypes as c
+import json
 import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -10,6 +11,22 @@ from forma import Session, Keyword, FormaError, _lib
 
 
 class NativeSessions(unittest.TestCase):
+    def test_revisions(self):
+        cases = json.loads(Path("bench/revisions.json").read_text())
+        with Session() as live:
+            for source, expr, expected, report in cases:
+                with Session() as clean:
+                    if report is None:
+                        with self.assertRaises(FormaError):
+                            clean.load("app", source)
+                        with self.assertRaises(FormaError):
+                            live.revise("app", source)
+                    else:
+                        clean.load("app", source)
+                        self.assertEqual(clean.probe("test", expr), expected)
+                        self.assertTrue(live.revise("app", source).startswith(report))
+                    self.assertEqual(live.probe("test", expr), expected)
+
     def test_editor_operations(self):
         for options in ({}, {"physical_memory_bytes": 64 << 20}):
             with Session(**options) as session:

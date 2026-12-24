@@ -13,6 +13,24 @@ const failure = (operation, pattern) => error =>
 const MiB = 1024 * 1024;
 const physical = operation => failure(operation, /^Physical memory limit exhausted$/);
 
+const live = await createSession(module);
+try {
+  for (const [source, expr, expected, report] of JSON.parse(readFileSync("bench/revisions.json"))) {
+    const clean = await createSession(module);
+    try {
+      if (report === null) {
+        assert.throws(() => clean.load("app", source), FormaError);
+        assert.throws(() => live.revise("app", source), FormaError);
+      } else {
+        clean.load("app", source);
+        assert.equal(clean.probe("test", expr), expected);
+        assert.ok(live.revise("app", source).startsWith(report), report);
+      }
+      assert.equal(live.probe("test", expr), expected);
+    } finally { clean.dispose(); }
+  }
+} finally { live.dispose(); }
+
 const trace = await load(readFileSync("build/forma-api.wasm"),"trace");
 assert.throws(()=>trace("(macro (again x) `(again ~x)) (again 0)"),/expansion limit/);
 assert.throws(()=>trace("(macro (id x) `~x) (id 42)",{outputBytes:2}),/output budget exhausted/);

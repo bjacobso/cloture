@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Incremental replacement. After `blood build`, `node scripts/build-native.mjs`
+and `node scripts/build-wasm.mjs`, run `blood test` (121 passed), `blood lint`
+(clean), `node conformance/run.mjs` (157/157 each), `python3 bench/native.py`
+(nine passed), `node bench/sessions.mjs` and `node experiments/web/verify.mjs`.
+The README REPL example with `(define other [n] n)` added before replacement
+reported one reuse and two rechecks. Comparison gave 12 and 14, Boolean
+replacement failed, and undo recovered 12. [Shared cases](bench/revisions.json)
+cover transitive callers, lexical shadowing, recursion, signature fallback
+and failed evaluation. Blood resolves the complete file and checks only
+affected unsigned functions. Old syntax stays allocated, and mixed files
+including the browser UI retain full checking. See [embedding](EMBEDDING.md).
+
 Newest first. Add an entry when behavior, scope or a design decision changes. Use `date · milestone · change`, then record evidence and remaining limitations.
 
 ### 2026-12-23 · Independent implementation and Blood interfaces

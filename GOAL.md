@@ -18,7 +18,7 @@
 
 ### Milestones in order
 
-- [ ] **1. Incremental definition replacement.** Track resolved dependencies and revision identities in Blood. Begin with pure top-level functions in one file. Stage the changed definition and its transitive callers, treating mutually recursive groups together. Publish only after checking and evaluation succeed. Fall back to a full rebuild when reuse is uncertain, including changes to macros, signatures, instances or imports. Report what was reused, rechecked or rebuilt and why.
+- [x] **1. Incremental definition replacement.** Track resolved dependencies and revision identities in Blood. Begin with pure top-level functions in one file. Stage the changed definition and its transitive callers, treating mutually recursive groups together. Publish only after checking and evaluation succeed. Fall back to a full rebuild when reuse is uncertain, including changes to macros, signatures, instances or imports. Report what was reused, rechecked or rebuilt and why.
 
   **First acceptance test:** Define `fee(n) = n + 1`, `total(n) = 2 * fee(n)` and an unrelated function. Replace `fee` with `n + 2`. `:compare (total 5)` must show `12` then `14`. Assert the unrelated function was reused using counters, not elapsed time. Replace `fee` with a Boolean result and verify rejection leaves `total(5) = 14`, the model and history intact. Undo the successful change and recover `12`. Compare each revision against a clean rebuild on native and Wasm. Include shadowed names, recursive groups and a forced fallback.
 
@@ -46,7 +46,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Live development | Browser definition replacement, type inspection, revision comparison and rollback verified; eight native session tests passed | Measure dependency reuse against clean rebuilds and restore portable workspaces |
+| Live development | CLI undo and dependency counts; eight revision cases compared with fresh native and Wasm sessions; browser rollback verified | Restore portable workspaces; reclaim old syntax in long sessions |
 | Libraries and UI | Twelve sequence checks; shared task list and lamp on Blood UI, Rune and browser Wasm | Normal module loading in the browser, shared canvas rendering and accessibility checks |
 | V2 language draft | Blood native, Blood Wasm and independent Python each passed 157/157. Python also passed all 157 relocated cases in isolation. | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
@@ -104,7 +104,7 @@ The six reviewed checker differences are four stricter redundant-match rejection
 - [x] Browser workspace with checked source replacement, revision history, live model inspection and a per-app REPL.
 - [x] Replace individual definitions with full rechecking, inspect types and compare source revisions in the browser REPL.
 - [x] Add optional eager Forma vector functions for grouping, partitioning, flattening and frequency counts.
-- [ ] Track dependencies for incremental replacement (milestone 1 above).
+- [x] Track dependencies for incremental replacement (milestone 1 above).
 - [ ] Inspect suspended evaluations and local bindings in a debugger.
 
 ## Reproduce and update

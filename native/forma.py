@@ -161,6 +161,9 @@ class Session:
     def load(self, path, source, **limits):
         return self._request("load", path, source, [], limits)
 
+    def revise(self, path, source, **limits):
+        return self._request("revise", path, source, [], limits)
+
     def outline(self, path, source, **limits):
         return json.loads(self._request("outline", path, source, [], limits))
 

@@ -59,7 +59,7 @@ Change `fee` while the session is running, then ask how the change affected `tot
 ; current: 14
 ```
 
-The REPL rechecks the definitions that use `fee` before accepting the change. Try `(define fee [n] false)`. The checker rejects it because `total` multiplies the result by an integer. `(total 5)` still returns `14`. Use `:source fee` to see the active definition and `:quit` to exit.
+Use `:changes` to see which functions were rechecked and how many were reused. Try `(define fee [n] false)`. The checker rejects it because `total` multiplies the result by an integer. `(total 5)` still returns `14`. Use `:source fee` to see the active definition, `:undo` to restore the previous replacement (`12`), and `:quit` to exit. Adding a declaration clears the one-step undo history.
 
 ## Read and run a program
 

@@ -12,6 +12,7 @@ pub struct Script {
     pub limits: Budget = Budget {}
     priv checker: Checker = Checker {}
     priv session: Session = Session {}
+    priv live: LiveFile = LiveFile {}
 }
 
 pub fn new_script() -> Script { Script {} }
@@ -204,6 +205,7 @@ priv fn load_checked(mut script: Script, path: str, source: str, mut budget: Bud
                      cancel: Atomic<bool>) -> str needs { Checkpoint } fails { Problem } {
     poll_cancel(cancel, path)?
     let pending = script.clone()
+    pending.live = LiveFile {}
     let checked = compile_script(mut pending, path, source, mut budget)?
     let result = execute_checked(mut pending.session, checked.steps, mut budget, cancel)?
     poll_cancel(cancel, path)?

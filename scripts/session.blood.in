@@ -53,7 +53,7 @@ priv fn exchange_request(mut script: Script, input: [u8], capacity: u64) -> str 
     if interruptible && !wasm { fail Problem { message: "session: unknown operation" } }
     // Tell the native host which messages change state, using the decoded
     // operation rather than a second JSON parser. Only successes are saved.
-    if !wasm && req.op == "load" {
+    if !wasm && (req.op == "load" || req.op == "revise") {
         let empty: Vec<u8> = []
         let reply: Vec<u8> = []
         let _ = SessionHost.exchange(mut empty, reply, -2147483646)
