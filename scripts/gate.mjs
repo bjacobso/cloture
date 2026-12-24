@@ -1,5 +1,6 @@
 import {spawnSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
+import {features} from "../bench/programs.mjs";
 
 const args = process.argv.slice(2);
 if (args.length > 1 || args.some(arg => arg !== "--full")) {
@@ -41,6 +42,11 @@ if (full) {
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
   stage("generated programs", node, "bench/fuzz.mjs", "--seed", "1", "--count", "100");
+  for (const feature of Object.keys(features)) {
+    const args = ["bench/fuzz.mjs","--feature",feature,"--seed","1","--count","100"];
+    stage(`generated ${feature}`,node,...args);
+    stage(`${feature} negative control`,node,...args,"--plant");
+  }
   stage("checked mutations", node, "bench/soundness.mjs", "--count", "110");
   stage("generated revisions", node, "bench/revise-fuzz.mjs", "--seed", "1", "--count", "20");
   stage("revision checkpoints", node, "bench/revision-memory.mjs", "60");

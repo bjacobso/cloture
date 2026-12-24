@@ -9,6 +9,7 @@ export function random(seed) {
 }
 
 export const rules = ["R1","B1","B2","N1","D1","D2","T1","T2","T3","T4"];
+export const features = {tagged:["T4","T7"]};
 const leaf = n => ({source:String(n), children:[]});
 const form = (render,...children) => ({
   source:render(...children.map(c => c.source)), render, children
@@ -46,6 +47,13 @@ export function generate(rand, rule, size) {
     case "T4": {
       const yes = rand(2);
       return form((x,y) => `(type Choice (Tagged (Yes Int) No)) (match ${yes ? `(Yes ${x})` : "(No)"} (Yes k) k No ${y})`,a,b);
+    }
+    case "T7": {
+      const flag = rand(2) ? "true" : "false";
+      return form((x,y) => `(type (Value a) (Tagged (I Int :returns (Value Int)) (B Bool :returns (Value Bool))))
+(signature read (-> (Value a) a))
+(define read [v] (match v (I n) n (B p) p))
+(if (read (B ${flag})) (read (I ${x})) (match (I ${y}) (I n) n))`,a,b);
     }
     default: throw Error(`Unknown rule ${rule}`);
   }

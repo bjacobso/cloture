@@ -84,7 +84,7 @@ Tracks in default priority order. Items within a track are ordered.
 - [x] **EV-3. Fixture depth.** `node conformance/run.mjs --coverage` checks three successes and two rejections or boundaries per rule. All 192 fixtures passed on three implementations. Removing T2 failed the gate at fixture coverage.
 - [x] **EV-5. Soundness by search. Finding.** [30,000 generated inputs](findings/0008-checked-failures.md) produced no unexpected runtime failures across the three checked targets.
 - [ ] **EV-6. Extend the generator.** One feature per iteration. **Accept:** same as EV-4 for each feature, with the per-feature count in the scorecard.
-  - [ ] EV-6a. Tagged types and `match` (T4, T7).
+  - [x] EV-6a. Tagged types and `match` (T4, T7).
   - [ ] EV-6b. Typeclasses (T5–T6, T9).
   - [ ] EV-6c. Template macros (L2).
   - [ ] EV-6d. Actions with local handlers (E1–E2).
@@ -171,6 +171,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors | More result types and standalone code |
+| Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7) | Typeclasses, templates and local handlers |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
@@ -246,6 +247,7 @@ After building the CLI and combined Wasm module as described in [README.md](READ
 node scripts/gate.mjs --full
 node bench/gate-failures.mjs
 node bench/fuzz.mjs --seed 1 --count 10000
+node bench/fuzz.mjs --feature tagged --seed 1 --count 10000
 node bench/soundness.mjs --seed 1 --count 10000
 node bench/revise-fuzz.mjs --seed 1 --count 1000
 node bench/revision-memory.mjs 10000

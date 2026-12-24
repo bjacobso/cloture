@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-6a. `node bench/fuzz.mjs --feature tagged --seed 1 --count 10000`
+twice gave `0b9afce9b717bf984aedf5cf2e891cca0e166c89396787fb7d15dcbbeb9adbd4`.
+All 5,000 T4 and 5,000 T7 samples agreed across checked native, Wasm,
+Python and unchecked Wasm. `--count 100 --plant` shrank the index 2
+failure from ten forms to `(reduce + 8 [0])`. The indexed family and
+reader are fixed; the payloads and branch selection vary.
+
 2026-12-24 · EV-5. `node bench/soundness.mjs --seed 1 --count 10000`
 compared 30,000 inputs across native, Wasm and Python. All mutations
 were rejected and all runtime failures matched N1 or D2. An initial test

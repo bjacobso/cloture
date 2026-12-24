@@ -3,12 +3,14 @@ import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {isDeepStrictEqual, parseArgs} from "node:util";
 import {load} from "./wasm.mjs";
-import {generate, random, rules, smaller} from "./programs.mjs";
+import {features, generate, random, rules, smaller} from "./programs.mjs";
 
 const {values} = parseArgs({options:{
   seed:{type:"string",default:"1"}, count:{type:"string",default:"10000"},
-  size:{type:"string",default:"8"}, plant:{type:"boolean"}
+  size:{type:"string",default:"8"}, plant:{type:"boolean"}, feature:{type:"string"}
 }});
+if (values.feature !== undefined && !Object.hasOwn(features,values.feature)) throw Error("Unknown feature");
+const selected = values.feature === undefined ? rules : features[values.feature];
 const seed = Number(values.seed), count = Number(values.count), size = Number(values.size);
 if ((seed >>> 0) !== seed || !Number.isSafeInteger(count) || count < 1 ||
     !Number.isInteger(size) || size < 1 || size > 32) throw Error("Expected uint32 seed, positive count and size 1–32");
@@ -65,7 +67,7 @@ function shrink(tree,result) {
 
 for (let start=0; start<count; start+=250) {
   const batch = Array.from({length:Math.min(250,count-start)},(_,i) =>
-    generate(rand,rules[(start+i)%rules.length],size));
+    generate(rand,selected[(start+i)%selected.length],size));
   for (const t of batch) hash.update(t.source).update("\0");
   const results = compare(batch);
   const i = results.findIndex(o => o.mismatch);

@@ -22,6 +22,16 @@ the same disagreeing targets. It reports a local minimum. The test counts
 parenthesized forms, including nested calls. A real disagreement exits
 nonzero and prints the reduced source and observations for review.
 
+### Feature suites
+
+`node bench/fuzz.mjs --feature tagged --seed 1 --count 10000` alternates
+ordinary tagged choices (T4) with indexed constructors (T7). The latter
+checks a single polymorphic reader at both Bool and Int and exercises
+a match with an impossible arm omitted. These templates have fixed
+declarations and generated payloads. Use `--count 100 --plant` with
+the same feature to exercise shrinking. The default EV-4 sequence stays
+independent of feature selection.
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs
