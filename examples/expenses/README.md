@@ -29,6 +29,18 @@ seeded amounts.
 
 ## Sample policy
 
+`policy.lisp` declares the organization and categories together.
+`./forma emit-json examples/expenses/policy.lisp` exports both as
+`forma-data/v1`. Use literal names so the outer macro can compare
+category names and resolve roles during expansion. `auto` is reserved
+for automatic approval. Manager IDs are resolved when deciding a claim.
+
+`node bench/expense-policy.mjs` checks the export and four temporary
+edits against native expansion traces and Wasm diagnostics. For example,
+setting the meal limit to `false` points at `12:23` through
+`expense-policy → category`. A duplicate category points at `13:16`,
+and an unknown travel approval role at `13:43`.
+
 All amounts are integer cents. `prior` is the claimant's spending in that
 category for the month before this submission. `today` is supplied as a
 day number. Reject unknown people or categories, amounts at or below

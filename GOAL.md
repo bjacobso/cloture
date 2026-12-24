@@ -94,6 +94,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
+| APP-5 | Typed policies with cross-references | Organization and expense macros | 0 | 64 | A typed declaration sees only its own arguments. The enclosing template checks sibling syntax; it cannot inspect a runtime organization value. |
 | APP-4 | Render and validate submissions | Money and Gregorian date libraries | 0 | 105 | Checked cents, ISO weekdays, explicit epoch |
 | APP-3 | Count and rank reasons by computed key | Dictionary, set and stable sort libraries | 0 | 61 | [Vector costs](findings/0013-keyed-collections.md); added lines include sequence helpers |
 | APP-2, APP-7 | Inspect a submitted string | `text-chars` | 36 | 0 | `first`, `nth` and `count` reject strings; `str` only concatenates. Added lines include the standalone runtime. |
@@ -124,7 +125,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-4. Money and days.** `python3 bench/money-days.py` passed 73,414 dates and 10,000 seeded amounts, invalid inputs, signed limits and whole percentages rounded half away from zero.
 
-- [ ] **APP-5. The policy language.** `preludes/expenses.lisp` defines declarations for a category with a per-line limit, a receipt threshold, a monthly cap and an approval rule. A separate `preludes/org.lisp` defines people, roles and reporting lines. A policy refers to roles declared in the org library. **Accept:** `examples/expenses/policy.lisp` reads as policy with no helper code in it; a wrong type, an unknown role and a duplicate category are each rejected at the argument the author wrote, shown by an expansion trace; `./forma emit-json` exports the policy and org as `forma-data/v1`; the gap ledger records anything the `form` and `macro` system could not express.
+- [x] **APP-5. The policy language.** [Policy and org](examples/expenses/policy.lisp) export as `forma-data/v1`; `node bench/expense-policy.mjs` checks four located errors.
 
 - [ ] **APP-6. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
 
@@ -244,7 +245,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Expense desk | 20 typed journeys, 10 ranked reasons, 73,414 dates and 10,000 amounts checked | Decisions and import still unimplemented |
+| Expense desk | 20 typed journeys, 10 ranked reasons, 73,414 dates, 10,000 amounts and four policy diagnostics checked | Decisions and import still unimplemented |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit | More result types; standalone `quot`; rules without generators |

@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-5. `./forma check examples/expenses/policy.lisp`
+first stopped at the missing org library. Adapted `eb1e423` for Ana,
+Sam and Lee with the APP-1 thresholds. `node bench/expense-policy.mjs`
+verified `forma-data/v1`, native trace frames and matching Wasm error
+sites at 12:23, 13:43, 13:16 and 8:22. The expansion checks literal
+names in inline declarations. `node examples/expenses/run.mjs` and
+`node bench/lending.mjs` passed. `node scripts/gate.mjs` passed before
+and after with 213 fixtures per implementation.
+
 2026-12-24 · APP-4. `./forma check examples/expenses/summary.lisp`
 stopped at the missing money library. Adapted `cd4941a` for `text-chars`
 and optional slice and parse results. `python3 bench/money-days.py`
