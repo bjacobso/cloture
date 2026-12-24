@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-4. The ordinary gate and `node bench/targets.mjs`
+passed. Of 111 successful fixtures and 18 seed-1 generated samples
+(one per rule per suite), Blood matched 125 and Effect 85, with 84 in
+common. Both operand mutations were detected. The harness reports first
+unsupported constructs and counts. Blood rejected three quotations and
+one alias call. Effect rejected 44 programs and four libraries (type
+variable in dict, `str` in text and its dependents). Both targets checked
+42 lending inputs under two policies. Blood passed the other four library
+suites including 83,525 date and money observations. An initial service
+failure exposed a zero request allowance in the observer; it now uses
+the interpreter default of 10,000.
+
 2026-12-24 · BACK-3. `node backends/effect/verify.mjs` passed 45
 goldens with Effect 4.2.2, TypeScript 5.9.3 and six scanner controls.
 The original generator and conformance runner at `2bcc5dbe` informed

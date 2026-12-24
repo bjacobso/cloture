@@ -40,7 +40,7 @@ export function generate(doc:Document):string{
     const [a]=t.parts;
     switch(t.tag){
       case "Int":return "Schema.BigInt";
-      case "String":case "Bool":case "Unit":return `Schema.${t.tag==="Bool"?"Boolean":t.tag==="Unit"?"Null":"String"}`;
+      case "Symbol":case "String":case "Bool":case "Unit":return `Schema.${t.tag==="Bool"?"Boolean":t.tag==="Unit"?"Null":"String"}`;
       case "Vector":return `Schema.Array(${schema(a,n)})`;
       case "Optional":return `Schema.Option(${schema(a,n)})`;
       case "Nullable":return `Schema.NullOr(${schema(a,n)})`;
@@ -60,7 +60,7 @@ export function generate(doc:Document):string{
     const [a,b,c]=t.parts;
     switch(t.tag){
       case "Int":return "bigint";
-      case "String":return "string";
+      case "Symbol":case "String":return "string";
       case "Bool":return "boolean";
       case "Unit":return "null";
       case "Record":return schema(t,n);
@@ -183,6 +183,10 @@ export function generate(doc:Document):string{
         return key==="get"?`(${x})[${field}]`:`({ ...${x}, ${field}: ${z} })`;
       }
       case "text-chars":return `Array.from(${x})`;
+      case "nth":case "first":
+        helpers.add("nth");
+        return `nth(${x}, ${key==="first"?"0n":y})`;
+      case "reduce":return `(${z}).reduce(${x}, ${y})`;
       case "conj":return `[...${x}, ${y}]`;
       case "count":return `BigInt((${x}).length)`;
       case "map":case "filter":return `(${y}).${key}(${x})`;
@@ -195,10 +199,16 @@ export function generate(doc:Document):string{
       case "Number":if(!/^-?\d+$/.test(n.text)) reject(n,"Float");return `${BigInt(n.text)}n`;
       case "Boolean":return n.text==="true"?"true":"false";
       case "Text":return q(n.text.slice(1));
+      case "Symbol":return q(a.text);
       case "Unit":return "null";
       case "Lookup":
         if(ctors.has(n.text)||operations.has(n.text)) reject(n,"first-class constructor or operation");
         if(n.binding!==undefined) return local(n);
+        if(["+","-","*","quot"].includes(n.text)){
+          helpers.add("int");
+          return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
+        }
+        if(n.text==="text-chars") return "((text: string) => Array.from(text))";
         if(n.text==="None") return "Option.none()";
         return reject(n,n.text);
       case "Vector":return `[${xs.map(expr).join(", ")}]`;
@@ -243,7 +253,9 @@ export function generate(doc:Document):string{
       case "Define":
         aliases.set(key.text,local(key));
         code.push(`const ${local(key)}: ${type(ty(n),n)} = ${expr(value)};`);break;
-      case "Expression":code.push(`${i===doc.steps.length-1?"export const result = ":""}${expr(n)};`);break;
+      case "Expression":
+        if(n.tag==="Lookup"&&n.binding===undefined&&n.type?.tag==="->") reject(n,"primitive display");
+        code.push(`${i===doc.steps.length-1?"export const result = ":""}${expr(n)};`);break;
       default:reject(n,s.kind);
     }
   }
@@ -251,6 +263,7 @@ export function generate(doc:Document):string{
     if(aliases.has(key)) code.push(`export { ${aliases.get(key)} as ${identifier(name,node(doc.steps[0].id))} };`);
   }
   if(helpers.has("int")) declarations.push(`function int(n: bigint) { if (BigInt.asIntN(64, n) !== n) throw RangeError("integer overflow"); return n; }`);
+  if(helpers.has("nth")) declarations.push(`function nth<T>(xs: ReadonlyArray<T>, i: bigint): T { if (i < 0n || i >= BigInt(xs.length)) throw RangeError("index out of bounds"); return xs[Number(i)]; }`);
   if(code.some(s=>s.includes("fallback("))) declarations.push(`function fallback<T>(x: T | null, y: T): T { return x ?? y; }`);
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));

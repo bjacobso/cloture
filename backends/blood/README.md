@@ -41,6 +41,12 @@ general function arguments and variadic exports. Treat core input as compiler
 output from the same revision; the graph checks do not establish type
 safety for untrusted documents.
 
+The comparison harness also uses an observation mode for closed programs.
+It emits a single `observe()` function returning the printed final value.
+That mode can run internally handled actions and class dispatch without
+exposing an action, dictionary of methods or service across the typed
+library boundary.
+
 ## Choosing concrete types
 
 For polymorphic functions, supply a JSON file mapping exported names to

@@ -22,6 +22,8 @@ priv fn library_type(tag: str) -> Ty {
     if tag == "Nullable" { return .Nullable([]) }
     if tag == "var" { return .Variable(0) }
     if tag == "->" { return .Arrow([]) }
+    if tag == "Effect" { return .Effect([]) }
+    if tag == "Variadic" { return .Variadic([]) }
     .Named(tag.clone(), [])
 }
 
@@ -48,7 +50,7 @@ priv fn emit_library(input: str) -> str fails { Problem } {
            (row.tag == "Match" && (count < 4 || count % 2 != 0)) ||
            (row.tag == "Let" && nodes[row.children[1]].children.len() % 2 != 0) ||
            (row.tag == "Symbol" && count != 2) ||
-           (row.tag == "Action") {
+           (nodes[id].core is .Action(op) && count != action_width(op)) {
             fail problem_at(row.at, "invalid pure library node ${row.tag}", .General)
         }
         nodes[id].optional = row.optional.clone()
@@ -62,9 +64,6 @@ priv fn emit_library(input: str) -> str fails { Problem } {
             types.insert(id, t)
         }
         if row.kind.is_empty() { continue }
-        if row.kind != "Define" && row.kind != "Signature" && row.kind != "TypeDecl" {
-            fail problem_at(row.at, "unsupported library step ${row.kind}", .General)
-        }
         let temporary: u64 = 1024
         let item = plan_item(nodes, id, mut temporary)?
         if step_tag(item) != row.kind { fail problem_at(row.at, "core step mismatch", .General) }

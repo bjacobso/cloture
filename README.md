@@ -171,6 +171,10 @@ npm ci --prefix backends/effect --ignore-scripts
 node backends/effect/verify.mjs
 ```
 
+`node bench/targets.mjs` runs the [cross-target checks](bench/README.md)
+after the ordinary gate has built the CLI and Wasm session. It lists each
+backend's unsupported cases and checks that two planted faults are caught.
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.

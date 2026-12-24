@@ -50,6 +50,7 @@ if (full) {
   stage("lending", node, "bench/lending.mjs");
   stage("Blood libraries",node,"bench/blood-library.mjs","--parity");
   stage("Effect TypeScript",node,"backends/effect/verify.mjs");
+  stage("three-way program agreement",node,"bench/targets.mjs","--programs-only");
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("policy expansion", node, "bench/expense-policy.mjs");
   stage("expense import", node, "bench/expense-import.mjs");

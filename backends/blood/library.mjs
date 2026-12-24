@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {spawnSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {basename} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -117,14 +117,15 @@ function specialize(type,slots,at){
   return result;
 }
 
-export function library(doc,specializations={}){
+export function library(doc,specializations={},observe=false){
   const graph=coreGraph(doc), root=doc.modules.at(-1);
   const namespace=ident(basename(root.path,".lisp"),root.path);
   const rows=[], ids=new Map(), defs=new Map(), families=new Map();
   function append(id,kind=""){
     if(ids.has(id)) return ids.get(id);
     const n=graph.get(id);
-    if(n.type && ["Action","SyntaxOp","Quote","Schema","Entry","Reference"].includes(n.tag))
+    if(!observe&&n.type?.tag==="Variadic") throw Error(`${n.at}: unsupported variadic library function`);
+    if(n.type && ((!observe&&n.tag==="Action")||["SyntaxOp","Quote","Schema","Entry","Reference"].includes(n.tag)))
       throw Error(`${n.at}: unsupported ${n.tag} in pure library`);
     const children=n.children.map(c=>append(c));
     const slot=rows.length;
@@ -136,7 +137,7 @@ export function library(doc,specializations={}){
   let constants=false;
   for(const s of doc.steps){
     const n=graph.get(s.id);
-    if(!["Define","Signature","TypeDecl"].includes(s.kind)) throw Error(`${n.at}: unsupported ${s.kind} in library`);
+    if(!observe&&!["Define","Signature","TypeDecl"].includes(s.kind)) throw Error(`${n.at}: unsupported ${s.kind} in library`);
     const slot=append(s.id,s.kind);
     if(s.kind==="TypeDecl"){
       const body=graph.get(n.children[2]);
@@ -157,7 +158,7 @@ export function library(doc,specializations={}){
   const {codec,declarations}=boundary(families);
   let binary=false;
   const exports=[];
-  for(const [name,key] of Object.entries(root.exports)){
+  for(const [name,key] of Object.entries(observe?{}:root.exports)){
     const def=defs.get(key);
     if(!def) continue; // compile-time names (forms and types)
     const {n,slot,lambda}=def;
@@ -187,7 +188,8 @@ pub fn ${label}_with_limits(${[...params,"limits: Option<Limits>"].join(", ")}) 
     ${result.unpack}(budget.versions, output)?
 }`);
   }
-  if(!exports.length) throw Error(`${root.path}: no callable exports`);
+  if(!exports.length&&!observe) throw Error(`${root.path}: no callable exports`);
+  if(observe&&doc.steps.at(-1)?.kind!=="Expression") throw Error(`${root.path}: missing result expression`);
   if(binary) declarations.push(`pub enum IntBinary { Add, Subtract, Multiply, Divide }
 priv fn pack_binary(op: IntBinary) -> Item {
     match op {
@@ -195,7 +197,9 @@ priv fn pack_binary(op: IntBinary) -> Item {
         .Multiply => primitive(2, "*"), .Divide => primitive(3, "quot")
     }
 }`);
-  const source=execFileSync("./forma",["emit-blood-library"],{input:JSON.stringify(rows),encoding:"utf8",maxBuffer:32<<20});
+  const out=spawnSync("./forma",["emit-blood-library"],{input:JSON.stringify(rows),encoding:"utf8",maxBuffer:32<<20});
+  if(out.status!==0) throw out.error??Error(out.stderr.trim()||`emitter terminated: ${out.signal}`);
+  const source=out.stdout;
   return [source.replace("namespace compiled",`namespace compiled.${namespace}`),
     ...declarations,...exports].join("\n\n");
 }

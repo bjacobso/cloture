@@ -1,5 +1,29 @@
 # Generated agreement checks
 
+## Comparing the two compilers
+
+After `node scripts/gate.mjs` and `npm ci --prefix backends/effect
+--ignore-scripts`, run `node bench/targets.mjs`. This checks all successful
+portable fixtures and one seed-1 draw per EV-4 and EV-6 rule in each suite.
+It deletes each temporary source after getting the interpreter value and
+the checked export. Blood exposes a no-argument `observe` function for
+these closed programs; a separate host calls the compiled modules in
+batches. Generated TypeScript must pass strict checking and the escape
+scan before import. Both backends also receive a private copy of the
+arithmetic case with one generated operand changed. The comparator must
+catch both differences.
+
+The report counts the first located unsupported construct per target
+and lists the affected cases. Compiler crashes, TypeScript errors and
+value disagreements fail the run. A program supported by only one
+backend still runs against the interpreter. Library checks are counted
+separately: the Effect runner compares supported exports with the Wasm
+session, and the [Blood host](../backends/blood/README.md) exercises the
+five reference libraries. `--programs-only` omits the native rebuild and
+Blood library suite, which `gate.mjs --full` already runs separately.
+
+## Interpreter agreement
+
 Run `node scripts/gate.mjs --full` to build both session adapters and
 exercise the short checks, then:
 

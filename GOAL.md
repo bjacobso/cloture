@@ -104,7 +104,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **BACK-3. An Effect TypeScript backend. Finding.** [45 goldens and limitations](findings/0014-effect.md). `node backends/effect/verify.mjs` passed strict compilation, escape checks, runtime comparisons and located rejections with Effect 4.2.2.
 
-- [ ] **BACK-4. Three-way agreement.** One command, `node bench/targets.mjs`, runs the conformance successes, the EV-4 and EV-6 generated programs and every library's checks on the interpreter, the Blood library and the generated TypeScript, and compares observations. **Accept:** it is part of `gate.mjs --full`; each unsupported construct is listed per target with a count; a planted fault in each backend is caught.
+- [x] **BACK-4. Three-way agreement.** `node bench/targets.mjs` matched 125 Blood and 85 Effect cases out of 129, 84 on both, and caught both planted faults. [Coverage and reproduction](bench/README.md). Full gate includes program and library checks.
 
 - [ ] **DATA-1. JSON as a value.** `preludes/json.lisp`: a `Json` tagged type, a parser with located errors, a printer, a canonical printer with sorted keys in compact and indented forms, and lookup and update by path. **Accept:** round trips over a seeded corpus including deep nesting, escapes, large integers and non-ASCII text; canonical output is byte-identical on the interpreter and both targets; malformed input yields an error value with line and column.
 
@@ -285,7 +285,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; five Blood libraries passed seven host tests and 83,525 money/date comparisons; 45 Effect goldens passed | Three-way comparison |
+| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; five Blood libraries passed seven host tests and 83,525 money/date comparisons; 45 Effect goldens passed; 84/129 programs matched on both targets | Effect supports lending; dictionary, text, days and money remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

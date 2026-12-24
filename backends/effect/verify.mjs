@@ -16,7 +16,8 @@ R1.comment R1.string B1.lexical B1.shadow B1.sequential B1.recursion B2.branch N
 N1.truncate D2.map D2.fork T2.signature A1.required A1.explicit A1.omitted A1.wrapped
 T3.optional T3.nullable T4.payload T3.false E1.inert E1.provide E2.await E2.release-order
 E2.body-first E2.recover E2.resource D1.immutable D1.snapshots`.split(/\s+/);
-function show(v){
+export function show(v){
+  if(typeof v==="function") return "#<function>";
   if(v===null) return "nil";
   if(Effect.isEffect(v)) return "#<effect>";
   if(Option.isOption(v)) return Option.isNone(v)?"(None)":`(Some ${show(v.value)})`;
@@ -25,7 +26,7 @@ function show(v){
   if(typeof v==="object") return `{${Object.entries(v).map(([k,x])=>`:${k} ${show(x)}`).join(" ")}}`;
   return String(v);
 }
-function check(files){
+export function check(files){
   const program=ts.createProgram(files,{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.NodeNext,
     strict:true,exactOptionalPropertyTypes:true,skipLibCheck:true,noEmit:true,types:[]});
   const diagnostics=ts.getPreEmitDiagnostics(program);
@@ -46,6 +47,7 @@ function check(files){
     visit(file);
   }
 }
+if(import.meta.main){
 const dir=mkdtempSync("build/effect-"), file=`${dir}/input.lisp`, outputs=new Map();
 const run=(cmd,path)=>execFileSync("./forma",[cmd,path],{encoding:"utf8"}).trimEnd();
 const core=path=>JSON.parse(run("emit-core",path));
@@ -105,3 +107,4 @@ try{
   }
   console.log(`${outputs.size} exact Effect goldens, strict tsc, escape scan, runtime values and located rejections passed`);
 }finally{rmSync(dir,{recursive:true,force:true});}
+}

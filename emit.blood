@@ -13,7 +13,7 @@ priv fn standalone_header(boxed: bool, library: bool) -> str {
             pub temporary_bytes: u64 = 18446744073709551615
             pub depth: u64 = 128
             output_bytes: u64 = 1048576
-            requests: u64 = 0
+            requests: u64 = 10000
         }
         priv struct Budget { limits: Limits, versions: Vec<Version> = [], sharing: bool = true, metered: bool = false }
         priv fn integer(n: i64) -> i64 { n }
@@ -564,6 +564,21 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
     }
     if library {
         src.push(emit_dispatch(globals))
+        if found {
+            if globals.runs_effects { src.push(effect_runtime(globals)) }
+            src.push("""
+
+            pub fn observe() -> str fails { Problem } {
+                let budget = Budget { limits: Limits {} }
+                let cancel = Atomic.new<bool>(false)
+                let item = entry(0, cancel, mut budget)?
+                let writer = ItemWriter {}
+                display(mut writer, mut budget, cancel, $final_site, item)?
+                writer.value
+            }
+            """)
+            return src
+        }
         src.push("\npriv fn initialize(cancel: Atomic<bool>, mut budget: Budget) -> Map<u64, Item> fails { Problem } {\n")
         src.push("let depth: u64 = 0\n")
         if globals.constants.len() == 0 { startup.push("let values: Map<u64, Item> = Map.new()\n") }
