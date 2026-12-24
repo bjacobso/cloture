@@ -54,3 +54,16 @@ Every decision is still unimplemented. `scan.lisp` exposes the raw row
 as Unicode scalar values, including the quoted comma, for the future parser.
 `reasons.lisp` ranks the expected reasons by number of affected journeys.
 Ties retain first appearance order.
+
+`policy.lisp` names each role, employee and immediate manager. An empty
+manager ends the reporting chain. Each category declares its three cent
+amounts followed by `"auto"` or the final reviewer role. Keep the organization
+and category vectors inline: expansion checks literal role references and
+duplicate category names before evaluation. The declarations do not check
+manager cycles or whether a role is reachable from every employee.
+
+```sh
+./forma trace examples/expenses/policy.lisp
+./forma emit-json examples/expenses/policy.lisp
+node bench/expense-policy.mjs
+```

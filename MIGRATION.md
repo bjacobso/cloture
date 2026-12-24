@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-5. `./forma emit-json examples/expenses/policy.lisp`
+exports three people and two categories. `node bench/expense-policy.mjs`
+compared native and Wasm and checked bad limit 12:24, unknown approval
+role 13:44, duplicate name 13:16 and unknown employee role 8:22 with
+native `./forma trace` ancestry. Validation needs inline role and category
+vectors; it does not establish reachability or acyclicity. `wc -l
+preludes/{org,expenses}.lisp examples/expenses/policy.lisp bench/expense-policy.mjs`
+gives 31, 33, 14 and 49. No Blood changes. `node scripts/gate.mjs`
+passed before and after (213 per target); `node bench/expenses.mjs`
+and `node bench/lending.mjs` passed.
+
 2026-12-24 · APP-4. `./forma run examples/expenses/summary.lisp` shows
 Ada's `18.00` on `2024-10-04`. After `node scripts/build-native.mjs`,
 `python3 bench/money-days.py` compared native Forma with Python integer
