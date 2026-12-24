@@ -92,10 +92,19 @@ try{
   try{
     const path=join(jsonDir,"json.ts");
     writeFileSync(path,await moduleText(core("preludes/json.lisp")));
+    writeFileSync(file,`(export both)
+      (define pick [x] x.value)
+      (define both [n] [(pick {:value (+ n 1) :extra false})
+                        (if (pick {:kind "b" :value true}) n 0)])`);
+    const multi=join(jsonDir,"multi.ts");
+    writeFileSync(multi,await moduleText(core(file),true));
+    writeFileSync(file,"(export id) (define id [x] x)");
+    assert.throws(()=>generate(core(file),true),/input\.lisp:1:\d+: unsupported Effect target: type var/);
     writeFileSync(file,'(str "value:" (str -42 true))');
     const scalarPath=join(jsonDir,"string.ts");
     writeFileSync(scalarPath,await moduleText(core(file)));
-    check([path,scalarPath]);
+    check([path,scalarPath,multi]);
+    assert.deepEqual((await import(pathToFileURL(multi))).both(3n),[4n,3n]);
     assert.equal(JSON.stringify((await import(pathToFileURL(scalarPath))).result),run("run",file));
     writeFileSync(file,'(str "value:" [1 2])');
     assert.throws(()=>generate(core(file)),/input\.lisp:1:1: unsupported Effect target: str operand/);

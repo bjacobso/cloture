@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-5a. `node scripts/gate.mjs`, `node backends/effect/verify.mjs`
+and `node bench/targets.mjs --programs-only` passed. Effect `--library`
+specializes reachable internal functions from checked references and
+preserves eager initialization. One helper was checked at two different
+record shapes. Text, money and days passed fixed examples; lending
+matched both policies. Generic public signatures still fail at the
+definition, and each helper is capped at 64 instances. The program
+comparison remains 133 Blood, 93 Effect and 92 on both out of 137.
+
 2026-12-24 · DATA-2. [Digest experiment](findings/0015-digests.md).
 `node bench/digest-cost.mjs` exhausted default budgets before the Forma
 schedule completed for 1 KiB, 1 MiB and 16 MiB. The UTF-8 `sha256`

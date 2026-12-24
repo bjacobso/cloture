@@ -186,6 +186,21 @@ npm ci --prefix backends/effect --ignore-scripts
 node backends/effect/verify.mjs
 ```
 
+For a pure library, `--library` emits the concrete exports and the
+functions they call. It uses the checked type of each reference to
+specialize internal helpers, including helpers whose arguments have
+extra record fields. It keeps eager definitions in evaluation order.
+
+```sh
+./forma emit-core examples/expenses/decide.lisp > build/decide.json
+mkdir -p backends/effect/build
+node backends/effect/generate.ts --library < build/decide.json > backends/effect/build/decide.ts
+```
+
+Public signatures must be concrete. Directly exporting the generic
+dictionary still produces a located error. One helper may have up to
+64 concrete function signatures. The default mode emits whole programs.
+
 `node bench/targets.mjs` runs the [cross-target checks](bench/README.md)
 after the ordinary gate has built the CLI and Wasm session. It lists each
 backend's unsupported cases and checks that two planted faults are caught.

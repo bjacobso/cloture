@@ -12,7 +12,45 @@ function identifier(s:string,n:Node){
   return /^[a-zA-Z][a-zA-Z0-9_]*$/.test(id)?id:reject(n,s);
 }
 
-export function generate(doc:Document):string{
+// Match a checked definition's quantified variables against its checked
+// use. Rows are unordered and their unused fields instantiate the row tail.
+function instance(pattern:Ty,actual:Ty,site:Node){
+  const bindings=new Map<number,Ty>();
+  function row(t:Ty):Ty[]{
+    return t.tag==="Record"?t.parts.flatMap(row):[t];
+  }
+  function bind(p:Ty,a:Ty){
+    if(p.tag==="var"&&p.variable!==undefined){
+      const previous=bindings.get(p.variable);
+      if(previous) bind(previous,a);
+      else bindings.set(p.variable,a);
+      return;
+    }
+    if(p.tag!==a.tag) reject(site,"inconsistent checked instance");
+    if(p.tag==="Record"){
+      const remaining=row(a), wanted=row(p);
+      for(const f of wanted.filter(t=>t.tag==="Field")){
+        const index=remaining.findIndex(g=>g.parts[0]?.tag===f.parts[0].tag);
+        if(index<0) reject(site,"missing instance field");
+        bind(f,remaining.splice(index,1)[0]);
+      }
+      const tails=wanted.filter(t=>t.tag!=="Field");
+      if(tails.length===1) bind(tails[0],{tag:"Record",parts:remaining});
+      else if(tails.length||remaining.length) reject(site,"inconsistent record instance");
+      return;
+    }
+    if(p.parts.length!==a.parts.length) reject(site,"inconsistent instance arity");
+    p.parts.forEach((part,i)=>bind(part,a.parts[i]));
+  }
+  bind(pattern,actual);
+  function apply(t:Ty):Ty{
+    if(t.tag==="var"&&t.variable!==undefined) return bindings.get(t.variable)??t;
+    return {...t,parts:t.parts.map(apply)};
+  }
+  return apply;
+}
+
+export function generate(doc:Document,library=false):string{
   if(doc.format!=="forma-core/v1") throw Error("expected forma-core/v1");
   const nodes=new Map(doc.nodes.map(n=>[n.id,n]));
   function node(id:number){
@@ -21,7 +59,8 @@ export function generate(doc:Document):string{
     return n;
   }
   const children=(n:Node)=>n.children.map(node);
-  const ty=(n:Node)=>n.type??reject(n,"missing type");
+  let specialize=(t:Ty)=>t;
+  const ty=(n:Node)=>specialize(n.type??reject(n,"missing type"));
   const declarations:string[]=[], code:string[]=[];
   const aliases=new Map<string,string>(), records=new Map<string,string>();
   const errors=new Set<string>(), tagged=new Set<string>();
@@ -177,6 +216,10 @@ export function generate(doc:Document):string{
         helpers.add("int");return `int((${x}) ${key==="quot"?"/":key} (${y}))`;
       case "<":case "<=":case ">":case ">=":return `((${x}) ${key} (${y}))`;
       case "=":
+        if(ty(args[0]).tag==="Vector"&&["String","Int","Bool","Unit"].includes(ty(args[0]).parts[0].tag)){
+          helpers.add("vectorEqual");
+          return `vectorEqual(${x}, ${y})`;
+        }
         if(!["String","Int","Bool","Unit"].includes(ty(args[0]).tag)) reject(n,"structural equality");
         return `Object.is(${x}, ${y})`;
       case "not":return `!(${x})`;
@@ -200,6 +243,7 @@ export function generate(doc:Document):string{
         return `nth(${x}, ${key==="first"?"0n":y})`;
       case "reduce":return `(${z}).reduce(${x}, ${y})`;
       case "conj":return `[...${x}, ${y}]`;
+      case "reverse":return `[...${x}].reverse()`;
       case "count":return `BigInt((${x}).length)`;
       case "map":case "filter":return `(${y}).${key}(${x})`;
       default:return reject(n,key);
@@ -215,7 +259,7 @@ export function generate(doc:Document):string{
       case "Unit":return "null";
       case "Lookup":
         if(ctors.has(n.text)||operations.has(n.text)) reject(n,"first-class constructor or operation");
-        if(n.binding!==undefined) return local(n);
+        if(n.binding!==undefined) return library&&definitions.has(n.binding)?use(n.binding,ty(n),n):local(n);
         if(["+","-","*","quot"].includes(n.text)){
           helpers.add("int");
           return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
@@ -261,7 +305,44 @@ export function generate(doc:Document):string{
       default:return reject(n,n.tag);
     }
   }
-  for(const [i,s] of doc.steps.entries()){
+  const definitions=new Map<number,Node>();
+  const instances=new Map<number,Map<string,{name:string,body:string}>>();
+  const exported=new Set(Object.values(doc.modules.at(-1)?.exports??{}));
+  function use(id:number,actual:Ty,site:Node):string{
+    const def=definitions.get(id)??reject(site,"missing definition");
+    const variants=instances.get(id)??new Map<string,{name:string,body:string}>();
+    instances.set(id,variants);
+    const signature=type(actual,site);
+    const known=variants.get(signature);
+    if(known) return known.name;
+    const value=children(def)[2];
+    if(variants.size&&value.tag!=="Lambda") reject(site,"polymorphic eager value");
+    if(variants.size>=64) reject(site,"too many function instances");
+    const variant={name:`v${id}_${variants.size}`,body:""};
+    variants.set(signature,variant);
+    const saved=specialize;
+    specialize=instance(def.type??reject(def,"missing definition type"),actual,site);
+    try{variant.body=`const ${variant.name}: ${signature} = ${expr(value)};`;}
+    finally{specialize=saved;}
+    return variant.name;
+  }
+  if(library){
+    for(const step of doc.steps){
+      const n=node(step.id);
+      if(step.kind==="Define") definitions.set(children(n)[1].id,n);
+      else if(step.kind==="TypeDecl") declare(n);
+      else if(step.kind!=="Signature") reject(n,`${step.kind} in pure library`);
+    }
+    for(const [id,def] of definitions){
+      const [,key,value]=children(def);
+      if(exported.has(key.text)||value.tag!=="Lambda")
+        aliases.set(key.text,use(id,ty(def),def));
+    }
+    for(const id of definitions.keys()){
+      for(const entry of instances.get(id)?.values()??[]) code.push(entry.body);
+    }
+    if(![...exported].some(key=>aliases.has(key))) reject(node(doc.steps[0].id),"missing value exports");
+  }else for(const [i,s] of doc.steps.entries()){
     const n=node(s.id), [,key,value]=children(n);
     switch(s.kind){
       case "Signature":break;
@@ -280,6 +361,9 @@ export function generate(doc:Document):string{
     if(aliases.has(key)) code.push(`export { ${aliases.get(key)} as ${identifier(name,node(doc.steps[0].id))} };`);
   }
   if(helpers.has("int")) declarations.push(`function int(n: bigint) { if (BigInt.asIntN(64, n) !== n) throw RangeError("integer overflow"); return n; }`);
+  if(helpers.has("vectorEqual")) declarations.push(`function vectorEqual<T>(xs: ReadonlyArray<T>, ys: ReadonlyArray<T>): boolean {
+    return xs.length === ys.length && xs.every((x, i) => Object.is(x, ys[i]));
+  }`);
   if(helpers.has("nth")) declarations.push(`function nth<T>(xs: ReadonlyArray<T>, i: bigint): T { if (i < 0n || i >= BigInt(xs.length)) throw RangeError("index out of bounds"); return xs[Number(i)]; }`);
   if(code.some(s=>s.includes("fallback("))) declarations.push(`function fallback<T>(x: T | null, y: T): T { return x ?? y; }`);
   for(const family of needsSchema){
@@ -305,9 +389,9 @@ export function generate(doc:Document):string{
   return imports.length?`import { ${imports.join(", ")} } from "effect";\n${body}`:body;
 }
 
-export const moduleText=(doc:Document)=>format(generate(doc),{parser:"typescript",printWidth:100});
+export const moduleText=(doc:Document,library=false)=>format(generate(doc,library),{parser:"typescript",printWidth:100});
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
-  try{process.stdout.write(await moduleText(JSON.parse(readFileSync(0,"utf8"))));}
+  try{process.stdout.write(await moduleText(JSON.parse(readFileSync(0,"utf8")),process.argv.includes("--library")));}
   catch(e){console.error(e instanceof Error?e.message:String(e));process.exitCode=1;}
 }

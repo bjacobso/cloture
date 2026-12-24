@@ -112,9 +112,12 @@ try{
     const doc=exportFile(`preludes/${name}.lisp`);
     try{
       const file=`${tsdir}/${name}.ts`;
-      writeFileSync(file,await moduleText(doc));
+      writeFileSync(file,await moduleText(doc,true));
       libraries.push({name,file});
-    }catch(e){unsupported("Effect",`library/${name}`,e);}
+    }catch(e){
+      if(name!=="dict") throw e;
+      unsupported("Effect",`library/${name}`,e);
+    }
   }
   check([...modules,...libraries].map(c=>c.file));
   for(const c of modules){
@@ -122,7 +125,23 @@ try{
     compare("Effect",c,show(m.result));
   }
   for(const {name,file} of libraries){
+    const m=await import(pathToFileURL(file));
     if(name==="lending") await lending(file);
+    else if(name==="text"){
+      assert.deepEqual(m.split("a🙂🙂b","🙂"),["a","","b"]);
+      assert.equal(m.slice("a🙂b",1n,2n).value,"🙂");
+      assert.equal(m.parse_int("-9223372036854775808").value,-9223372036854775808n);
+      assert.equal(m.parse_int("9223372036854775808")._tag,"None");
+    }else if(name==="days"){
+      assert.equal(m.parse_day("1900-02-29").ok,false);
+      assert.equal(m.parse_day("2000-02-29").value,11016n);
+      assert.equal(m.format_day(0n),"1970-01-01");
+    }else if(name==="money"){
+      assert.equal(m.format_money(-123450n),"-1,234.50");
+      assert.equal(m.parse_money("1,234.50").value,123450n);
+      assert.equal(m.percent(-1n,50n).value,-1n);
+      assert.equal(m.sum_cents([9223372036854775807n,1n]).ok,false);
+    }
     else throw Error(`add Effect library checks for newly supported ${name}`);
   }
   for(let i=0;i<compiled.length;i+=12) batch(compiled.slice(i,i+12),i);

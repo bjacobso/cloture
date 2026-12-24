@@ -17,9 +17,10 @@ The report counts the first located unsupported construct per target
 and lists the affected cases. Compiler crashes, TypeScript errors and
 value disagreements fail the run. A program supported by only one
 backend still runs against the interpreter. Library checks are counted
-separately: the Effect runner compares supported exports with the Wasm
-session, and the [Blood host](../backends/blood/README.md) exercises the
-five reference libraries. `--programs-only` omits the native rebuild and
+separately: the Effect runner compares lending with the Wasm session
+and checks text, days and money against fixed examples. The
+[Blood host](../backends/blood/README.md) also exercises dictionaries
+and JSON. `--programs-only` omits the native rebuild and
 Blood library suite, which `gate.mjs --full` already runs separately.
 
 ## JSON agreement
