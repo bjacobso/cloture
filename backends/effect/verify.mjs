@@ -1,0 +1,107 @@
+import {execFileSync,spawnSync} from "node:child_process";
+import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from "node:fs";
+import {fileURLToPath,pathToFileURL} from "node:url";
+import {join} from "node:path";
+import assert from "node:assert/strict";
+import ts from "typescript";
+import {Effect, Option} from "effect";
+import {generate,moduleText} from "./generate.ts";
+
+const base=fileURLToPath(new URL(".",import.meta.url));
+process.chdir(join(base,"../.."));
+const fixtures=JSON.parse(readFileSync("conformance/cases.json")).cases;
+const selected=`D2.text-empty D2.text-scalars N1.leading-zero D1.order E2.payload T2.alias
+T4.nullary T4.selected E1.empty A1.explicit-none B2.compatible N1.endpoints T3.present
+R1.comment R1.string B1.lexical B1.shadow B1.sequential B1.recursion B2.branch N1.exact
+N1.truncate D2.map D2.fork T2.signature A1.required A1.explicit A1.omitted A1.wrapped
+T3.optional T3.nullable T4.payload T3.false E1.inert E1.provide E2.await E2.release-order
+E2.body-first E2.recover E2.resource D1.immutable D1.snapshots`.split(/\s+/);
+function show(v){
+  if(v===null) return "nil";
+  if(Effect.isEffect(v)) return "#<effect>";
+  if(Option.isOption(v)) return Option.isNone(v)?"(None)":`(Some ${show(v.value)})`;
+  if(typeof v==="string") return JSON.stringify(v);
+  if(Array.isArray(v)) return `[${v.map(show).join(" ")}]`;
+  if(typeof v==="object") return `{${Object.entries(v).map(([k,x])=>`:${k} ${show(x)}`).join(" ")}}`;
+  return String(v);
+}
+function check(files){
+  const program=ts.createProgram(files,{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.NodeNext,
+    strict:true,exactOptionalPropertyTypes:true,skipLibCheck:true,noEmit:true,types:[]});
+  const diagnostics=ts.getPreEmitDiagnostics(program);
+  if(diagnostics.length) throw Error(ts.formatDiagnostics(diagnostics.slice(0,10),{
+    getCanonicalFileName:x=>x,getCurrentDirectory:process.cwd,getNewLine:()=>"\n"}));
+  const checker=program.getTypeChecker();
+  for(const path of files){
+    const file=program.getSourceFile(path);
+    assert.doesNotMatch(file.text,/@ts-/);
+    function visit(n){
+      if(n.parent&&ts.isImportDeclaration(n.parent)&&n.parent.moduleSpecifier===n) return;
+      if([ts.SyntaxKind.AnyKeyword,ts.SyntaxKind.UnknownKeyword].includes(n.kind)||
+          ts.isAsExpression(n)||ts.isTypeAssertionExpression(n)||ts.isNonNullExpression(n)||
+          (ts.isExpressionNode(n)&&!ts.isPartOfTypeNode(n)&&(checker.getTypeAtLocation(n).flags&ts.TypeFlags.Any)))
+        throw Error(`${path}: escape ${n.getText(file).slice(0,120)}`);
+      ts.forEachChild(n,visit);
+    }
+    visit(file);
+  }
+}
+const dir=mkdtempSync("build/effect-"), file=`${dir}/input.lisp`, outputs=new Map();
+const run=(cmd,path)=>execFileSync("./forma",[cmd,path],{encoding:"utf8"}).trimEnd();
+const core=path=>JSON.parse(run("emit-core",path));
+async function golden(id,path,expected){
+  const code=await moduleText(core(path));
+  const value=run("run",path);
+  if(expected!==undefined) assert.equal(value,expected,id);
+  const out=join(base,"golden",`${id}.ts`);
+  if(process.argv.includes("--write")) writeFileSync(out,code);
+  assert.equal(readFileSync(out,"utf8"),code,id);
+  outputs.set(out,value);
+}
+try{
+  mkdirSync(join(base,"golden"),{recursive:true});
+  for(const id of selected){
+    const c=fixtures.find(c=>c.id===id);
+    writeFileSync(file,c.source);
+    await golden(id,file,c.expect.value);
+  }
+  await golden("handle","examples/direct-effects.lisp");
+  writeFileSync(file,"(error Oops Int) (with-resource [x (succeed 1) (fail (Oops 2))] (succeed x))");
+  await golden("failed-release",file,"#<effect>");
+  writeFileSync(file,"(error Oops Int) (fail (Oops 7))");
+  await golden("failed-action",file,"#<effect>");
+  for(const id of ["T5.family","R1.syntax","T8.packed"]){
+    writeFileSync(file,fixtures.find(c=>c.id===id).source);
+    const doc=core(file);
+    assert.throws(()=>generate(doc),/input\.lisp:\d+:\d+: unsupported Effect target/);
+  }
+  for(const c of fixtures.filter(c=>c.expect.phase&&/^E[12]\./.test(c.id))){
+    writeFileSync(file,c.source);
+    const result=spawnSync("./forma",["emit-core",file],{encoding:"utf8"});
+    assert.equal(result.status,1,c.id);
+    assert.equal(result.stdout,"");
+    assert.match(result.stderr,/input\.lisp:\d+:\d+/);
+    assert.equal(result.stderr,spawnSync("./forma",["run",file],{encoding:"utf8"}).stderr);
+  }
+  execFileSync(join(base,"node_modules/.bin/tsc"),["-p",base],{stdio:"inherit"});
+  check([...outputs.keys()]);
+  const mutant=join(base,"build","escape.ts");
+  mkdirSync(join(base,"build"),{recursive:true});
+  try{
+    for(const source of ["export const a = 1 as const;","export const a = JSON.parse('1');",
+      "export type A = unknown;","export type A = any;","export const a = (1)!;","// @ts-ignore\nexport const a=1;"]){
+      writeFileSync(mutant,source);
+      assert.throws(()=>check([mutant]),/escape|not match/);
+    }
+  }finally{rmSync(mutant,{force:true});}
+  for(const [path,expected] of outputs){
+    const {result}=await import(pathToFileURL(path));
+    assert.equal(show(result),expected,path);
+    if(path.endsWith("failed-action.ts")||path.endsWith("failed-release.ts")){
+      const failure=Effect.runSync(Effect.flip(result));
+      assert.equal(failure._tag,"Oops");
+      assert.equal(failure.value,path.endsWith("failed-action.ts")?7n:2n);
+    }
+  }
+  console.log(`${outputs.size} exact Effect goldens, strict tsc, escape scan, runtime values and located rejections passed`);
+}finally{rmSync(dir,{recursive:true,force:true});}

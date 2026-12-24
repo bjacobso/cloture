@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-3. `node backends/effect/verify.mjs` passed 45
+goldens with Effect 4.2.2, TypeScript 5.9.3 and six scanner controls.
+The original generator and conformance runner at `2bcc5dbe` informed
+the design. The gate and lending passed. [Finding 0014](findings/0014-effect.md)
+records the checked subset, failure observations and limitations.
+
 2026-12-24 · BACK-2c. `node scripts/build-native.mjs` then
 `node bench/blood-library.mjs --parity` matched 83,525 individual date
 and money observations, including 73,414 consecutive days and 10,000

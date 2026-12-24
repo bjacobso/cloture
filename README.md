@@ -158,6 +158,19 @@ The selected task and its completed state survive the edit.
 
 ![The revised heading, two completed tasks and a report showing 49 definitions reused and two rechecked](docs/live-edit.png)
 
+## Compile checked libraries
+
+`./forma emit-core FILE…` writes [checked JSON](CORE-FORMAT.md) without
+running the program. The [Blood library emitter](backends/blood/README.md)
+and [Effect TypeScript generator](findings/0014-effect.md) consume this
+graph. Each supports a subset of Forma.
+
+```sh
+npm ci --prefix backends/effect --ignore-scripts
+./forma emit-core examples/direct-effects.lisp | node backends/effect/generate.ts
+node backends/effect/verify.mjs
+```
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
@@ -169,7 +182,8 @@ node scripts/gate.mjs
 The gate builds the CLI and Wasm artifacts, runs Blood tests and lint,
 then checks native, Wasm and Python conformance. It stops at the first
 failure. Use `node scripts/gate.mjs --full` to include native and Wasm
-sessions, web, snapshots and lending. The full run also needs a C compiler,
+sessions, web, snapshots, lending and both backend suites. Install the
+Effect dependencies above first. The full run also needs a C compiler,
 `nm` and `llvm-objcopy` (`objcopy` on Linux). See the
 [native build instructions](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
 The full gate also builds and compares the macOS and browser scenes.

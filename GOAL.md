@@ -102,7 +102,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] BACK-2b. `node bench/blood-library.mjs` passed six host tests including tagged payloads and all six dictionary functions specialized to `String` keys and `Int` values.
   - [x] BACK-2c. `node bench/blood-library.mjs --parity` compared 83,525 money and date observations, 34 text assertions, 42 lending inputs under two policies and six dictionary assertions.
 
-- [ ] **BACK-3. An Effect TypeScript backend. Finding.** Write `backends/effect/` in TypeScript, reading `forma-core/v1`. Map records to `Schema.Struct` with exported types, tagged types to tagged unions, `Optional` to `Option`, declared failures to `Schema.TaggedError` classes, services to `Context.Service` classes, and actions to `Effect.Effect<A, E, R>` built with `Effect.gen`; `provide`, `handle`, `catch` and `with-resource` map to the matching Effect operations. Pin one Effect 4 version and state it. Study the original generator's shapes and its conformance design ([`effect-typescript.ts` at `2bcc5dbe`](https://github.com/bjacobso/forma/tree/2bcc5dbedfaa103e0e296d66a0f8fab737bf0da2)) before choosing your own. **Accept:** golden output for at least 30 programs covering every construct above; each passes strict `tsc` and the escape scan and is executed against the interpreter's result, including failure outcomes for the E1 and E2 fixtures; rejected constructs have negative cases; the note says which Forma features have no faithful Effect encoding, typeclasses and row-polymorphic effects in particular.
+- [x] **BACK-3. An Effect TypeScript backend. Finding.** [45 goldens and limitations](findings/0014-effect.md). `node backends/effect/verify.mjs` passed strict compilation, escape checks, runtime comparisons and located rejections with Effect 4.2.2.
 
 - [ ] **BACK-4. Three-way agreement.** One command, `node bench/targets.mjs`, runs the conformance successes, the EV-4 and EV-6 generated programs and every library's checks on the interpreter, the Blood library and the generated TypeScript, and compares observations. **Accept:** it is part of `gate.mjs --full`; each unsupported construct is listed per target with a count; a planted fault in each backend is caught.
 
@@ -285,7 +285,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; five Blood libraries passed seven host tests and 83,525 money/date comparisons | Effect backend and three-way comparison |
+| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; five Blood libraries passed seven host tests and 83,525 money/date comparisons; 45 Effect goldens passed | Three-way comparison |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
