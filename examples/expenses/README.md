@@ -34,8 +34,11 @@ Run from the repository root after building the CLI:
 ./forma emit-json examples/expenses/journeys.lisp
 ./forma run examples/expenses/run.lisp
 ./forma run examples/expenses/scan.lisp
+./forma run examples/expenses/reasons.lisp
 node bench/expenses.mjs
 ```
 
 Every decision is still unimplemented. `scan.lisp` exposes the raw row
 as Unicode scalar values, including the quoted comma, for the future parser.
+`reasons.lisp` ranks the expected reasons by number of affected journeys.
+Ties retain first appearance order.

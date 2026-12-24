@@ -11,6 +11,11 @@ assert.equal(new Set(cases.map(c => c.name)).size, cases.length);
 assert.deepEqual(report, {unimplemented:cases.length,
   results:cases.map(({name}) => ({name, status:"unimplemented"}))});
 const reasons = cases.flatMap(c => c.expected.reasons);
+const totals = new Map();
+for (const c of cases) for (const key of new Set(c.expected.reasons))
+  totals.set(key, (totals.get(key) ?? 0) + 1);
+assert.deepEqual(data("reasons"), [...totals].map(([key,value]) => ({key,value}))
+  .sort((a,b) => b.value - a.value));
 for (const reason of ["unknown-person","unknown-category","nonpositive","future-day",
   "closed-project","line-limit","monthly-cap","missing-project","missing-receipt","invalid-amount"])
   assert.ok(reasons.includes(reason), reason);

@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-3. `./forma check examples/expenses/reasons.lisp`
+first failed to find `dict.lisp`; the completed tally infers its types.
+`node bench/expenses.mjs` verified counts and tie order. [Measurements](findings/0011-keyed-collections.md)
+from `node bench/keyed.mjs` show 1,000 unique insertions exceed a million
+steps and all 100,000-entry operations hit limits. No primitive added.
+`wc -l preludes/{dict,set,sequence}.lisp examples/expenses/reasons.lisp
+bench/keyed.mjs` gives 30, 6, 64 (+17), 10 and 91; five more test lines in
+`bench/expenses.mjs`. `node scripts/gate.mjs` passed before and after
+(213 per target), `./forma run examples/sequence.lisp` returned twelve
+true values, `node bench/lending.mjs` retained 3/42, and `node
+experiments/web/verify.mjs`, `node experiments/web/snapshots.mjs` and
+`node bench/revision-memory.mjs 60` passed.
+
 2026-12-24 · APP-2b. [Text finding](findings/0010-text.md). The new
 `matches` first failed at `tasks.lisp:13:8` with unbound `index-of`.
 `node bench/text.mjs` passed 37 cases per Blood target. `wc -l
