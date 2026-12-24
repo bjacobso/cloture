@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9d. `node scripts/gate.mjs --full` includes an insertion
+in the middle of a file and a duplicate-name attempt in `bench/revisions.json`.
+The revision index maps names to the previous form and signature, so
+shifting later declarations no longer makes their source appear changed.
+Duplicate bindings are sent to the full checker for located diagnostics.
+
 2026-12-24 · LIVE-9c. In `./forma repl` enter `(define divisor 2)`,
 `(define quotient (quot 12 divisor))`, `(define answer (+ quotient 1))`,
 `(define other 7)` and `(define divisor 3)`. `:changes` showed one reuse

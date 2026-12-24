@@ -74,14 +74,15 @@ priv fn live_definitions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
 }
 
 priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64>,
-                 mut budget: Budget) -> Set<u64> needs { Checkpoint } fails { Problem } {
+                 previous: Map<str,u64>, mut budget: Budget) -> Set<u64> needs { Checkpoint } fails { Problem } {
     let positions: Map<str,u64> = Map.new()
     let graph = Callers {}
     let queue: Vec<u64> = []
     let dirty: Set<u64> = Set.new()
     for i in 0..roots.len() {
         positions.insert(file.names[i].clone(), i)
-        if old.forms[i] != file.forms[i] || old.signatures[i] != file.signatures[i] {
+        let prior = previous.lookup(file.names[i]) ?? old.names.len()
+        if prior == old.names.len() || old.forms[prior] != file.forms[i] || old.signatures[prior] != file.signatures[i] {
             queue.push(i)
             let _ = dirty.insert(i)
         }
@@ -139,20 +140,30 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let definitions: Vec<u64> = []
     let annotations: Vec<Option<u64>> = []
     let pure = live_definitions(pending.session.nodes, roots, mut file, mut definitions, mut annotations)
+    scratch(mut budget.temporary_bytes, old.names.len() + file.names.len(), 96, path, "revision index")?
+    let previous: Map<str,u64> = Map.new()
+    for i in 0..old.names.len() { previous.insert(old.names[i].clone(), i) }
     let reason = ""
     if !pure { file.names = []; reason = "unsupported declaration or expression" }
-    else if old.revision == 0 { reason = "initial file" }
-    else if old.path != path || old.names.len() != file.names.len() { reason = "file or declarations changed" }
+    else if old.names.len() == 0 { reason = "no reusable definitions" }
+    else if old.path != path { reason = "file changed" }
     else {
-        for i in 0..file.names.len() {
-            if old.names[i] != file.names[i] { reason = "binding order changed"; break }
+        let seen: Set<str> = Set.new()
+        let next: u64 = 0
+        for key in file.names {
+            if !seen.insert(key.clone()) { reason = "duplicate binding"; break }
+            if previous.lookup(key) is .Some(index) {
+                if index != next { reason = "binding order changed"; break }
+                next += 1
+            }
         }
+        if next != old.names.len() && reason.is_empty() { reason = "binding removed" }
     }
     let work: Vec<u64> = []
     let names: Vec<str> = []
     let reused: Vec<str> = []
     if reason.is_empty() {
-        let dirty = affected(old, file, pending.session.nodes, definitions, mut budget)?
+        let dirty = affected(old, file, pending.session.nodes, definitions, previous, mut budget)?
         for i in 0..definitions.len() {
             let key = file.names[i]
             if !dirty.contains(i) { reused.push(key.clone()); continue }
