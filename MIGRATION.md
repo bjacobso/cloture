@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-1. `node bench/expenses.mjs` checked and loaded 21
+independent cases. `./forma run examples/expenses/run.lisp` lists all 21
+as unimplemented. No policy or parser runs yet. `wc -l examples/expenses/*.lisp
+bench/expenses.mjs` gives 55 lines of fixtures, five of runner and 20 of
+host tests; application logic, library and Blood deltas from `3308559` are
+zero. `node scripts/gate.mjs` passed before and after (207/207 per target);
+`node bench/lending.mjs` retained 3/42 changes and replay.
+
 2026-12-24 · EV-8. `node bench/first-contact.mjs` reproduced 171/192
 matches on the original draft. The [finding](findings/0009-first-contact.md)
 links the frozen implementation and 35 logged questions. Clarified

@@ -1,0 +1,39 @@
+# Expense desk
+
+Ada files meals and travel for a project. Bea manages Ada. Cy, the director,
+manages Bea. Meals can be approved automatically. Travel goes up the reporting
+chain to the director, starting with the claimant's immediate manager.
+
+| Category | Line limit | Receipt required from | Monthly cap |
+| --- | ---: | ---: | ---: |
+| meals | 5,000 | 2,500 | 20,000 |
+| travel | 50,000 | 10,000 | 150,000 |
+
+All amounts are integer cents. Each journey starts independently with the
+claimant's prior spend in that category for the expense month. The host
+supplies today's day number (days since 1970-01-01). Equal limits pass and
+receipts are required at the threshold. An approval increases spend; other
+outcomes leave it unchanged.
+
+Collect all applicable reasons in order: unknown person, unknown category,
+nonpositive amount, future day, closed project, line limit, monthly cap,
+missing project, missing receipt. The first seven reject the claim. Missing
+information alone leaves it incomplete. An empty project means the fact
+was unavailable. A closed project explicitly fails the policy.
+
+The route lists reviewers in order, with the next approver first. Only
+reviewable claims have a route. The import example supplies a raw row in
+person, category, date, amount, receipt, project order. Unsupported currency
+notation produces an import error before policy evaluation. No rows means
+no decisions.
+
+Run from the repository root after building the CLI:
+
+```sh
+./forma check examples/expenses/journeys.lisp
+./forma emit-json examples/expenses/journeys.lisp
+./forma run examples/expenses/run.lisp
+node bench/expenses.mjs
+```
+
+APP-1 records expectations only. Every case is explicitly unimplemented.
