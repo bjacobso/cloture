@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "modules", "steps", "nodes"],
+  "properties": {
+    "format": {"const": "forma-core/v1"},
+    "modules": {"type": "array", "minItems": 1, "items": {
+      "type": "object", "additionalProperties": false, "required": ["path", "exports"],
+      "properties": {
+        "path": {"$ref": "#/definitions/name"},
+        "exports": {"type": "object", "additionalProperties": {"$ref": "#/definitions/name"}}
+      }
+    }},
+    "steps": {"type": "array", "items": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "groupEnd"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "kind": {"enum": ["Signature","TypeDecl","Service","Define","Expression","Class","Instance"]},
+        "groupEnd": {"$ref": "#/definitions/id"}
+      }
+    }},
+    "nodes": {"type": "array", "items": {"$ref": "#/definitions/node"}}
+  },
+  "definitions": {
+    "id": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+    "name": {"type": "string", "minLength": 1},
+    "type": {
+      "type": "object", "additionalProperties": false, "required": ["tag","parts"],
+      "properties": {
+        "tag": {"$ref": "#/definitions/name"},
+        "variable": {"$ref": "#/definitions/id"},
+        "parts": {"type": "array", "items": {"$ref": "#/definitions/type"}}
+      }
+    },
+    "frame": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name","definition","invocation","arguments"],
+      "properties": {
+        "name": {"$ref": "#/definitions/name"},
+        "definition": {"$ref": "#/definitions/name"},
+        "invocation": {"$ref": "#/definitions/name"},
+        "arguments": {"type": "array", "items": {"type":"string"}}
+      }
+    },
+    "node": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id","tag","text","children","optional","at","authored","frames","type"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "tag": {"enum": ["Unit","Boolean","Number","Text","Keyword","Lookup","Vector","Record",
+          "Lambda","Let","If","Match","Ascribe","Quote","Symbol","Schema","Reference","Entry",
+          "SyntaxOp","Action","Call","Invalid"]},
+        "text": {"type": "string"},
+        "children": {"type": "array", "items": {"$ref": "#/definitions/id"}},
+        "optional": {"type": "array", "items": {"type": "string"}},
+        "at": {"$ref": "#/definitions/name"},
+        "authored": {"$ref": "#/definitions/name"},
+        "frames": {"type": "array", "items": {"$ref": "#/definitions/frame"}},
+        "type": {"anyOf": [{"type":"null"},{"$ref":"#/definitions/type"}]}
+      }
+    }
+  }
+}

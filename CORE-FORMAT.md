@@ -1,0 +1,69 @@
+# Forma checked core · `forma-core/v1`
+
+`./forma emit-core [prelude.lisp ...] program.lisp` loads modules, expands
+macros and checks the resulting program. It writes one JSON document to
+stdout. No initializer or final expression runs. On failure it exits
+nonzero with a diagnostic on stderr. The ordinary output and memory
+limits apply. For a larger program try:
+
+```sh
+FORMA_OUTPUT_BYTES=16777216 ./forma emit-core examples/expenses/run.lisp > build/report.json
+npm install --prefix build/core-tools --no-save --ignore-scripts ajv@8.17.1
+node bench/core-export.mjs
+```
+
+The [draft-07 schema](forma-core.schema.json) checks the document shape,
+required fields and closed sets of node and step tags. It rejects missing
+properties and invalid tags. A structurally valid edit, such as replacing
+one integer with another, can still describe a valid program. Schema
+validation does not authenticate a document.
+
+## Graph
+
+`modules` lists dependencies before importers. Each `path` names a file;
+`exports` maps public spellings to linked identities. Import aliases
+resolve to their targets. `M#` and `L#` identities belong to this artifact.
+`steps` gives execution order. Each `id` selects a root in `nodes`.
+`groupEnd` is zero for an independent step, otherwise the inclusive
+zero-based end of a recursive definition group.
+
+| Step | Meaning |
+| --- | --- |
+| `Signature` | Signature for the following definition, including the compatible `:` declaration |
+| `TypeDecl` | Alias, tagged family, indexed constructor or declared error; children retain the header and body |
+| `Class`, `Instance` | Class parameters and method signatures, or instance head, constraints and implementations |
+| `Service` | Service and operation signatures |
+| `Define` | Head, linked binding name, initializer. Function shorthand has a `Lambda` initializer. |
+| `Expression` | Evaluate in sequence; the final expression supplies the program result |
+
+Node IDs are sparse nonnegative integers. Resolve `children` by ID in
+order, preserving shared subtrees. Only nodes reachable from steps are
+included. The step kind determines the meaning of a declaration root.
+`at` is the lowered site and `authored` the original site. Locations end
+in `:line:column` with one-based UTF-8 byte columns. `frames` records
+expansion ancestry from outer to inner with definition, invocation and
+argument sites. Form and macro invocations, templates, computed literals
+and syntax transformations contribute expanded nodes and frames.
+
+| Node tag | Payload or children |
+| --- | --- |
+| `Unit`, `Boolean`, `Number`, `Keyword` | Token in `text`; preserve decimal integers exactly |
+| `Text` | One leading quote marker followed by the decoded string, without a closing marker |
+| `Lookup` | Linked name or primitive spelling |
+| `Vector`, `Record` | Elements or alternating literal keys and values. `optional` carries checked optional field elaboration. |
+| `Lambda`, `Let` | Head, parameters or alternating names and initializers, body |
+| `If`, `Match` | Head, test and two arms, or head, subject and pattern/body pairs |
+| `Ascribe` | Head, operand and type syntax |
+| `Call` | Callee followed by arguments, including lowered field projections and constructor calls |
+| `Quote`, `Symbol`, `Schema`, `Reference`, `Entry` | Head followed by retained datum or descriptor operands |
+| `SyntaxOp`, `Action` | Child zero identifies the operation; subsequent children hold operands and clauses |
+| `Invalid` | Non-expression syntax such as an empty parameter list in a declaration. Never execute as an expression. |
+
+`type` holds a recursive `{tag, parts}` tree when the checker recorded a
+judgment. `var` includes a numeric `variable` identity. Arrow arguments
+precede the result; `Variadic` includes a rest element type. `Record`
+contains `Field` pairs and possibly a row tail. `Vector`, `Optional` and
+`Nullable` have one child. `Effect` carries success, `Errors` and `Needs`
+in that order. `Apply`, `Union`, predicates and nominal types preserve
+their child order. `null` means no recorded judgment. This draft still
+needs explicit binder and dispatch metadata before backend use.

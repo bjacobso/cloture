@@ -61,7 +61,8 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
         return 0
     }
     let tracing = args.len() > 0 && args[0] == "trace"
-    let checking = tracing || (args.len() > 0 && args[0] == "check")
+    let core_output = args.len() > 0 && args[0] == "emit-core"
+    let checking = core_output || tracing || (args.len() > 0 && args[0] == "check")
     let checked_run = args.len() > 0 && args[0] == "run"
     let contracts = args.len() > 0 && args[0] == "emit-http"
     if contracts && (args.len() != 3 || args[1] != "--manifest") {
@@ -78,7 +79,7 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     let interactive = args.len() > 0 && args[0] == "repl"
     let start: u64 = if linking { 2 } else if checking || checked_run || emitting || exporting || interactive { 1 } else { 0 }
     if args.len() == start && !interactive {
-        std.sys.Stdio.eprintln("usage: forma [check|trace|run|repl|emit-blood|emit-json] [prelude.lisp ...] program.lisp")
+        std.sys.Stdio.eprintln("usage: forma [check|trace|run|repl|emit-blood|emit-core|emit-json] [prelude.lisp ...] program.lisp")
         return 2
     }
     let app = AppPlan {}
@@ -97,13 +98,13 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     }
     let session = Session {}
     let checker = Checker {}
-    let graph = Graph { source_budget: budget, capture_costs: emitting }
+    let graph = Graph { source_budget: budget, capture_costs: emitting, track_modules: core_output }
     let last = ""
     for path in paths {
         let result = try load_file(mut graph, mut session.nodes, path, true)
         if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
     }
-    budget = graph.source_budget
+    budget = graph.source_budget.clone()
     let expansion = try expand_forms(mut session, graph.roots, mut budget)
     if expansion is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
     let .Ok(program) = expansion else { return 1 }
@@ -112,6 +113,12 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
         let result = try check_nodes(mut checker, mut session.nodes, program, mut budget)
         if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
         if result is .Ok(v) {
+            if core_output {
+                let artifact = try export_core(graph, session.nodes, v, mut budget)
+                if artifact is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                if artifact is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
+                return 0
+            }
             if tracing {
                 let report = try expansion_report(session.nodes, mut budget)
                 if report is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }

@@ -1,0 +1,108 @@
+namespace forma
+
+// Only serialize nodes reachable from checked steps. Reader and macro
+// scratch nodes share the arena but do not belong to the program.
+priv fn core_tag(core: Core) -> str {
+    match core {
+        .Unit => "Unit", .Boolean(_) => "Boolean", .Number => "Number",
+        .Text => "Text", .Keyword => "Keyword", .Lookup(_) => "Lookup",
+        .Vector => "Vector", .Record => "Record", .Lambda(_, _) => "Lambda",
+        .Let(_, _) => "Let", .If(_, _, _) => "If", .Match => "Match",
+        .Ascribe(_, _, _) => "Ascribe", .Quote => "Quote", .Symbol => "Symbol",
+        .Schema => "Schema", .Reference => "Reference", .Entry => "Entry",
+        .SyntaxOp(_) => "SyntaxOp", .Action(_) => "Action", .Call(_, _) => "Call",
+        .Invalid(_) => "Invalid"
+    }
+}
+
+priv fn step_tag(item: Item) -> str {
+    match item {
+        .Signature => "Signature", .TypeDecl(_) => "TypeDecl", .Service(_) => "Service",
+        .Define(_) => "Define", .Expression => "Expression", .Class(_) => "Class",
+        .Instance(_) => "Instance"
+    }
+}
+
+priv fn core_type(mut w: Writer, mut budget: Budget, t: Ty) fails { Problem } {
+    put(mut w, mut budget, "emit-core", "{\"tag\":")?
+    json_string(mut w, mut budget, t.tag())?
+    if t is .Variable(i) { put(mut w, mut budget, "emit-core", ",\"variable\":$i")? }
+    put(mut w, mut budget, "emit-core", ",\"parts\":[")?
+    for i in 0..t.arity() {
+        if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
+        core_type(mut w, mut budget, t.child(i))?
+    }
+    put(mut w, mut budget, "emit-core", "]}")?
+}
+
+priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, types: Map<u64, Ty>, id: u64) fails { Problem } {
+    let n = nodes[id]
+    let tag = core_tag(n.core)
+    put(mut w, mut budget, "emit-core", "{\"id\":$id,\"tag\":\"$tag\",\"text\":")?
+    json_string(mut w, mut budget, n.text)?
+    put(mut w, mut budget, "emit-core", ",\"children\":${std.json.encode(n.children)},\"optional\":${std.json.encode(n.optional)},\"at\":")?
+    json_string(mut w, mut budget, n.at)?
+    put(mut w, mut budget, "emit-core", ",\"authored\":")?
+    json_string(mut w, mut budget, authored_at(nodes, id))?
+    put(mut w, mut budget, "emit-core", ",\"frames\":[")?
+    if n.origin > 0 {
+        let parent = n.origin - 1
+        let frames = nodes[parent].children.clone()
+        frames.push(parent)
+        for i in 0..frames.len() {
+            let .Some(frame) = nodes[frames[i]].frame else { fail problem_at(n.at, "missing expansion frame", .General) }
+            if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
+            put(mut w, mut budget, "emit-core", std.json.encode(frame.get()))?
+        }
+    }
+    put(mut w, mut budget, "emit-core", "],\"type\":")?
+    if types.get_view(id) is .Some(t) { core_type(mut w, mut budget, t)? }
+    else { put(mut w, mut budget, "emit-core", "null")? }
+    put(mut w, mut budget, "emit-core", "}")?
+}
+
+priv fn export_core(graph: Graph, nodes: Vec<Node>, checked: Checked, mut budget: Budget) -> str fails { Problem } {
+    let w = Writer {}
+    put(mut w, mut budget, "emit-core", "{\"format\":\"forma-core/v1\",\"modules\":[")?
+    for i in 0..graph.modules.len() {
+        if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
+        let path = graph.modules[i].path
+        put(mut w, mut budget, "emit-core", "{\"path\":")?
+        json_string(mut w, mut budget, path)?
+        put(mut w, mut budget, "emit-core", ",\"exports\":{")?
+        let .Some(exports) = graph.exports.get_view(path) else { fail problem_at(path, "missing exports", .General) }
+        let keys = sorted_keys(exports.keys_view(), mut budget)?
+        for j in 0..keys.len() {
+            if j > 0 { put(mut w, mut budget, "emit-core", ",")? }
+            json_string(mut w, mut budget, keys[j])?
+            put(mut w, mut budget, "emit-core", ":")?
+            let .Some(key) = exports.get_view(keys[j]) else { fail problem_at(path, "missing binding", .General) }
+            json_string(mut w, mut budget, key)?
+        }
+        put(mut w, mut budget, "emit-core", "}}")?
+    }
+    put(mut w, mut budget, "emit-core", "],\"steps\":[")?
+    let ids: Vec<u64> = []
+    let seen: Set<u64> = Set.new()
+    scratch(mut budget.temporary_bytes, nodes.len(), 48, "emit-core", "graph")?
+    for i in 0..checked.steps.len() {
+        let step = checked.steps[i]
+        if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
+        let kind = step_tag(step.item)
+        put(mut w, mut budget, "emit-core", "{\"id\":${step.id},\"kind\":\"$kind\",\"groupEnd\":${step.group_end}}")?
+        if seen.insert(step.id) { ids.push(step.id) }
+    }
+    put(mut w, mut budget, "emit-core", "],\"nodes\":[")?
+    let cursor: u64 = 0
+    while cursor < ids.len() {
+        let id = ids[cursor]
+        if cursor > 0 { put(mut w, mut budget, "emit-core", ",")? }
+        core_node(mut w, mut budget, nodes, checked.types, id)?
+        for child in nodes[id].children {
+            if seen.insert(child) { ids.push(child) }
+        }
+        cursor += 1
+    }
+    put(mut w, mut budget, "emit-core", "]}")?
+    w.text
+}

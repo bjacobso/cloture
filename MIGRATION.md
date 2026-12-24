@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-1a. `node scripts/gate.mjs` passed before and after
+(128 Blood tests, 213 fixtures per implementation). `node bench/core-export.mjs`
+checked five libraries, policy origins, schema rejection and an unevaluated
+zero divisor. `FORMA_OUTPUT_BYTES=16777216 ./forma emit-core
+examples/expenses/run.lisp | wc -c` reported 1,621,243 bytes, above the
+default limit. [Format and setup](CORE-FORMAT.md). The schema checks
+structure; explicit binding and instance evidence and source-free
+evaluation remain open. Lending passed.
+
 2026-12-24 · APP-7. `./forma check examples/expenses/import.lisp` exposed
 the missing delimited library. Adapted `cd3c494` for five semicolon fields,
 optional slicing and scalar positions. `node bench/expense-import.mjs`
