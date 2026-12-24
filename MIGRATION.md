@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-3. `./forma check examples/expenses/reasons.lisp` first
+stopped at the missing dictionary. Adapted the vector libraries from
+`d62fe4e` to the 20 journeys on main. `node examples/expenses/run.mjs`
+verified the ten ranked reasons. `node bench/keyed.mjs` measured both
+targets at 10, 1,000 and 100,000 entries; [results](findings/0013-keyed-collections.md)
+include refusals at one million steps or 256 MiB. No primitive added.
+`node scripts/gate.mjs` passed before and after, as did `./forma run
+examples/sequence.lisp`, web verification, Chrome, snapshots and lending.
+
 2026-12-24 · EV-10. `node bench/reach.mjs` measured distinct sources,
 size and depth. Two runs of `node bench/faults.mjs` agreed: the seven
 suites caught 13/20 private native faults at seed 1 and 100 draws each.

@@ -1,4 +1,5 @@
 (import "../../preludes/journeys.lisp" [journey])
+(export cases)
 
 ; One independent submission per journey. The supplied day is 100.
 (define line [person category cents day receipt]

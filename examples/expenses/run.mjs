@@ -10,10 +10,17 @@ const {format, value: cases} = JSON.parse(cli("emit-json"));
 assert.equal(format, "forma-data/v1");
 assert.ok(Array.isArray(cases) && cases.length >= 16);
 assert.equal(new Set(cases.map(c => c.name)).size, cases.length);
+const totals = new Map();
 for (const {name, input, expected} of cases) {
   assert.ok(name && Array.isArray(input.lines) && typeof input.raw === "string");
   assert.ok(expected.decision && Array.isArray(expected.reasons));
   assert.equal(typeof expected.approver, "string");
+  for (const reason of new Set(expected.reasons))
+    totals.set(reason,(totals.get(reason) ?? 0)+1);
   console.log(`unimplemented: ${name}`);
 }
+const tally = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/reasons.lisp"],
+  {cwd,encoding:"utf8"}));
+assert.equal(tally.format,"forma-data/v1");
+assert.deepEqual(tally.value,[...totals].map(([key,value])=>({key,value})).sort((a,b)=>b.value-a.value));
 console.log(`${cases.length} checked journeys, ${cases.length} unimplemented`);

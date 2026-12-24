@@ -8,11 +8,14 @@ approve it. Each case in `journeys.lisp` starts fresh. Run from the repo root:
 ./forma check examples/expenses/journeys.lisp
 ./forma emit-json examples/expenses/journeys.lisp
 node examples/expenses/run.mjs
+./forma run examples/expenses/reasons.lisp
 ```
 
 The runner checks the Forma source and reads the exported cases. At this
 stage it reports each case as unimplemented. A successful exit verifies
 the data only. The policy engine and importer are still to come.
+`reasons.lisp` counts journeys by expected reason. A repeated reason
+within one journey counts once. Ties retain first appearance order.
 
 ## Sample policy
 
