@@ -65,7 +65,7 @@ pub fn link_request(mut host: Linked, key: str, site: str, arguments: Vec<Data>,
                     mut budget: Budget, cancel: Atomic<bool>) -> Event fails { Problem } {
     let args: Vec<Value> = []
     for argument in arguments { args.push(from_data(argument)?) }
-    let action = Action { kind: "request", key: key.clone(), args, at: site.clone() }
+    let action = Action { kind: .Request, key: key.clone(), args, at: site.clone() }
     provide { FlagCheckpoint(cancel) } {
         let _ = dispatch_request(mut host.dispatch, action, mut budget, cancel)?
     }

@@ -56,6 +56,7 @@ if (full) {
   stage("generated programs and core model", node, "bench/fuzz.mjs", "--model", "--seed", "1", "--count", "100");
   stage("generated standalone executables", node, "bench/fuzz.mjs", "--standalone");
   stage("standalone primitive calls and effects", node, "bench/standalone.mjs");
+  stage("linked host agreement",node,"bench/linked.mjs");
   stage("execution step boundaries", node, "bench/step-sweep.mjs");
   for (const feature of Object.keys(features)) {
     const args = ["bench/fuzz.mjs","--feature",feature,"--seed","1","--count","100"];

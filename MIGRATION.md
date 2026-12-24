@@ -29,6 +29,11 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Linked host regression. `node bench/linked.mjs` found
+that the host template still passed a string after the action enum
+conversion. With `.Request`, contracts, grants, cleanup order, journals
+and budget boundaries passed. Added this suite to the full gate.
+
 2026-12-24 · BACK-1c. `node bench/core-agreement.mjs` compared checked
 native execution to `evaluateCore` after unlinking each source. All 111
 successful fixtures and 10,000 EV-4 programs (seed 1, size 8) agreed.
