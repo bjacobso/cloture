@@ -1,0 +1,176 @@
+namespace forma
+
+@derive(std.Json)
+priv struct RpcBinding { method: str, entry: str }
+
+pub struct RpcMethod {
+    pub entry: str
+    priv signature: Ty
+    priv failures: Map<str, Ty>
+}
+
+pub struct RpcRequest { pub id: str, pub method: str, pub args: Vec<Data> }
+pub struct RpcResponse { pub id: str, pub method: str, pub reply: Reply, pub events: Vec<Event> }
+pub struct RpcPacket { pub json: str, pub events: Vec<Event> }
+
+// Only explicitly exported methods get a dispatch slot. The failure row
+// belongs to the entry after recovery, not to its underlying services.
+priv fn emit_rpc(app: AppPlan, checker: Checker) -> str fails { Problem } {
+    let seen: Set<str> = Set.new()
+    let src = ""
+    for i in 0..app.rpc.len() {
+        let binding = app.rpc[i]
+        let name = binding.method
+        let entry = binding.entry
+        let origin = app.origins.lookup(entry) ?? ""
+        if name.is_empty() || std.text.trim(name) != name || std.text.split_whitespace(name).len() != 1 {
+            fail Problem { message: "${origin}invalid RPC method name" }
+        }
+        if !seen.insert(name.clone()) { fail Problem { message: "${origin}duplicate RPC method $name" } }
+        let exported = false
+        for spec in app.entries { if spec.name == entry { exported = true } }
+        if !exported { fail Problem { message: "$name: unknown application entry $entry" } }
+        let .Some(scheme) = checker.env.lookup(entry) else { fail Problem { message: "$entry: missing signature" } }
+        let t = scheme.body
+        let output = t.child(t.arity() - 1)
+        src.push("let failures$i: Map<str, forma.Contract> = Map.new()\n")
+        for error in output.child(1).parts() {
+            let .Some(ctor) = checker.solver.constructors.lookup(error.tag()) else {
+                fail Problem { message: "$name: unknown error ${error.tag()}" }
+            }
+            if ctor.body.arity() != 2 { fail Problem { message: "$name: expected one error payload" } }
+            let payload = ctor.body.child(0)
+            linked_data(payload, name)?
+            src.push("failures$i.insert(${location(error.tag())}, ${linked_type(payload)})\n")
+        }
+        let key = location(entry)
+        src.push("let .Some(rpc$i) = entries.get_view($key) else { fail Problem { message: \"missing RPC entry\" } }\n")
+        src.push("methods.insert(${location(name)}, forma.rpc_method($key, rpc$i.signature, failures$i))\n")
+    }
+    src
+}
+
+// Check each envelope exactly once for missing, extra and repeated keys.
+priv fn rpc_fields(obj: std.json.Cursor, keys: Vec<str>) fails { Problem, std.json.Bad } {
+    let fields = obj
+    let seen: Set<str> = Set.new()
+    while fields.next_field()? is .Some(field) {
+        let key = std.json.key_str(field.key_raw)?
+        if !keys.contains(key) || !seen.insert(key.clone()) { fail Problem { message: "invalid RPC field" } }
+    }
+    if seen.len() != keys.len() { fail Problem { message: "missing RPC field" } }
+}
+
+priv fn parse_rpc_request(methods: Map<str, RpcMethod>, text: str) -> RpcRequest fails { Problem, std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes)
+    let .Some(doc) = cursor.next_doc()? else { fail Problem { message: "empty RPC request" } }
+    rpc_fields(doc, ["id", "method", "args"])?
+    let id = doc.field("id")?.as_str()?
+    let method = doc.field("method")?.as_str()?
+    let .Some(spec) = methods.get_view(method) else { fail Problem { message: "unknown RPC method $method" } }
+    let parts = spec.signature.parts()
+    let args: Vec<Data> = []
+    let items = doc.field("args")?
+    while items.next_elem()? is .Some(item) {
+        if args.len() + 1 >= parts.len() { fail Problem { message: "too many RPC arguments" } }
+        args.push(decode_json_data(parts[args.len()], item, 0)?)
+    }
+    if args.len() + 1 != parts.len() || id.is_empty() || !cursor.at_end() {
+        fail Problem { message: "invalid RPC request" }
+    }
+    RpcRequest { id, method, args }
+}
+
+priv fn parse_rpc_reply(spec: RpcMethod, request: RpcRequest, text: str) -> Reply fails { Problem, std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes)
+    let .Some(doc) = cursor.next_doc()? else { fail Problem { message: "empty RPC reply" } }
+    if doc.field("id")?.as_str()? != request.id || doc.field("method")?.as_str()? != request.method {
+        fail Problem { message: "mismatched RPC reply" }
+    }
+    let reply: Reply = if doc.get_field("success")? is .Some(value) {
+        rpc_fields(doc, ["id", "method", "success"])?
+        let parts = spec.signature.parts()
+        .Success(decode_json_data(parts[parts.len() - 1].child(0), value, 0)?)
+    } else {
+        rpc_fields(doc, ["id", "method", "failure"])?
+        let failure = doc.field("failure")?
+        rpc_fields(failure, ["name", "payload"])?
+        let name = failure.field("name")?.as_str()?
+        let .Some(ty) = spec.failures.get_view(name) else { fail Problem { message: "undeclared RPC failure" } }
+        let payload = decode_json_data(ty, failure.field("payload")?, 0)?
+        .Failure(ServiceFailure { name, payload })
+    }
+    if !cursor.at_end() { fail Problem { message: "trailing RPC data" } }
+    reply
+}
+
+priv fn rpc_input(text: str, mut limits: Budget, cancel: Atomic<bool>) fails { Problem } {
+    poll_cancel(cancel, "RPC")?
+    if text.len() > 1048576 { fail Problem { message: "RPC message exceeds 1 MiB" } }
+    scratch(mut limits.temporary_bytes, text.len(), 32, "RPC", "RPC decoding")?
+}
+
+pub fn decode_rpc_request(methods: Map<str, RpcMethod>, text: str, mut limits: Budget,
+                          cancel: Atomic<bool>) -> RpcRequest fails { Problem } {
+    rpc_input(text, mut limits, cancel)?
+    let parsed: Option<RpcRequest> = try parse_rpc_request(methods, text)
+    let .Some(request) = parsed else { fail Problem { message: "invalid RPC request" } }
+    poll_cancel(cancel, "RPC")?
+    request
+}
+
+pub fn decode_rpc_reply(spec: RpcMethod, request: RpcRequest, text: str, mut limits: Budget,
+                        cancel: Atomic<bool>) -> Reply fails { Problem } {
+    rpc_input(text, mut limits, cancel)?
+    let parsed: Option<Reply> = try parse_rpc_reply(spec, request, text)
+    let .Some(reply) = parsed else { fail Problem { message: "invalid RPC reply" } }
+    poll_cancel(cancel, "RPC")?
+    reply
+}
+
+priv fn rpc_header(id: str, method: str, mut limits: Budget, cancel: Atomic<bool>) -> Writer fails { Problem } {
+    poll_cancel(cancel, "RPC")?
+    if id.is_empty() || method.is_empty() { fail Problem { message: "expected RPC id and method" } }
+    let w = Writer {}
+    put(mut w, mut limits, "RPC", "{\"id\":")?
+    json_string(mut w, mut limits, id)?
+    put(mut w, mut limits, "RPC", ",\"method\":")?
+    json_string(mut w, mut limits, method)?
+    w
+}
+
+priv fn rpc_end(mut w: Writer, mut limits: Budget, cancel: Atomic<bool>) -> str fails { Problem } {
+    put(mut w, mut limits, "RPC", "}")?
+    if w.text.len() > 1048576 { fail Problem { message: "RPC message exceeds 1 MiB" } }
+    poll_cancel(cancel, "RPC")?
+    w.text.clone()
+}
+
+pub fn encode_rpc_request(request: RpcRequest, mut limits: Budget, cancel: Atomic<bool>) -> str fails { Problem } {
+    let w = rpc_header(request.id, request.method, mut limits, cancel)?
+    put(mut w, mut limits, "RPC", ",\"args\":[")?
+    for i in 0..request.args.len() {
+        if i > 0 { put(mut w, mut limits, "RPC", ",")? }
+        reserve_data(mut limits, request.args[i], "RPC", 0)?
+        wire_json(mut w, mut limits, from_data(request.args[i])?, Map.new())?
+    }
+    put(mut w, mut limits, "RPC", "]")?
+    rpc_end(mut w, mut limits, cancel)?
+}
+
+pub fn encode_rpc_response(response: RpcResponse, mut limits: Budget, cancel: Atomic<bool>) -> RpcPacket fails { Problem } {
+    let w = rpc_header(response.id, response.method, mut limits, cancel)?
+    if response.reply is .Success(value) {
+        put(mut w, mut limits, "RPC", ",\"success\":")?
+        wire_json(mut w, mut limits, from_data(value)?, Map.new())?
+    } else if response.reply is .Failure(error) {
+        put(mut w, mut limits, "RPC", ",\"failure\":{\"name\":")?
+        json_string(mut w, mut limits, error.name)?
+        put(mut w, mut limits, "RPC", ",\"payload\":")?
+        wire_json(mut w, mut limits, from_data(error.payload)?, Map.new())?
+        put(mut w, mut limits, "RPC", "}")?
+    }
+    RpcPacket { json: rpc_end(mut w, mut limits, cancel)?, events: response.events.clone() }
+}

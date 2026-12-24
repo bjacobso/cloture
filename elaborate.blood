@@ -1,0 +1,157 @@
+namespace forma
+
+// The descriptor is a separate checked module. Its only connection to the
+// application is a table of exported signatures. It has no runtime globals,
+// providers, or access to the application's initializers.
+@derive(std.Json)
+priv struct RouteSpec { method: str, path: str, args: Vec<str>, failures: Vec<HttpFailure> }
+@derive(std.Json)
+priv struct ToolSpec { name: str, description: str, args: Vec<str> }
+@derive(std.Json)
+priv struct EndpointSpec { entry: str, http: Vec<RouteSpec>, rpc: Vec<str>, mcp: Vec<ToolSpec> }
+
+priv fn endpoint_type() -> Ty {
+    let status = forma.checker.row([forma.checker.field_ty(forma.checker.atom(":name"), forma.checker.atom("String")), forma.checker.field_ty(forma.checker.atom(":status"), forma.checker.atom("Int"))], .None)
+    let route = forma.checker.row([forma.checker.field_ty(forma.checker.atom(":method"), forma.checker.atom("String")), forma.checker.field_ty(forma.checker.atom(":path"), forma.checker.atom("String")),
+                     forma.checker.field_ty(forma.checker.atom(":args"), forma.checker.vector_of(forma.checker.atom("String"))), forma.checker.field_ty(forma.checker.atom(":failures"), forma.checker.vector_of(status))], .None)
+    let tool = forma.checker.row([forma.checker.field_ty(forma.checker.atom(":name"), forma.checker.atom("String")), forma.checker.field_ty(forma.checker.atom(":description"), forma.checker.atom("String")),
+                    forma.checker.field_ty(forma.checker.atom(":args"), forma.checker.vector_of(forma.checker.atom("String")))], .None)
+    forma.checker.vector_of(forma.checker.row([forma.checker.field_ty(forma.checker.atom(":entry"), forma.checker.atom("EntryRef")), forma.checker.field_ty(forma.checker.atom(":http"), forma.checker.vector_of(route)),
+                   forma.checker.field_ty(forma.checker.atom(":rpc"), forma.checker.vector_of(forma.checker.atom("String"))), forma.checker.field_ty(forma.checker.atom(":mcp"), forma.checker.vector_of(tool))], .None))
+}
+
+priv struct Selection {
+    definitions: Map<str, u64> = Map.new()
+    pending: Vec<u64> = []
+    needed: Set<u64> = Set.new()
+    origins: Map<str, str> = Map.new()
+}
+
+// Visit expanded, lexically resolved code. A captured entry name is data,
+// never an edge to an executable handler. Reject effect forms even inside
+// a lambda or an untaken branch of a reachable definition.
+priv fn select_dependencies(nodes: Vec<Node>, types: Map<u64, Ty>, id: u64, mut selection: Selection, mut walk: Walk)
+    needs { Checkpoint } fails { Problem } {
+    let n = nodes[id]
+    visit(mut walk, n.at)?
+    let op = form_head(nodes, id)
+    if action_form(op) { fail problem_at(n.at, "effects forbidden during elaboration: $op", .General) }
+    if op == "F#entry" {
+        let handler = nodes[n.children[1]]
+        selection.origins.insert(handler.text.clone(), "${handler.at}: ")
+        return
+    }
+    if op == "quote" || op == "F#symbol" || op == "F#type" || op == "F#ref" { return }
+    if types.get_view(id) is .Some(t) && t is .Effect(_) {
+        fail problem_at(n.at, "effect values forbidden during elaboration", .General)
+    }
+    if op == "F#ascribe" {
+        select_dependencies(nodes, types, n.children[1], mut selection, mut walk)?
+        return
+    }
+    if n.children.len() == 0 && selection.definitions.lookup(n.text) is .Some(target) {
+        if selection.needed.insert(target) { selection.pending.push(target) }
+    }
+    for child in n.children { select_dependencies(nodes, types, child, mut selection, mut walk)? }
+}
+
+priv fn descriptor_plan(nodes: Vec<Node>, checked: Checked, d: Descriptor, mut selection: Selection,
+                        mut budget: Budget) -> Vec<Step> fails { Problem } {
+    scratch(mut budget.temporary_bytes, checked.steps.len(), 192, d.source, "descriptor selection")?
+    for step in checked.steps {
+        if step.item is .Define(key) { selection.definitions.insert(key.clone(), step.id) }
+        if step.item is .TypeDecl(ctors) {
+            for ctor in ctors { selection.definitions.insert(ctor.key.clone(), step.id) }
+        }
+    }
+    let .Some(root) = selection.definitions.lookup(d.binding) else {
+        fail Problem { message: "${d.source}: missing descriptor binding ${d.binding}" }
+    }
+    let .Some(actual) = checked.types.get_view(root) else { fail problem_at(nodes[root].at, "expected a descriptor value", .General) }
+    let solver = Solver {}
+    forma.checker.begin_solver(mut solver, budget)
+    let expected = endpoint_type()
+    provide { LocalCheckpoint } { forma.checker.unify(mut solver, expected, actual, nodes[root].at)? }
+    forma.checker.finish_solver(mut solver, mut budget)
+    let _ = selection.needed.insert(root)
+    selection.pending.push(root)
+    let walk = Walk { phase: "descriptor selection", remaining: budget.lower_steps, temporary: budget.temporary_bytes }
+    let i: u64 = 0
+    provide { LocalCheckpoint } {
+        while i < selection.pending.len() {
+            let id = selection.pending[i]
+            i += 1
+            if form_head(nodes, id) == "define" {
+                select_dependencies(nodes, checked.types, nodes[id].children[2], mut selection, mut walk)?
+            }
+        }
+    }
+    budget.lower_steps = walk.remaining
+    let selected: Vec<Step> = []
+    for step in checked.steps {
+        if selection.needed.contains(step.id) { selected.push(Step { id: step.id, item: step.item.clone() }) }
+    }
+    // Recompute forward spans because the original indices include omitted steps.
+    group_functions(nodes, selected)
+}
+
+priv fn install_endpoints(mut app: AppPlan, endpoints: Vec<EndpointSpec>, at: str) fails { Problem } {
+    if endpoints.len() == 0 { fail problem_at(at, "empty descriptor", .General) }
+    let exported: Set<str> = Set.new()
+    for item in app.entries { let _ = exported.insert(item.name.clone()) }
+    let count: u64 = 0
+    for endpoint in endpoints {
+        let key = endpoint.entry
+        if !exported.contains(key) || !app.origins.contains(key) {
+            fail problem_at(at, "unlisted descriptor handler $key", .General)
+        }
+        count += endpoint.http.len() + endpoint.rpc.len() + endpoint.mcp.len()
+        if count > 256 { fail problem_at(at, "descriptor exceeds 256 adapter bindings", .General) }
+        for route in endpoint.http {
+            app.http.push(HttpRoute { method: route.method.clone(), path: route.path.clone(), entry: key.clone(),
+                                      args: route.args.clone(), failures: route.failures.clone() })
+        }
+        for method in endpoint.rpc { app.rpc.push(RpcBinding { method: method.clone(), entry: key.clone() }) }
+        for tool in endpoint.mcp {
+            app.mcp.push(ToolBinding { name: tool.name.clone(), description: tool.description.clone(),
+                                       args: tool.args.clone(), entry: key.clone() })
+        }
+    }
+}
+
+priv fn elaborate_app(mut app: AppPlan, move d: Descriptor, runtime: Checker, available: Budget)
+    needs { std.sys.Fs, std.sys.Env } fails { Problem } {
+    let budget = available.clone()
+    budget.requests = 0
+    budget.steps = env_limit("FORMA_ELAB_STEPS", 100000)?
+    if budget.steps > available.steps { budget.steps = available.steps }
+    if budget.memory_bytes > 8388608 { budget.memory_bytes = 8388608 }
+    if budget.temporary_bytes > 16777216 { budget.temporary_bytes = 16777216 }
+    if budget.output_bytes > 262144 { budget.output_bytes = 262144 }
+    let checker = Checker {}
+    checker.solver.next = runtime.solver.next
+    for entry in app.entries {
+        let .Some(scheme) = runtime.env.get_view(entry.name) else {
+            fail Problem { message: "${d.source}: missing application entry ${entry.name}" }
+        }
+        checker.env.insert(entry.name.clone(), scheme.to_owned())
+    }
+    let session = Session {}
+    let graph = Graph { source_budget: budget, bounded_sources: true }
+    let _ = load_file(mut graph, mut session.nodes, d.source, true)?
+    budget = graph.source_budget
+    let program = expand_forms(mut session, graph.roots, mut budget)?
+    let checked = check_nodes(mut checker, mut session.nodes, program, mut budget)?
+    let selection = Selection {}
+    let plan = descriptor_plan(session.nodes, checked, d, mut selection, mut budget)?
+    let _ = execute_plan(mut session, plan, mut budget, Atomic.new<bool>(false))?
+    let .Some(binding) = session.globals.get_view(d.binding) else { fail Problem { message: "${d.source}: missing descriptor value" } }
+    let at = session.nodes[binding.id].at
+    let w = Writer {}
+    wire_json(mut w, mut budget, binding.value, Map.new())?
+    scratch(mut budget.temporary_bytes, w.text.len(), 8, at, "descriptor decoding")?
+    let decoded = try std.json.decode<Vec<EndpointSpec>>(w.text)
+    let .Ok(endpoints) = decoded else { fail problem_at(at, "invalid descriptor data", .General) }
+    app.origins = selection.origins
+    install_endpoints(mut app, endpoints, at)?
+}

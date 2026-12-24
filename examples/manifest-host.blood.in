@@ -1,0 +1,25 @@
+namespace forma
+
+priv fn scores(operation: str, args: Vec<Data>) -> Reply {
+    if operation == "Users.save" { return .Success(args[0].clone()) }
+    let row: Map<str, Data> = Map.new()
+    row.insert(":score", .Int(41))
+    .Success(.Record(row))
+}
+
+priv fn run_users() -> str fails { Problem } {
+    let startup = Budget {}
+    let app = forma.app.load(mut startup)?
+    let limits = Budget { requests: 3 }
+    let version = forma.app.invoke_named(app, "version", [], [], .Offline, mut limits)?
+    let before = forma.app.invoke_named(app, "lookup", [.Int(1)], ["Users.find"], .Handle(scores), mut limits)?
+    let after = forma.app.invoke_named(app, "update", [.Int(1)], ["Users.find", "Users.save"], .Handle(scores), mut limits)?
+    render(from_data(.Vector([version.value.clone(), before.value.clone(), after.value.clone()]))?)
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let result = try run_users()
+    if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    if result is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
+    0
+}

@@ -1,0 +1,87 @@
+namespace forma
+
+// Columns are one-based UTF-8 byte positions. Host labels need no coordinates.
+@derive(Eq)
+pub enum Location { Source(str, u64, u64), Host(str) }
+// Nodes already own the rendered site. Keep the path as a prefix of that
+// string and materialize an independent Location only for escaping errors.
+@derive(Copy)
+priv struct Position { path_bytes: u64, line: u64 = 0, column: u64 = 0 }
+
+priv fn same_site(n: Node, loc: Location) -> bool {
+    match loc {
+        .Source(path, line, column) => n.site.line == line && n.site.column == column &&
+            path == n.at[0..n.site.path_bytes],
+        .Host(label) => n.site.line == 0 && label == n.at
+    }
+}
+pub enum DiagnosticKind { General, Budget, Cancelled, Unbound(str) }
+
+pub struct Diagnostic {
+    pub detail: str = ""
+    pub primary: Option<Location> = .None
+    pub kind: DiagnosticKind = .General
+    pub frames: Vec<ExpansionFrame> = []
+}
+
+// Fallible calls reserve space for Problem even on successful paths. Keep
+// expansion ancestry and site data off recursive Wasm stack frames.
+pub struct Problem {
+    pub message: str
+    pub diagnostic: Option<Box<Diagnostic>> = .None
+    syntax_site: bool = false
+    traced: bool = false
+    exhausted: bool = false
+}
+
+// Compatibility adapter for host APIs that still take a printed site.
+// Read only the last two components: a path can contain colons.
+priv fn position(site: str) -> Position {
+    let end = site.len()
+    while end > 0 && site.byte(end - 1) != ':' { end -= 1 }
+    if end == 0 { return Position { path_bytes: site.len() } }
+    let start = end - 1
+    while start > 0 && site.byte(start - 1) != ':' { start -= 1 }
+    if start == 0 { return Position { path_bytes: site.len() } }
+    let line: Option<u64> = try std.num.parse_u64(site[start..end - 1])
+    let column: Option<u64> = try std.num.parse_u64(site[end..site.len()])
+    if line is .Some(l) && column is .Some(c) && l > 0 && c > 0 {
+        return Position { path_bytes: start - 1, line: l, column: c }
+    }
+    Position { path_bytes: site.len() }
+}
+
+priv fn source_location(site: str) -> Location {
+    let pos = position(site)
+    if pos.line == 0 { return .Host(site.clone()) }
+    .Source(site[0..pos.path_bytes].clone(), pos.line, pos.column)
+}
+
+pub fn problem_at(site: str, detail: str, move kind: DiagnosticKind) -> Problem {
+    let exhausted = kind is .Budget
+    let diagnostic = Diagnostic { primary: .Some(source_location(site)), detail: detail.clone(), kind }
+    Problem { message: "$site: $detail", diagnostic: .Some(Box.new(diagnostic)), exhausted }
+}
+
+// The text field remains byte-compatible with the original session response.
+// Clients can consume the primary site without parsing a path or error prose.
+priv fn diagnostic_json(e: Problem) -> str {
+    let d = if e.diagnostic is .Some(boxed) { boxed.get() } else { Diagnostic {} }
+    let code = match d.kind {
+        .Unbound(_) => "unbound", .Cancelled => "cancelled", .Budget => "budget",
+        .General => if e.exhausted { "budget" } else { "general" }
+    }
+    let primary = "null"
+    if d.primary is .Some(.Source(path, line, column)) {
+        primary = "{\"path\":${std.json.encode(path)},\"line\":$line,\"column\":$column}"
+    }
+    let detail = if d.detail.is_empty() { e.message.clone() } else { d.detail.clone() }
+    "{\"message\":${std.json.encode(e.message)},\"detail\":${std.json.encode(detail)},\"code\":\"$code\",\"primary\":$primary,\"frames\":${std.json.encode(d.frames)}}"
+}
+
+test "structured locations and unbound names survive delimiter-rich paths" {
+    let checker = Checker {}
+    let result = try check_source(mut checker, "lib: unbound symbol :a", "\n  missing")
+    assert result is .Err(e) && e.diagnostic is .Some(d) && d.view().kind is .Unbound(key) && key == "missing" &&
+        d.view().primary is .Some(.Source(path, line, col)) && path == "lib: unbound symbol :a" && line == 2 && col == 3
+}

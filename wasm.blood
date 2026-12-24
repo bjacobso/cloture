@@ -1,0 +1,202 @@
+namespace forma
+
+// Only the untrimmed build exposes this test. Exercise one persistent Blood
+// Script inside Wasm, since the public byte-buffer calls are stateless.
+@export("forma_test_rollback")
+pub fn wasm_test_rollback(mut output: [u8]) -> i32 {
+    write_result(try rollback_probe(), mut output)
+}
+
+priv fn rollback_probe() -> str fails { Problem } {
+    let script = new_script()
+    let _ = load_script(mut script, "base", "(define base 40)")?
+    let source = "(define x 2) x"
+    script.limits = Budget { parse_nodes: 4 }
+    let parse = try load_script(mut script, "app", source)
+    if !(parse is .Err(e) && e.message.contains("parser node budget exhausted")) {
+        fail Problem { message: "expected parser exhaustion" }
+    }
+    script.limits = Budget { check_steps: 7 }
+    let check = try load_script(mut script, "app", source)
+    if !(check is .Err(e) && e.message.contains("checker step budget exhausted")) {
+        fail Problem { message: "expected checker exhaustion" }
+    }
+    script.limits = Budget {}
+    load_script(mut script, "retry", "(define x 2) (+ base x)")?
+}
+
+test "a session survives parser and checker exhaustion on successive loads" {
+    assert rollback_probe()? == "42"
+}
+
+// Freestanding entry: the caller owns both buffers. A negative length
+// signals a diagnostic. Zero also represents an empty successful program.
+@export("forma_eval")
+pub fn wasm_eval(source: [u8], mut output: [u8]) -> i32 {
+    let budget = Budget {}
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+@export("forma_eval_limited")
+pub fn wasm_eval_limited(source: [u8], mut output: [u8], steps: u32, requests: u32, depth: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64() }
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+@export("forma_eval_budget")
+pub fn wasm_eval_budget(source: [u8], mut output: [u8], steps: u32, requests: u32, depth: u32,
+                        memory_bytes: u32, output_bytes: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64(),
+                          memory_bytes: memory_bytes.to_u64(), output_bytes: output_bytes.to_u64() }
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+@export("forma_eval_limits")
+pub fn wasm_eval_limits(source: [u8], mut output: [u8], steps: u32, requests: u32, depth: u32,
+                        memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32, check_steps: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64(),
+                          memory_bytes: memory_bytes.to_u64(), output_bytes: output_bytes.to_u64(),
+                          parse_nodes: parse_nodes.to_u64(), parse_depth: parse_depth.to_u64(), check_steps: check_steps.to_u64() }
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+priv fn work_budget(steps: u32, requests: u32, depth: u32, memory_bytes: u32, output_bytes: u32,
+                    parse_nodes: u32, parse_depth: u32, check_steps: u32, lower_steps: u32, expand_steps: u32) -> Budget {
+    Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64(),
+             memory_bytes: memory_bytes.to_u64(), output_bytes: output_bytes.to_u64(),
+             parse_nodes: parse_nodes.to_u64(), parse_depth: parse_depth.to_u64(), check_steps: check_steps.to_u64(),
+             lower_steps: lower_steps.to_u64(), expand_steps: expand_steps.to_u64() }
+}
+
+@export("forma_eval_work")
+pub fn wasm_eval_work(source: [u8], mut output: [u8], steps: u32, requests: u32, depth: u32,
+                      memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32,
+                      check_steps: u32, lower_steps: u32, expand_steps: u32) -> i32 {
+    let budget = work_budget(steps, requests, depth, memory_bytes, output_bytes,
+                             parse_nodes, parse_depth, check_steps, lower_steps, expand_steps)
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+@export("forma_eval_temporary")
+pub fn wasm_eval_temporary(source: [u8], mut output: [u8], steps: u32, requests: u32, depth: u32,
+                           memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32,
+                           check_steps: u32, lower_steps: u32, expand_steps: u32, temporary_bytes: u32) -> i32 {
+    let budget = work_budget(steps, requests, depth, memory_bytes, output_bytes,
+                             parse_nodes, parse_depth, check_steps, lower_steps, expand_steps)
+    budget.temporary_bytes = temporary_bytes.to_u64()
+    evaluate_bytes(source, mut output, mut budget)
+}
+
+priv fn evaluate_bytes(source: [u8], mut output: [u8], mut budget: Budget) -> i32 {
+    if budget.output_bytes > output.len() { budget.output_bytes = output.len() }
+    let .Ok(text) = try std.text.from_utf8_slice(source) else { return -1 }
+    let cancel = Atomic.new<bool>(false)
+    write_result(try evaluate_with_budget("input", text, mut budget, cancel), mut output)
+}
+
+// scripts/build-wasm.mjs removes this export and its dependencies from
+// the runtime-only bundle. Blood retains both exports in the initial link.
+@export("forma_api")
+pub fn wasm_api(source: [u8], mut output: [u8], mode: u8) -> i32 {
+    let budget = Budget {}
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_limited")
+pub fn wasm_api_limited(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64() }
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_budget")
+pub fn wasm_api_budget(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32,
+                       memory_bytes: u32, output_bytes: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64(),
+                          memory_bytes: memory_bytes.to_u64(), output_bytes: output_bytes.to_u64() }
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_limits")
+pub fn wasm_api_limits(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32,
+                       memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32, check_steps: u32) -> i32 {
+    let budget = Budget { steps: steps.to_u64(), requests: requests.to_u64(), depth: depth.to_u64(),
+                          memory_bytes: memory_bytes.to_u64(), output_bytes: output_bytes.to_u64(),
+                          parse_nodes: parse_nodes.to_u64(), parse_depth: parse_depth.to_u64(), check_steps: check_steps.to_u64() }
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_work")
+pub fn wasm_api_work(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32,
+                     memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32,
+                     check_steps: u32, lower_steps: u32, expand_steps: u32) -> i32 {
+    let budget = work_budget(steps, requests, depth, memory_bytes, output_bytes,
+                             parse_nodes, parse_depth, check_steps, lower_steps, expand_steps)
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_solver")
+pub fn wasm_api_solver(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32,
+                       memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32,
+                       check_steps: u32, lower_steps: u32, expand_steps: u32, solver_steps: u32) -> i32 {
+    let budget = work_budget(steps, requests, depth, memory_bytes, output_bytes,
+                             parse_nodes, parse_depth, check_steps, lower_steps, expand_steps)
+    budget.solver_steps = solver_steps.to_u64()
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+@export("forma_api_temporary")
+pub fn wasm_api_temporary(source: [u8], mut output: [u8], mode: u8, steps: u32, requests: u32, depth: u32,
+                          memory_bytes: u32, output_bytes: u32, parse_nodes: u32, parse_depth: u32,
+                          check_steps: u32, lower_steps: u32, expand_steps: u32, solver_steps: u32,
+                          temporary_bytes: u32) -> i32 {
+    let budget = work_budget(steps, requests, depth, memory_bytes, output_bytes,
+                             parse_nodes, parse_depth, check_steps, lower_steps, expand_steps)
+    budget.solver_steps = solver_steps.to_u64()
+    budget.temporary_bytes = temporary_bytes.to_u64()
+    api_bytes(source, mut output, mode, mut budget)
+}
+
+priv fn api_bytes(source: [u8], mut output: [u8], mode: u8, mut budget: Budget) -> i32 {
+    if mode == 0 { return evaluate_bytes(source, mut output, mut budget) }
+    if budget.output_bytes > output.len() { budget.output_bytes = output.len() }
+    let .Ok(text) = try std.text.from_utf8_slice(source) else { return -1 }
+    if mode == 1 {
+        return write_result(try check_bytes(text, mut budget), mut output)
+    }
+    if mode == 3 { return write_result(try trace_bytes(text, mut budget), mut output) }
+    if mode != 2 { return -1 }
+    let script = new_script()
+    script.limits = budget.clone()
+    write_result(try load_script(mut script, "input", text), mut output)
+}
+
+priv fn trace_bytes(text: str, mut budget: Budget) -> str fails { Problem } {
+    reserve(mut budget, text.len(), "input")?
+    let session = Session {}
+    let checker = Checker {}
+    provide { FlagCheckpoint(Atomic.new<bool>(false)) } {
+        let roots = read_script(mut session.nodes, "input", text, mut budget)?
+        let program = expand_program(mut session, roots, mut budget)?
+        let _ = forma.checker.check_interruptible(mut checker, mut session.nodes, program, mut budget)?
+    }
+    expansion_report(session.nodes, mut budget)?
+}
+
+priv fn check_bytes(text: str, mut budget: Budget) -> str fails { Problem } {
+    reserve(mut budget, text.len(), "input")?
+    let checker = Checker {}
+    let result = check_source_with_budget(mut checker, "input", text, mut budget, Atomic.new<bool>(false))?
+    output_cost(mut budget, result.len(), "input")?
+    result
+}
+
+priv fn write_result(result: Result<str, Problem>, mut output: [u8]) -> i32 {
+    let message = match result {
+        .Ok(value) => value.clone(),
+        .Err(problem) => problem.message.clone()
+    }
+    if message.len() > output.len() { return -1 }
+    for i in 0..message.len() { output[i] = message.byte(i) }
+    let n = message.len().to_i32()
+    if result.is_err() { -n } else { n }
+}

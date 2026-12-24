@@ -1,0 +1,8 @@
+(type Zero (Tagged Z))
+(type (Succ n) (Tagged (Next n)))
+(type (Vec n a)
+  (Tagged (Empty :returns (Vec Zero a))
+          (Cons a (Vec n a) :returns (Vec (Succ n) a))))
+(signature safe-head (-> (Vec (Succ n) a) a))
+(define safe-head [v] (match v (Cons x xs) x))
+(safe-head (Cons 42 (Cons 7 (Empty))))

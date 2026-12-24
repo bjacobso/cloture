@@ -1,0 +1,13 @@
+{
+  "format": "forma-app/v1",
+  "preludes": ["aot-host.lisp"],
+  "program": "users-app.lisp",
+  "entries": [
+    {"name": "lookup", "grants": ["Users.find"]},
+    {"name": "save-score", "grants": ["Users.save"]},
+    {"name": "update", "grants": ["Users.find", "Users.save"]},
+    {"name": "direct-update", "grants": ["Users.find", "Users.save"]},
+    {"name": "ensure-score", "grants": ["Users.find", "Users.save"]},
+    {"name": "version", "grants": []}
+  ]
+}

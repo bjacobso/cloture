@@ -1,0 +1,284 @@
+namespace forma.checker
+
+// Rows are unions of sorted labels and independently quantified tails.
+// A subtraction stays on its tail until specialization: a second callback
+// can introduce the same operation as an already known one.
+priv fn tail_term(t: forma.Ty) -> bool { t is .Variable(_) || t is .Omit(_) || t.tag().starts_with("#row:") }
+
+pub fn closed_entry(t: forma.Ty, at: str) fails { forma.Problem } {
+    for i in 1..3 {
+        for part in t.child(i).parts() {
+            if tail_term(part) { fail forma.problem_at(at, "unresolved effect row", .General) }
+        }
+    }
+}
+
+priv fn normalize_row(mut solver: forma.Solver, kind: str, parts: Vec<forma.Ty>, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let names: Set<str> = Set.new()
+    let tails: Vec<forma.Ty> = []
+    let seen: Set<u64> = Set.new()
+    for part in parts {
+        solver_charge(mut solver, at)?
+        if part.tag() == kind {
+            for child in part.parts() {
+                solver_charge(mut solver, at)?
+                if tail_term(child) {
+                    if !(child is .Variable(_)) || seen.insert(child.index()) { tails.push(child.clone()) }
+                } else { let _ = names.insert(child.tag().clone()) }
+            }
+        } else if part is .Omit(_) {
+            let base = part.child(0)
+            if tail_term(base) { tails.push(part.clone()); continue }
+            let rest = base.to_owned()
+            for i in 1..part.arity() {
+                rest = subtract_row(mut solver, rest, part.child(i).tag(), false, at)?
+            }
+            for child in rest.parts() {
+                solver_charge(mut solver, at)?
+                if tail_term(child) { tails.push(child.clone()) }
+                else { let _ = names.insert(child.tag().clone()) }
+            }
+        } else if part is .Variable(_) {
+            if seen.insert(part.index()) { tails.push(part.clone()) }
+        } else if tail_term(part) { tails.push(part.clone()) }
+        else { let _ = names.insert(part.tag().clone()) }
+    }
+    let result = labels(kind, names)
+    for tail in tails {
+        if tail is .Omit(_) {
+            // A branch which leaves the entire row exposed subsumes the
+            // same row with one or more labels removed in another branch.
+            if tail.child(0) is .Variable(_) && seen.contains(tail.child(0).index()) { continue }
+            if includes_tails(mut solver, [tail.clone()], result.parts(), at)? { continue }
+        }
+        append_term(mut result, tail.clone())
+    }
+    result
+}
+
+priv fn subtract_row(mut solver: forma.Solver, row_type: forma.Ty, key: str, strict: bool, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let found = false
+    let tails: Vec<forma.Ty> = []
+    let parts: Vec<forma.Ty> = []
+    for part in row_type.parts() {
+        solver_charge(mut solver, at)?
+        if part.tag() == key { found = true }
+        else if tail_term(part) { tails.push(part.clone()) }
+        else { parts.push(part.clone()) }
+    }
+    if strict && !found {
+        // Preserve the disjunction until the caller supplies both rows.
+        if tails.len() > 1 || (tails.len() == 1 && tails[0] is .Omit(_)) {
+            defer_row(mut solver, row_type, key, at)?
+            return subtract_row(mut solver, row_type, key, false, at)?
+        }
+        if tails.len() != 1 || !(tails[0] is .Variable(_)) {
+            if row_type is .Errors(_) { fail forma.problem_at(at, "error $key is not present", .General) }
+            fail forma.problem_at(at, "unneeded provider $key", .General)
+        }
+        let rest = fresh(mut solver)
+        let expanded = row_type.rebuild([atom(key), rest.clone()])
+        unify(mut solver, tails[0], expanded, at)?
+        parts.push(rest)
+    } else {
+        for tail in tails {
+            let mask = if !(tail is .Omit(_)) { forma.Ty.Omit([tail.clone()]) } else { tail.clone() }
+            append_term(mut mask, atom(key))
+            parts.push(mask)
+        }
+    }
+    row_type.rebuild(parts)
+}
+
+priv struct RowSide { names: Set<str> = Set.new(), tails: Vec<forma.Ty> = [] }
+
+priv fn row_side(t: forma.Ty) -> RowSide {
+    let side = RowSide {}
+    for part in t.parts() {
+        if tail_term(part) { side.tails.push(part.clone()) }
+        else { let _ = side.names.insert(part.tag().clone()) }
+    }
+    side
+}
+
+// Union is commutative and idempotent, including when the two signatures
+// list callbacks in different orders. Compare rigid names and variable IDs.
+priv fn includes_tails(mut solver: forma.Solver, left: Vec<forma.Ty>, right: Vec<forma.Ty>, at: str) -> bool needs { forma.Checkpoint } fails { forma.Problem } {
+    for a in left {
+        let found = for b in right {
+            solver_charge(mut solver, at)?
+            if !same_head(a, b) || a.arity() != b.arity() { continue }
+            let same = for i in 0..a.arity() {
+                solver_charge(mut solver, at)?
+                if a.child(i).tag() != b.child(i).tag() || a.child(i).index() != b.child(i).index() { break false }
+            } else { true }
+            if same { break true }
+        } else { false }
+        if !found { return false }
+    }
+    true
+}
+
+priv fn unify_effect_rows(mut solver: forma.Solver, a: forma.Ty, b: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let x = resolved(mut solver, a, at)?
+    let y = resolved(mut solver, b, at)?
+    let left = row_side(x)
+    let right = row_side(y)
+    let original = left.names.clone()
+    for key in original.items_view() {
+        if right.names.remove(key) { let _ = left.names.remove(key) }
+    }
+    let l = left.tails
+    let r = right.tails
+    if l.len() == 1 && l[0] is .Variable(_) {
+        let missing = labels(x.tag(), right.names)
+        if left.names.len() == 0 {
+            // Recursive calls can give x = x union other. Keep x free for
+            // x = x, otherwise solve for the least remaining union.
+            for tail in r {
+                if tail is .Variable(_) && tail.index() == l[0].index() {
+                    if r.len() == 1 && missing.arity() == 0 { return }
+                    continue
+                }
+                // A handler around the recursive call yields
+                // x = other union (x without label). Its least solution
+                // is other; the recursive branch adds no labels.
+                if tail is .Omit(_) && tail.child(0) is .Variable(_) && tail.child(0).index() == l[0].index() {
+                    continue
+                }
+                append_term(mut missing, tail.clone())
+            }
+            // Matching [Missing & rest] against [Missing & callback]
+            // must also remove Missing if callback later supplies it.
+            // A written [Missing & e] already names the residual row e.
+            if r.len() > 0 && !(r.len() == 1 && r[0].tag().starts_with("#row:")) {
+                for key in original.items_view() {
+                    missing = subtract_row(mut solver, missing, key, false, at)?
+                }
+            }
+            if missing.arity() == 1 && missing.child(0) is .Variable(_) {
+                unify(mut solver, l[0], missing.child(0), at)?
+            } else { unify(mut solver, l[0], missing, at)? }
+            return
+        }
+        if r.len() == 1 && r[0] is .Variable(_) && right.names.len() == 0 {
+            unify_effect_rows(mut solver, y, x, at)?
+            return
+        }
+        if r.len() == 1 && r[0] is .Variable(_) && l[0].index() != r[0].index() {
+            let shared = fresh(mut solver)
+            append_term(mut missing, shared.clone())
+            let extra = labels(x.tag(), left.names)
+            append_term(mut extra, shared)
+            unify(mut solver, l[0], missing, at)?
+            unify(mut solver, r[0], extra, at)?
+            return
+        }
+    } else if r.len() == 1 && r[0] is .Variable(_) {
+        unify_effect_rows(mut solver, y, x, at)?
+        return
+    }
+    if left.names.len() == 0 && right.names.len() == 0 &&
+        includes_tails(mut solver, l, r, at)? && includes_tails(mut solver, r, l, at)? { return }
+    let want = signature(mut solver, x, at)?
+    let got = signature(mut solver, y, at)?
+    fail forma.problem_at(at, "expected $want, got $got", .General)
+}
+
+// Default a recursive result tail only when no input in its component
+// determines it. A sibling's callback can supply an otherwise free row.
+priv fn collect_row_inputs(mut solver: forma.Solver, body: forma.Ty, mut inputs: Set<u64>, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    if !(body is .Arrow(_)) { variables(mut solver, body, mut inputs, at)?; return }
+    let last = body.arity() - 1
+    for j in 0..last { variables(mut solver, body.child(j), mut inputs, at)? }
+    let output = body.child(last)
+    if output is .Effect(_) { variables(mut solver, output.child(0), mut inputs, at)? }
+    else { variables(mut solver, output, mut inputs, at)? }
+}
+
+priv fn default_result_rows(mut solver: forma.Solver, scheme: forma.Scheme, inputs: Set<u64>, at: str) -> bool needs { forma.Checkpoint } fails { forma.Problem } {
+    let body = scheme.body
+    if !(body is .Arrow(_)) { return false }
+    let output = body.child(body.arity() - 1)
+    if !(output is .Effect(_)) { return false }
+    let changed = false
+    for i in 1..3 {
+        let group = output.child(i)
+        for tail in group.parts() {
+            if !tail_term(tail) { continue }
+            let variable = if tail is .Variable(_) { tail.clone() } else { tail.child(0).to_owned() }
+            if !scheme.quantified.contains(variable.index()) { continue }
+            if !inputs.contains(variable.index()) {
+                unify(mut solver, variable, atom(group.tag()), at)?
+                changed = true
+            }
+        }
+    }
+    changed
+}
+
+priv fn generalize_definition(mut solver: forma.Solver, env: Map<str, forma.Scheme>, t: forma.Ty, at: str) -> forma.Scheme needs { forma.Checkpoint } fails { forma.Problem } {
+    let scheme = generalize(mut solver, env, t, at)?
+    if !(scheme.body is .Arrow(_)) || !(scheme.body.child(scheme.body.arity() - 1) is .Effect(_)) { return scheme }
+    let inputs: Set<u64> = Set.new()
+    collect_row_inputs(mut solver, scheme.body, mut inputs, at)?
+    if default_result_rows(mut solver, scheme, inputs, at)? { return generalize(mut solver, env, t, at)? }
+    scheme
+}
+
+priv fn expect_action(mut solver: forma.Solver, t: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let known = root(mut solver, t, at)?
+    if known is .Effect(_) { return resolved(mut solver, known, at)? }
+    if !(known is .Variable(_)) { fail forma.problem_at(at, "expected an Effect", .General) }
+    let value = fresh(mut solver)
+    let errors = forma.Ty.Errors([fresh(mut solver)])
+    let required = forma.Ty.Needs([fresh(mut solver)])
+    let action = forma.Ty.Effect([value, errors, required])
+    unify(mut solver, known, action, at)?
+    action
+}
+
+namespace forma
+
+test "independent callback rows specialize per call and retain escaping failures" {
+    let checker = Checker {}
+    let text = check_source(mut checker, "chain", """
+        (error Missing Int)
+        (error Rejected Int)
+        (service Db (: read (-> Int (Effect Int [Missing])))
+                    (: put (-> Int (Effect Int [Rejected]))))
+        (define chain [f g n] (do! [v (f n)] (g v)))
+        (define recover [a] (catch a (Missing e) (succeed 0)))
+        (define pure [n] (succeed n))
+        (recover (chain Db.read Db.put 1))
+        (chain Db.read Db.read 1)
+        (chain pure pure 1)
+        """)?
+    assert text.contains("(Effect Int [Rejected] [Db.put Db.read])\n(Effect Int [Missing] [Db.read])\n(Effect Int [] [])")
+}
+
+test "handling a known label also masks later duplicates on open branches" {
+    let checker = Checker {}
+    let text = check_source(mut checker, "branches", """
+        (error Missing Int)
+        (error Other Int)
+        (define recover [a] (catch a (Missing e) (succeed 0)))
+        (define partial [f] (recover (if true (fail (Missing 1)) (f 2))))
+        (partial (fn [n] (fail (Missing n))))
+        (partial (fn [n] (fail (Other n))))
+        """)?
+    assert text.contains("(Effect Int [] [])\n(Effect Int [Other] [])")
+}
+
+test "open providers discharge only their operation and preserve callback failures" {
+    let checker = Checker {}
+    let text = check_source(mut checker, "providers", """
+        (error Missing Int)
+        (service Db (: read (-> Int (Effect Int [Missing]))) (: put (-> Int (Effect Int))))
+        (define local [action] (provide {:Db.read (fn [n] n)} action))
+        (define update [n] (local (do! [x (Db.read n)] (Db.put x))))
+        """)?
+    assert text.contains("update : (-> Int (Effect Int [Missing] [Db.put]))")
+    let denied = try check_source(mut checker, "unsafe", "(run-effect (update 1))")
+    assert denied is .Err(e) && e.message.contains("unresolved effects: (Effect Int [Missing] [Db.put])")
+}

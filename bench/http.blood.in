@@ -1,0 +1,201 @@
+namespace forma
+
+// The reference builds structured arguments independently of HTTP decoding.
+priv fn http_users(operation: str, args: Vec<Data>) -> Reply {
+    let row: Map<str, Data> = Map.new()
+    if operation == "Users.save" {
+        if args[0] is .Int(n) && n < 0 {
+            row.insert(":score", .Int(n))
+            return .Failure(ServiceFailure { name: "Rejected", payload: .Record(row) })
+        }
+        return .Success(args[0].clone())
+    }
+    if args[0] is .Int(id) && id == 1 {
+        row.insert(":score", .Int(40))
+        return .Success(.Record(row))
+    }
+    if args[0] is .Int(id) && id == 3 { return .Success(.Bool(false)) }
+    row.insert(":id", args[0].clone())
+    .Failure(ServiceFailure { name: "Missing", payload: .Record(row) })
+}
+
+priv fn direct_http_case(scenario: str, grants: Vec<str>, mut limits: Budget) -> Invocation
+    needs { std.sys.Fs } fails { Problem } {
+    let script = new_script()
+    let graph = Graph {}
+    for path in ["examples/aot-host.lisp", "examples/users-app.lisp", "examples/http-app.lisp"] {
+        let _ = load_file(mut graph, mut script.session.nodes, path, true)?
+    }
+    let startup = graph.source_budget
+    let program = expand_forms(mut script.session, graph.roots, mut startup)?
+    let checked = check_nodes(mut script.checker, mut script.session.nodes, program, mut startup)?
+    let cancel = Atomic.new<bool>(false)
+    let _ = execute_plan(mut script.session, checked.steps, mut startup, cancel)?
+    let request = sample_request(scenario)
+    let key = if scenario == "caught" { "update" } else if scenario == "bonus" || scenario == "rejected" {
+        "adjust"
+    } else if scenario == "echo" { "echo" } else { "lookup" }
+    if scenario == "cancel" {
+        return invoke_script_outcome(script, "update", request.args, grants, .Controlled(stop_rpc), mut limits, cancel)?
+    }
+    invoke_script_outcome(script, key, request.args, grants, .Handle(http_users), mut limits, cancel)?
+}
+
+priv fn stop_rpc(operation: str, args: Vec<Data>, cancel: Atomic<bool>) -> Reply {
+    if operation == "Users.find" { cancel.store(true, std.sync.Ordering.Release) }
+    http_users(operation, args)
+}
+
+priv fn sample_request(scenario: str) -> RpcRequest {
+    let method = "users.get"
+    let args: Vec<Data> = [.Int(if scenario == "missing" || scenario == "caught" { 2 } else if scenario == "protocol" { 3 } else { 1 })]
+    if scenario == "caught" || scenario == "cancel" { method = "users.update" }
+    if scenario == "bonus" || scenario == "rejected" {
+        method = "users.adjust"
+        let change: Map<str, Data> = Map.new()
+        change.insert(":amounts", .Vector(if scenario == "bonus" { [.Int(1), .Int(1)] } else { [.Int(-1)] }))
+        change.insert(":note", .Text("demo"))
+        args.push(.Bool(scenario == "bonus"))
+        args.push(.Record(change))
+    }
+    if scenario == "echo" {
+        method = "echo.text"
+        args = [.Text("a+b π"), .Text("a b&c=1")]
+    }
+    RpcRequest { id: "π-7", method, args }
+}
+
+priv fn rpc_case(args: Vec<str>, grants: Vec<str>, mut limits: Budget) -> RpcPacket fails { Problem } {
+    let startup = Budget {}
+    let app = forma.app.load(mut startup)?
+    let client = Budget {}
+    let request = sample_request(args[2])
+    let cancel = Atomic.new<bool>(args[0] == "before")
+    if args[0] == "raw" {
+        return forma.app.rpc_json(app, args[2], grants, .Handle(http_users), mut limits, cancel)?
+    }
+    if args[0] == "reply" {
+        let _ = forma.app.rpc_reply(app, request, args[3], mut client, cancel)?
+        fail Problem { message: "accepted forged reply" }
+    }
+    let wire = encode_rpc_request(request, mut client, Atomic.new<bool>(false))?
+    if args[0] == "retry" {
+        let first = Budget { requests: 2 }
+        let stopped = try forma.app.rpc_json(app, wire, grants, .Controlled(stop_rpc), mut first, cancel)
+        if !(stopped is .Err(e) && e.message.contains("execution cancelled")) || first.requests != 1 {
+            fail Problem { message: "expected cancellation after one request" }
+        }
+        return forma.app.rpc_json(app, wire, grants, .Handle(http_users), mut limits, Atomic.new<bool>(false))?
+    }
+    if args[2] == "cancel" {
+        return forma.app.rpc_json(app, wire, grants, .Controlled(stop_rpc), mut limits, cancel)?
+    }
+    let packet = forma.app.rpc_json(app, wire, grants, .Handle(http_users), mut limits, cancel)?
+    let reply = forma.app.rpc_reply(app, request, packet.json, mut client, cancel)?
+    let roundtrip = encode_rpc_response(RpcResponse { id: request.id, method: request.method, reply, events: [] },
+                                        mut client, cancel)?
+    if roundtrip.json != packet.json { fail Problem { message: "RPC round trip mismatch" } }
+    packet
+}
+
+priv fn http_case(args: Vec<str>, mut limits: Budget) -> str needs { std.sys.Fs } fails { Problem } {
+    let grants: Vec<str> = []
+    if args[1] != "none" { grants.push("Users.find") }
+    if args[1] == "all" { grants.push("Users.save") }
+    let events: Vec<Event> = []
+    let text = ""
+    if args[0] == "direct" {
+        let result = direct_http_case(args[2], grants, mut limits)?
+        let writer = Writer {}
+        wire_json(mut writer, mut limits, from_data(result.value)?, Map.new())?
+        text.push("${result.error}\n${writer.text}\n")
+        events = result.events.clone()
+    } else if args[0] == "mcp" {
+        let startup = Budget {}
+        let app = forma.app.load(mut startup)?
+        let session = McpSession {}
+        for i in 3..(args.len() - 1) {
+            let packet = forma.app.mcp_json(app, mut session, args[i], grants, .Offline, mut startup, Atomic.new<bool>(false))?
+            if i == 4 && !packet.json.is_empty() { fail Problem { message: "unexpected notification response" } }
+        }
+        let wire = args[args.len() - 1]
+        let cancel = Atomic.new<bool>(false)
+        if args[2] == "before" {
+            let notice = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":\"π-7\"}}"
+            if cancel_mcp(notice, .Text("other"), cancel, mut startup)? { fail Problem { message: "wrong cancellation id" } }
+            if !cancel_mcp(notice, .Text("π-7"), cancel, mut startup)? { fail Problem { message: "missed cancellation" } }
+        }
+        if args[2] == "numeric" {
+            let notice = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":7}}"
+            if cancel_mcp(notice, .Text("7"), cancel, mut startup)? { fail Problem { message: "wrong cancellation type" } }
+            if !cancel_mcp(notice, .Number(7), cancel, mut startup)? { fail Problem { message: "missed cancellation" } }
+        }
+        if args[2] == "retry" {
+            let first = Budget { requests: 2 }
+            let stopped = try forma.app.mcp_json(app, mut session, wire, grants, .Controlled(stop_rpc), mut first, cancel)
+            if !(stopped is .Err(e) && e.message.contains("execution cancelled")) || first.requests != 1 {
+                fail Problem { message: "expected MCP cancellation after one request" }
+            }
+        }
+        let packet = forma.app.mcp_json(app, mut session, wire, grants, .Handle(http_users), mut limits,
+                                        if args[2] == "retry" { Atomic.new<bool>(false) } else { cancel })?
+        text.push("mcp\n${packet.json}\n")
+        events = packet.events.clone()
+    } else if args[0] != "http" {
+        let packet = rpc_case(args, grants, mut limits)?
+        text.push("rpc\n${packet.json}\n")
+        events = packet.events.clone()
+    } else {
+        let startup = Budget {}
+        let app = forma.app.load(mut startup)?
+        let body = args[4].clone()
+        if body == "oversized" {
+            while body.len() <= 1048576 { body.push(body.clone()) }
+        }
+        let request = HttpRequest { method: args[2].clone(), target: args[3].clone(),
+                                    body, content_type: args[5].clone() }
+        let response = forma.app.http(app, request, grants, .Handle(http_users), mut limits)?
+        text.push("${response.status}\n${response.body}\n")
+        events = response.events.clone()
+    }
+    for event in events {
+        text.push("${event.site} ${event.operation} ${render(from_data(.Vector(event.arguments.clone()))?)}")
+        text.push(" ${event.error}:${render(from_data(event.response)?)}\n")
+    }
+    text
+}
+
+priv fn socket_policy(method: str, target: str, auth: str, policy: str) -> Option<Vec<str>> {
+    if auth == "Bearer writer" { return .Some(["Users.find","Users.save"]) }
+    if auth == "Bearer reader" { return .Some(["Users.find"]) }
+    if auth == "Bearer public" { return .Some([]) }
+    .None
+}
+
+priv fn socket_users(key: str, args: Vec<Data>, cancel: Atomic<bool>) -> Reply {
+    if key == "Users.find" && args[0] is .Int(id) && id == 99 {
+        while !cancel.load(std.sync.Ordering.Acquire) {}
+    }
+    http_users(key, args)
+}
+
+priv fn socket_provider() -> HostMode { .Controlled(socket_users) }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let configured = try cli_budget()
+    let .Ok(limits) = configured else { return 2 }
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "--listen" {
+        let config = SocketConfig {}
+        if args.contains("short") { config.timeout_ms = 250 }
+        if args.contains("tiny") { config.max_body = 32; config.max_response = 4 }
+        provide { std.tasks.PoolTasks } { return serve_http(config, socket_policy, socket_provider, limits)? }
+    }
+    if args.len() == 1 && args[0] == "--http-request" {
+        return forma.app.http_worker(.Handle(http_users), limits.clone())?
+    }
+    let result = try http_case(args, mut limits)
+    if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    if result is .Ok(text) { std.sys.Stdio.write_out(text)? }
+    0
+}

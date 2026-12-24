@@ -1,0 +1,233 @@
+namespace forma
+
+// Lowered expression operands are arena indices. Variable-length argument,
+// field and arm lists stay in the node's child slice, shared with tooling.
+priv enum Core {
+    Unit, Boolean(bool), Number, Text, Keyword, Lookup, Vector, Record,
+    Lambda(u64, u64), Let(u64, u64), If(u64, u64, u64), Match,
+    Ascribe(u64, u64), Quote, Symbol, Schema, Reference, Entry,
+    SyntaxOp, Action, Call(u64), Invalid(str)
+}
+
+pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
+    if token == "[" { return .Vector }
+    if token == "{" { return .Record }
+    if token != "(" {
+        if token == "nil" { return .Unit }
+        if token == "true" || token == "false" { return .Boolean(token == "true") }
+        if token.starts_with("\"") { return .Text }
+        if token == ":" { return .Invalid("empty keyword") }
+        if token.starts_with(":") { return .Keyword }
+        if !token.is_empty() && number(token) { return .Number }
+        return .Lookup
+    }
+    if xs.len() == 0 { return .Invalid("empty call") }
+    let op = nodes[xs[0]].text
+    if op == "if" {
+        if xs.len() != 4 { return .Invalid("if expects three arguments") }
+        return .If(xs[1], xs[2], xs[3])
+    }
+    if op == "fn" {
+        if xs.len() != 3 { return .Invalid("fn expects parameters and a body") }
+        return .Lambda(xs[1], xs[2])
+    }
+    if op == "let" {
+        if xs.len() != 3 || nodes[xs[1]].text != "[" { return .Invalid("let expects bindings and a body") }
+        return .Let(xs[1], xs[2])
+    }
+    if op == "F#ascribe" && xs.len() == 3 { return .Ascribe(xs[1], xs[2]) }
+    if op == "match" { return .Match }
+    if op == "quote" { return .Quote }
+    if op == "F#symbol" { return .Symbol }
+    if op == "F#type" { return .Schema }
+    if op == "F#ref" { return .Reference }
+    if op == "F#entry" { return .Entry }
+    if tree_op(op) { return .SyntaxOp }
+    if action_form(op) { return .Action }
+    .Call(xs[0])
+}
+
+// A plan indexes the session's source arena. Both the dynamic interpreter
+// and checked consumers use the same distinction between declarations and
+// expressions. Annotations and transparent type aliases have no runtime work.
+priv enum Item {
+    Signature, TypeDecl(Vec<Constructor>), Service(Vec<Operation>), Define(str), Expression,
+    Class(ClassDef), Instance(Instance)
+}
+
+pub struct Step { id: u64, item: Item, group_end: u64 = 0, annotation: Option<u64> = .None }
+
+// Contiguous lambdas can refer forward within one submission. Only join
+// definitions spanned by a forward reference; leave independent definitions
+// polymorphic. Never extend a group through an eager initializer.
+priv fn last_reference(nodes: Vec<Node>, id: u64, positions: Map<str, u64>) -> u64 {
+    let n = nodes[id]
+    if n.children.len() == 0 { return positions.lookup(n.text) ?? 0 }
+    if form_head(nodes, id) == "quote" { return 0 }
+    let last: u64 = 0
+    for child in n.children {
+        let pos = last_reference(nodes, child, positions)
+        if pos > last { last = pos }
+    }
+    last
+}
+
+priv fn group_functions(nodes: Vec<Node>, steps: Vec<Step>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let start: u64 = 0
+    while start < steps.len() {
+        let positions: Map<str, u64> = Map.new()
+        let end = start
+        while end < steps.len() {
+            // A signature belongs to the immediately following lambda.
+            // Keep its step for runtime accounting and source positions.
+            if steps[end].item is .Signature && end + 1 < steps.len() &&
+                steps[end + 1].item is .Define(_) &&
+                form_head(nodes, nodes[steps[end + 1].id].children[2]) == "fn" {
+                end += 1
+            }
+            let .Define(key) = steps[end].item else { break }
+            if form_head(nodes, nodes[steps[end].id].children[2]) != "fn" { break }
+            positions.insert(key.clone(), end)
+            end += 1
+        }
+        if start == end {
+            out.push(steps[start].clone())
+            start += 1
+            continue
+        }
+        while start < end {
+            if steps[start].item is .Signature {
+                out.push(steps[start].clone())
+                start += 1
+                continue
+            }
+            let last = start
+            let i = start
+            let signed_self = false
+            while i <= last {
+                if steps[i].item is .Signature { i += 1; continue }
+                let rhs = nodes[steps[i].id].children[2]
+                let target = last_reference(nodes, nodes[rhs].children[2], positions)
+                if target == start && i == start && start > 0 && steps[start - 1].item is .Signature {
+                    signed_self = true
+                }
+                if target > last { last = target }
+                i += 1
+            }
+            for j in start..last + 1 {
+                let step = steps[j].clone()
+                if j > 0 && steps[j - 1].item is .Signature { step.annotation = .Some(steps[j - 1].id) }
+                if last > start || signed_self { step.group_end = last }
+                out.push(step)
+            }
+            start = last + 1
+        }
+    }
+    out
+}
+
+pub struct Checked {
+    steps: Vec<Step>
+    signatures: str
+    types: Map<u64, Ty>
+}
+
+pub fn signature_head(head: str) -> bool {
+    head == "signature" || head == ":"
+}
+
+pub fn plan(nodes: Vec<Node>, roots: Vec<u64>, mut temporary: u64) -> Vec<Step> fails { Problem } {
+    let steps: Vec<Step> = []
+    for id in roots {
+        let result = try plan_item(nodes, id, mut temporary)
+        if result is .Err(e) { fail node_problem(nodes, id, e) }
+        if result is .Ok(item) { steps.push(Step { id, item }) }
+    }
+    group_functions(nodes, steps)
+}
+
+priv fn plan_item(nodes: Vec<Node>, id: u64, mut temporary: u64) -> Item fails { Problem } {
+    let n = nodes[id]
+    // Initial step, grouped copy and position index.
+    scratch(mut temporary, 1, 128, n.at, "planning")?
+    let xs = n.children
+    let head = form_head(nodes, id)
+    let item: Item = .Expression
+    if signature_head(head) {
+        if xs.len() != 3 { fail problem_at(n.at, "expected a name and type", .General) }
+        item = .Signature
+    } else if head == "type" {
+        if xs.len() != 3 { fail problem_at(n.at, "invalid type definition", .General) }
+        let constructors: Vec<Constructor> = []
+        if form_head(nodes, xs[2]) == "Tagged" {
+            let variants = nodes[xs[2]].children
+            for i in 1..variants.len() {
+                let variant = nodes[variants[i]]
+                let key = if variant.text == "(" { form_head(nodes, variants[i]) } else { name(variant)? }
+                if key.is_empty() { fail problem_at(variant.at, "invalid constructor", .General) }
+                let arity: u64 = if variant.text == "(" { variant.children.len() - 1 } else { 0 }
+                if arity >= 2 && nodes[variant.children[arity - 1]].text == ":returns" { arity -= 2 }
+                let family = if nodes[xs[1]].text == "(" { form_head(nodes, xs[1]) } else { nodes[xs[1]].text.clone() }
+                constructors.push(Constructor { key, arity, family })
+            }
+        }
+        item = .TypeDecl(constructors)
+    } else if head == "typeclass" {
+        item = .Class(forma.checker.parse_class(nodes, id)?)
+    } else if head == "instance" {
+        item = .Instance(forma.checker.parse_instance(nodes, id)?)
+    } else if head == "service" {
+        item = .Service(service_operations(nodes, id)?)
+    } else if head == "define" {
+        if xs.len() != 3 { fail problem_at(n.at, "invalid definition", .General) }
+        item = .Define(name(nodes[xs[1]])?)
+    }
+    item
+}
+
+// Common operations on core syntax and instance dispatch keys.
+pub fn instance_key(owner: str, target: str, key: str) -> str {
+    "F#instance/${owner.len()}:$owner/$target/$key"
+}
+
+pub fn compatible_heads(left: Vec<str>, right: Vec<str>) -> bool {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if left[i] != "*" && right[i] != "*" && left[i] != right[i] { return false }
+    }
+    true
+}
+
+pub fn syntax_text(nodes: Vec<Node>, id: u64, mut temporary: u64) -> str fails { Problem } {
+    let n = nodes[id]
+    scratch(mut temporary, n.text.len(), 1, n.at, "syntax rendering")?
+    if n.text.starts_with("\"") { return render(.Text(n.text[1..n.text.len()].clone())) }
+    if n.text != "[" && n.text != "(" && n.text != "{" { return n.text.clone() }
+    scratch(mut temporary, n.children.len(), 24, n.at, "syntax rendering")?
+    let parts: Vec<str> = []
+    for child in n.children {
+        let text = syntax_text(nodes, child, mut temporary)?
+        scratch(mut temporary, text.len(), 2, n.at, "syntax rendering")?
+        parts.push(text)
+    }
+    let end = if n.text == "[" { "]" } else if n.text == "(" { ")" } else { "}" }
+    let body = std.text.join(parts, " ")
+    "${n.text}$body$end"
+}
+
+pub fn pattern(nodes: Vec<Node>, id: u64) -> Arm fails { Problem } {
+    let n = nodes[id]
+    let key = if n.text == "(" { form_head(nodes, id) } else { name(n)? }
+    let bindings: Vec<str> = []
+    if key == "_" && n.text == "(" { fail problem_at(n.at, "wildcard must be bare", .General) }
+    if n.text == "(" {
+        for i in 1..n.children.len() {
+            let binder = nodes[n.children[i]]
+            let label = name(binder)?
+            if bindings.contains(label) { fail problem_at(binder.at, "duplicate pattern binding", .General) }
+            bindings.push(label)
+        }
+    }
+    Arm { key, bindings }
+}

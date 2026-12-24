@@ -1,0 +1,85 @@
+namespace forma
+
+// Native waits on a condition variable; Wasm suspends with Asyncify.
+extern service SessionHost {
+    fn exchange(mut input: [u8], output: [u8], status: i32) -> u32 = "forma_exchange_v1";
+}
+
+// A reserved status outside the +/- 1 MiB result range distinguishes
+// checkpoints from completed requests on the existing v1 exchange.
+priv layer SessionCheckpoint(enabled: bool): Checkpoint needs { SessionHost } {
+    fn cancelled() -> bool {
+        if !enabled { return false }
+        let empty: Vec<u8> = []
+        let reply: Vec<u8> = []
+        SessionHost.exchange(mut empty, reply, -2147483647) != 0
+    }
+    fn host_reply(key: str, args: Vec<Data>, mut budget: Budget) -> Reply fails { Problem } {
+        let wire = WireWriter { capacity: 1048576, temporary: budget.temporary_bytes }
+        provide { LocalCheckpoint } {
+            wire_token(mut wire, "v2")?
+            write_wire(.Text(key.clone()), mut wire)?
+            write_wire(.Vector(args.clone()), mut wire)?
+        }
+        wire.text.push("]")
+        budget.temporary_bytes = wire.temporary
+        scratch(mut budget.temporary_bytes, 1048576, 1, key, "service reply buffer")?
+        let bytes = std.Vec.zeroed_u8(1048576)
+        let status: i32 = if budget.masked { -2147483644 } else { -2147483645 }
+        let size = SessionHost.exchange(mut bytes, std.bytes.of_str(wire.text), status).to_u64()
+        if size == 0 { fail Problem { message: "$key: host service failed" } }
+        if size == 1048577 { fail Problem { message: "$key: execution cancelled" } }
+        if size > bytes.len() { fail Problem { message: "$key: oversized service reply" } }
+        scratch(mut budget.temporary_bytes, size, 4, key, "service reply decoding")?
+        let parsed = try std.json.decode_bytes<Vec<str>>(bytes[0..size])
+        let .Ok(tokens) = parsed else { fail Problem { message: "$key: invalid service reply" } }
+        let pos: u64 = 0
+        let .Text(error) = read_wire(tokens, mut pos, 0)? else { fail Problem { message: "$key: invalid service error" } }
+        let value = read_wire(tokens, mut pos, 0)?
+        if pos != tokens.len() { fail Problem { message: "$key: trailing service reply" } }
+        if error.is_empty() { return .Success(value) }
+        .Failure(ServiceFailure { name: error.clone(), payload: value })
+    }
+}
+
+// Bind the checkpoint once per request so synchronous and asynchronous
+// operations share the same compiled reader, solver and evaluator.
+priv fn exchange_request(mut script: Script, input: [u8], capacity: u64) -> str needs { SessionHost } fails { Problem } {
+    let .Ok(req) = try std.json.decode_bytes<SessionRequest>(input) else {
+        fail Problem { message: "session: invalid request" }
+    }
+    let interruptible = req.op == "loadAsync" || req.op == "callAsync" || req.op == "invokeAsync"
+    let wasm = TARGET_IS_WASM
+    if interruptible && !wasm { fail Problem { message: "session: unknown operation" } }
+    // Tell the native host which messages change state, using the decoded
+    // operation rather than a second JSON parser. Only successes are saved.
+    if !wasm && req.op == "load" {
+        let empty: Vec<u8> = []
+        let reply: Vec<u8> = []
+        let _ = SessionHost.exchange(mut empty, reply, -2147483646)
+    }
+    provide { SessionCheckpoint(interruptible) } {
+        let result = try session_request(mut script, req, capacity)
+        match result {
+            .Ok(text) => return text,
+            .Err(e) => {
+                if req.structured {
+                    let json = diagnostic_json(e)
+                    if json.len() <= capacity { fail Problem { message: json } }
+                }
+                fail e.clone()
+            }
+        }
+    }
+}
+
+@export("forma_session_v1")
+pub fn session_v1(mut input: [u8], mut output: [u8]) needs { SessionHost } {
+    let script = new_script()
+    let status: i32 = 0
+    while true {
+        let length = SessionHost.exchange(mut input, output, status).to_u64()
+        if length == 0 || length > input.len() { return }
+        status = write_result(try exchange_request(mut script, input[0..length], output.len()), mut output)
+    }
+}

@@ -1,0 +1,550 @@
+namespace forma
+
+// Keep generated programs standalone. Defaults come from the interpreter;
+// actual allowances are selected by the process launching the executable.
+priv fn standalone_header(boxed: bool) -> str {
+    let defaults = Budget {}
+    let arena = if boxed { ", versions: Vec<Version> = [], sharing: bool = true" } else { "" }
+    """
+    namespace compiled
+
+    priv struct Problem { message: str, traced: bool = false, exhausted: bool = false }
+    priv struct Limits { steps: u64, memory_bytes: u64, temporary_bytes: u64, output_bytes: u64, requests: u64, depth: u64 }
+    priv struct Budget { limits: Limits$arena }
+    priv fn integer(n: i64) -> i64 { n }
+
+    priv fn limit(key: str, fallback: u64) -> u64 needs { std.sys.Env } fails { Problem } {
+        let .Some(text) = std.sys.Env.var(key) else { return fallback }
+        let parsed: Option<u64> = try std.num.parse_u64(text)
+        let .Some(n) = parsed else { fail Problem { message: "$$key requires an unsigned integer" } }
+        n
+    }
+
+    priv fn limits() -> Budget needs { std.sys.Env } fails { Problem } {
+        let depth = limit("FORMA_DEPTH", ${defaults.depth})?
+        if depth > 128 { fail Problem { message: "FORMA_DEPTH cannot exceed 128" } }
+        Budget { limits: Limits { depth, steps: limit("FORMA_STEPS", ${defaults.steps})?,
+                 memory_bytes: limit("FORMA_MEMORY_BYTES", ${defaults.memory_bytes})?,
+                 temporary_bytes: limit("FORMA_TEMPORARY_BYTES", ${defaults.temporary_bytes})?,
+                 output_bytes: limit("FORMA_OUTPUT_BYTES", ${defaults.output_bytes})?,
+                 requests: limit("FORMA_REQUESTS", ${defaults.requests})? } }
+    }
+    """
+}
+
+priv fn native_runtime(linked: bool, boxed: bool) -> str {
+    let header = if linked {
+        """
+        namespace forma.app
+        priv struct Problem { message: str, traced: bool = false, exhausted: bool = false }
+        priv struct Budget { limits: forma.Budget, host: forma.Linked, versions: Vec<Version> = [], sharing: bool = true }
+        """
+    } else { standalone_header(boxed) }
+    let poll = if linked {
+        "if cancel.load(std.sync.Ordering.Acquire) { fail Problem { message: \"$$at: execution cancelled\" } }"
+    } else { "" }
+    header.push("\n")
+    header.push("""
+    priv fn diagnostic(at: str, reason: str) -> str { "$$at: $$reason" }
+
+    priv fn reserve(mut budget: Budget, at: str, bytes: u64) fails { Problem } {
+        if bytes > budget.limits.memory_bytes { fail Problem { message: "$$at: memory budget exhausted", exhausted: true } }
+        budget.limits.memory_bytes -= bytes
+    }
+
+    priv fn scratch(mut budget: Budget, at: str, bytes: u64, phase: str) fails { Problem } {
+        if bytes > budget.limits.temporary_bytes {
+            fail Problem { message: "$$at: temporary allocation budget exhausted during $$phase", exhausted: true }
+        }
+        budget.limits.temporary_bytes -= bytes
+    }
+
+    priv fn visit(mut budget: Budget, cancel: Atomic<bool>, at: str) fails { Problem } {
+        $poll
+        if budget.limits.steps == 0 { fail Problem { message: "$$at: execution step budget exhausted", exhausted: true } }
+        budget.limits.steps -= 1
+    }
+
+    priv fn tick(mut budget: Budget, cancel: Atomic<bool>, at: str, depth: u64, bytes: u64, phase: str) fails { Problem } {
+        visit(mut budget, cancel, at)?
+        scratch(mut budget, at, bytes, phase)?
+        reserve(mut budget, at, 32)?
+        if depth > 128 || depth > budget.limits.depth { fail Problem { message: "$$at: evaluation depth limit" } }
+    }
+
+    """)
+    header
+}
+
+// Experimental native backend. Emit only validated numeric identifiers
+// and parsed scalar values; never interpolate source names as Blood code.
+priv struct Target {
+    names: Map<str, str> = Map.new()
+    arities: Map<str, u64> = Map.new()
+    constants: Map<str, u64> = Map.new()
+    bodies: Map<str, str> = Map.new()
+    primitives: Map<str, str> = Map.new()
+    methods: Map<str, Method> = Map.new()
+    families: Map<str, str> = Map.new()
+    instances: Map<str, u64> = Map.new()
+    instance_targets: Set<str> = Set.new()
+    tagged: Set<str> = Set.new()
+    constructors: Map<str, u64> = Map.new()
+    operations: Map<str, u64> = Map.new()
+    runs_effects: bool = false
+    linked: bool = false
+    annotations: Set<u64> = Set.new()
+    boxed: bool = false
+}
+
+priv fn blood_type(t: Ty, at: str, globals: Target) -> str fails { Problem } {
+    if globals.boxed && (t.tag() == "Int" || t.tag() == "Bool" || t is .Record(_) || t is .Vector(_) || t.tag() == "String" || t.tag() == "Symbol" ||
+                   t is .Arrow(_) || t is .Variadic(_) || t is .Optional(_) || t is .Nullable(_) || t is .Effect(_) || t.tag() == "Unit" ||
+                   globals.tagged.contains(t.tag()) || t is .Variable(_) || t.tag().starts_with(":")) { return "Item" }
+    if t.tag() == "Int" { return "i64" }
+    if t.tag() == "Bool" { return "bool" }
+    fail Problem { message: "$at: unsupported type for Blood target: ${t.tag()}" }
+}
+
+// A path can contain quotes, backslashes or Blood interpolation markers.
+priv fn location(at: str) -> str {
+    render(.Text(at.clone())).replace("$$", "$$$$")
+}
+
+// Charge on entry, inside the chosen branch. Emit argument bindings before
+// borrowing the shared budget for a call so evaluation order is explicit.
+priv fn emit_expr(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+                  level: u64) -> str fails { Problem } {
+    let site = location(nodes[id].at)
+    let code = emit_value(nodes, id, mut globals, locals, level, site)?
+    let expression = "{ tick(mut budget, cancel, $site, depth + $level, 32, \"evaluation\")?\n$code }"
+    if nodes[id].origin == 0 || nodes[id].text != "(" { return expression }
+    let suffix = location(traced_problem(nodes, nodes[id].origin, Problem { message: "" }).message)
+    """
+    { let attempt$id = try $expression
+      match attempt$id {
+        .Ok(value) => value.clone(),
+        .Err(e) => {
+            if e.traced || e.exhausted { fail e.clone() }
+            let message = e.message.clone()
+            message.push($suffix)
+            fail Problem { message, traced: true }
+        }
+      }
+    }
+    """
+}
+
+priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+                   level: u64, site: str) -> str fails { Problem } {
+    let n = nodes[id]
+    let key = n.text
+    let boxed = globals.boxed
+    if boxed && key == "nil" { return "unit()" }
+    if key == "true" || key == "false" { return if boxed { "flag($key)" } else { key.clone() } }
+    if number(key) {
+        let int: Option<i64> = try std.num.parse_i64(key)
+        let .Some(i) = int else { fail Problem { message: "${n.at}: invalid integer" } }
+        return if boxed { "num($i)" } else { "integer($i)" }
+    }
+    if locals.lookup(key) is .Some(local) {
+        if boxed { return "copy_cost(mut budget, $site, $local)?\n$local.clone()" }
+        return "reserve(mut budget, $site, 32)?\n$local"
+    }
+    if globals.constants.lookup(key) is .Some(index) {
+        return "constant(values, $index, mut budget, $site)?"
+    }
+    if boxed && globals.names.lookup(key) is .Some(label) && globals.arities.lookup(key) is .Some(arity) {
+        return "reserve(mut budget, $site, 32)?\nclosure(\"$label\", $arity, false, [])"
+    }
+    if globals.constructors.lookup(key) is .Some(arity) {
+        return "reserve(mut budget, $site, 32)?\nconstructor(${location(key)}, $arity)"
+    }
+    if globals.operations.lookup(key) is .Some(arity) {
+        return "reserve(mut budget, $site, 32)?\noperation(${location(key)}, $arity)"
+    }
+    if boxed && key == "None" { return "absent()" }
+    if boxed && key == "Some" { return "constructor(\"Some\", 1)" }
+    if boxed && builtin(key) {
+        let args: Vec<str> = []
+        for i in 0..primitive_arity(key) { args.push("args[$i]") }
+        let body = if key == "map" || key == "filter" || key == "reduce" {
+            let code = emit_transform(id, key, globals, 1, args, "at")
+            "{ $code }"
+        } else { emit_operation(key, args, "at", true, n.at)? }
+        globals.primitives.insert(key.clone(), body)
+        return "primitive(${location(key)})"
+    }
+    if boxed && key.starts_with("\"") {
+        let text = key[1..key.len()].clone()
+        return "reserve(mut budget, $site, ${text.len()})?\nliteral(${location(text)})"
+    }
+    if boxed && key.starts_with(":") {
+        return "reserve(mut budget, $site, ${key.len()})?\nkeyword(${location(key)})"
+    }
+    let xs = n.children
+    if key == "[" && boxed {
+        let src = "{ scratch(mut budget, $site, ${xs.len() * 32}, \"vector construction\")?\n"
+        src.push("let items$id: Vec<Item> = []\n")
+        for child in xs {
+            let expr = emit_expr(nodes, child, mut globals, locals, level + 1)?
+            src.push("items$id.push($expr)\n")
+        }
+        return "${src}vector(items$id) }"
+    }
+    if key == "{" && boxed {
+        let src = "{ scratch(mut budget, $site, ${(xs.len() / 2) * 48}, \"record construction\")?\n"
+        if n.optional.len() > 0 {
+            src.push("scratch(mut budget, $site, ${n.optional.len() * 48}, \"optional fields\")?\n")
+        }
+        src.push("let fields$id: Map<str, Item> = Map.new()\n")
+        let i: u64 = 0
+        while i < xs.len() {
+            let name = nodes[xs[i]].text
+            let expr = emit_expr(nodes, xs[i + 1], mut globals, locals, level + 1)?
+            src.push("reserve(mut budget, $site, ${name.len()})?\n")
+            src.push("let field${id}_$i = $expr\n")
+            src.push("fields$id.insert(${location(name)}, field${id}_$i)\n")
+            i += 2
+        }
+        for field in n.optional {
+            src.push("optional_field(mut fields$id, ${location(field)}, $site, mut budget)?\n")
+        }
+        return "${src}record(fields$id) }"
+    }
+    if key != "(" || xs.len() == 0 {
+        fail Problem { message: "${n.at}: unsupported value for Blood target" }
+    }
+    let op = nodes[xs[0]].text
+    if n.core is .Symbol {
+        // Typed form bindings capture one unevaluated identifier.
+        let name = nodes[xs[1]]
+        return "scratch(mut budget, ${location(name.at)}, ${name.text.len()}, \"syntax rendering\")?\nreserve(mut budget, $site, ${name.text.len()})?\nsymbol(${location(name.text)})"
+    }
+    if n.core is .Action { return emit_action(nodes, id, mut globals, locals, level, site)? }
+    if n.core is .Ascribe(_, _) && globals.annotations.contains(id) {
+        return emit_expr(nodes, xs[1], mut globals, locals, level + 1)?
+    }
+    if n.core is .Match { return emit_match(nodes, id, mut globals, locals, level, site)? }
+    if n.core is .Lambda(_, _) { return emit_lambda(nodes, id, mut globals, locals, site)? }
+    if n.core is .If(test_id, yes_id, no_id) {
+        let condition = emit_expr(nodes, test_id, mut globals, locals, level + 1)?
+        let yes = emit_expr(nodes, yes_id, mut globals, locals, level + 1)?
+        let no = emit_expr(nodes, no_id, mut globals, locals, level + 1)?
+        if boxed { return "(if as_bool($condition, $site)? { $yes } else { $no })" }
+        return "(if $condition { $yes } else { $no })"
+    }
+    if n.core is .Let(bindings_id, body_id) {
+        let pairs = nodes[bindings_id].children
+        let scope = locals.clone()
+        let src = "{ scratch(mut budget, $site, ${(pairs.len() / 2) * 48}, \"let bindings\")?\n"
+        src.push(emit_frame(locals, site, boxed))
+        let i: u64 = 0
+        while i < pairs.len() {
+            let value = emit_expr(nodes, pairs[i + 1], mut globals, scope, level + 1)?
+            let label = "v${pairs[i]}"
+            src.push("let $label = $value\n")
+            if boxed { src.push("$label = retain(mut budget, $site, $label)?\n") }
+            scope.insert(nodes[pairs[i]].text.clone(), label)
+            i += 2
+        }
+        let result = emit_expr(nodes, body_id, mut globals, scope, level + 1)?
+        src.push("$result }")
+        return src
+    }
+    let indirect = locals.contains(op) || globals.constants.contains(op) || globals.constructors.contains(op) || op == "(" ||
+        globals.operations.contains(op) || (op == "Some" && !globals.names.contains(op))
+    let transform = !indirect && !globals.names.contains(op) && (op == "map" || op == "filter" || op == "reduce")
+    let args: Vec<str> = []
+    let prefix = "{ "
+    if indirect {
+        prefix.push(emit_callee(nodes, id, mut globals, locals, level, site)?)
+    } else if globals.names.contains(op) {
+        prefix.push("scratch(mut budget, $site, ${(xs.len() - 1) * 48}, \"call frame\")?\n")
+    } else if transform || collection_op(op) {
+        let operator = location(nodes[xs[0]].at)
+        prefix.push("tick(mut budget, cancel, $operator, depth + ${level + 1}, 32, \"evaluation\")?\n")
+        prefix.push("scratch(mut budget, $site, ${(xs.len() - 1) * 32}, \"arguments\")?\n")
+    }
+    for i in 1..xs.len() {
+        let value = emit_expr(nodes, xs[i], mut globals, locals, level + 1)?
+        let arg = "a${id}_$i"
+        prefix.push("let $arg = $value\n")
+        args.push(arg)
+    }
+    if indirect {
+        let values = global_argument(globals)
+        return "${prefix}invoke_item(callee$id, [${std.text.join(args, ", ")}], direct$id, $site, depth + ${level + 1}, ${values}mut budget)? }"
+    }
+    if globals.names.lookup(op) is .Some(target) {
+        if globals.constants.len() > 0 { args.push("values") }
+        args.push("depth + ${level + 1}")
+        args.push("cancel")
+        args.push("mut budget")
+        let actual = std.text.join(args, ", ")
+        return "$prefix$target($actual)? }"
+    }
+    if transform || collection_op(op) {
+        prefix.push("tick(mut budget, cancel, $site, depth + ${level + 1}, 32, \"application\")?\n")
+        if transform {
+            let transform_code = emit_transform(id, op, globals, level + 2, args, site)
+            return "$prefix$transform_code }"
+        }
+    }
+    let operation = emit_operation(op, args, site, boxed, n.at)?
+    return "$prefix$operation }"
+}
+
+priv fn collection_op(op: str) -> bool {
+    op == "nullable-or" || op == "not" || op == "get" || op == "assoc" || op == "first" || op == "nth" ||
+        op == "count" || op == "reverse" || op == "conj" || op == "concat" || op == "str"
+}
+
+priv fn emit_operation(op: str, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
+    let prefix = "{ "
+    if collection_op(op) {
+        if op == "str" { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
+        if op == "nullable-or" { return "nullable_or(mut budget, $site, ${args[0]}, ${args[1]})?" }
+        if op == "first" { return "index_item(mut budget, $site, ${args[0]}, 0)?" }
+        if op == "nth" { return "index_item(mut budget, $site, ${args[0]}, as_int(${args[1]}, $site)?)?" }
+        if op == "count" { return "size(${args[0]}, $site)?" }
+        if op == "reverse" { return "backwards(mut budget, cancel, $site, ${args[0]})?" }
+        if op == "conj" || op == "concat" {
+            return "extend(mut budget, cancel, $site, \"$op\", ${args[0]}, ${args[1]})?"
+        }
+        if op == "not" {
+            if boxed { return "${prefix}flag(!as_bool(${args[0]}, $site)?) }" }
+            return "$prefix(!${args[0]}) }"
+        }
+        let method = if op == "get" { "access" } else { "update" }
+        return "$prefix$method(mut budget, $site, ${std.text.join(args, ", ")})? }"
+    }
+    if args.len() == 2 {
+        let a = args[0]
+        let b = args[1]
+        if boxed {
+            if op == "=" { return "${prefix}flag(same(mut budget, cancel, $site, $a, $b)?) }" }
+            a = "as_int($a, $site)?"
+            b = "as_int($b, $site)?"
+        }
+        if op == "+" || op == "-" || op == "*" {
+            let method = if op == "+" { "checked_add" } else if op == "-" { "checked_sub" } else { "checked_mul" }
+            prefix.push("let value: Option<i64> = try ($a).$method($b)\n")
+            prefix.push("let .Some(result) = value else { fail Problem { message: diagnostic($site, \"integer overflow\") } }\n")
+            if boxed { return "${prefix}num(result) }" }
+            return "${prefix}result }"
+        }
+        if op == "=" { return "$prefix($a == $b) }" }
+        if op == "<" || op == "<=" || op == ">" || op == ">=" {
+            if boxed { return "${prefix}flag($a $op $b) }" }
+            return "$prefix($a $op $b) }"
+        }
+    }
+    fail Problem { message: "$at: unsupported call for Blood target" }
+}
+
+priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>, compiler_bytes: u64,
+                   app: AppPlan, checker: Checker) -> str fails { Problem } {
+    let linked = app.entries.len() > 0
+    // The binary has no source files at runtime. Debit their logical costs
+    // once, then charge the remaining measured compiler scratch as a block.
+    let startup = ""
+    let remaining = compiler_bytes
+    for source in sources {
+        let file = location(source.path)
+        startup.push("reserve(mut budget, $file, ${source.bytes})?\n")
+        startup.push("scratch(mut budget, $file, ${source.bytes}, \"source staging\")?\n")
+        remaining -= source.bytes
+    }
+    if sources.len() > 0 {
+        let first = location(sources[0].path)
+        startup.push("scratch(mut budget, $first, $remaining, \"compilation\")?\n")
+    }
+    let final_site = ""
+    let globals = Target { linked }
+    globals.boxed = linked || needs_items(nodes, checked)
+    for step in checked.steps {
+        if step.item is .Service(_) || step.item is .Class(_) { globals.boxed = true }
+        if step.item is .TypeDecl(cases) && cases.len() > 0 {
+            let header = nodes[step.id].children[1]
+            let label = if nodes[header].text == "(" { form_head(nodes, header) } else { nodes[header].text.clone() }
+            let _ = globals.tagged.insert(label)
+            globals.boxed = true
+        }
+    }
+    let src = native_runtime(linked, globals.boxed)
+    if globals.boxed {
+        src.push(version_runtime())
+        src.push(collection_runtime())
+        for id in checked.types.keys_view() {
+            if form_head(nodes, id) == "F#ascribe" && checked.types.get_view(id) is .Some(t) &&
+                (t is .Record(_) || t is .Nullable(_) || t is .Optional(_) || t is .Effect(_) || t.tag() == "Unit" || globals.tagged.contains(t.tag())) {
+                let _ = globals.annotations.insert(id)
+            }
+        }
+    }
+    for step in checked.steps {
+        if step.item is .Class(def) {
+            for method in def.methods {
+                globals.methods.insert(method.key.clone(), method.clone())
+                globals.constants.insert(method.key.clone(), method.spec)
+            }
+        }
+        if step.item is .Define(key) {
+            // Only fixed-arity named functions use the direct call path.
+            // Variadic definitions are closure values, just like local lambdas.
+            let variadic = checked.types.get_view(step.id) is .Some(ty) && ty is .Variadic(_)
+            if variadic || (globals.boxed && form_head(nodes, nodes[step.id].children[2]) != "fn") {
+                globals.constants.insert(key.clone(), step.id)
+            } else {
+                globals.names.insert(key.clone(), "f${step.id}")
+                let rhs = nodes[step.id].children[2]
+                if form_head(nodes, rhs) == "fn" {
+                    globals.arities.insert(key.clone(), nodes[nodes[rhs].children[1]].children.len())
+                }
+            }
+        }
+    }
+    if globals.constants.len() > 0 { startup.push("let values: Map<u64, Item> = Map.new()\n") }
+    let found = false
+    for step in checked.steps {
+        let n = nodes[step.id]
+        if linked && step.item is .Expression {
+            fail Problem { message: "${n.at}: compiled application expects declarations only" }
+        }
+        let site = location(n.at)
+        if !(step.item is .Expression) {
+            startup.push("tick(mut budget, cancel, $site, 0, 48, \"declaration\")?\n")
+        }
+        if step.item is .Signature { continue }
+        if step.item is .Class(def) {
+            for method in def.methods {
+                startup.push("values.insert(${method.spec}, .Method(${location(method.key)}))\n")
+            }
+            continue
+        }
+        if step.item is .Instance(instance) {
+            let _ = globals.instance_targets.insert(instance.target.clone())
+            for key in instance.bodies.keys_view() {
+                if instance.bodies.lookup(key) is .Some(body) {
+                    let code = emit_expr(nodes, body, mut globals, Map.new(), 0)?
+                    let slot = nodes.len() + globals.instances.len()
+                    globals.instances.insert(instance_key(instance.owner, instance.target, key), slot)
+                    startup.push("let method$slot = $code\nvalues.insert($slot, method$slot)\n")
+                }
+            }
+            continue
+        }
+        if step.item is .Service(ops) {
+            for op in ops { globals.operations.insert(op.key.clone(), op.arity) }
+            continue
+        }
+        if step.item is .TypeDecl(constructors) {
+            // Register in declaration order: earlier expressions can still
+            // reference the built-in Some and None before a custom family.
+            for c in constructors {
+                globals.constructors.insert(c.key.clone(), c.arity)
+                globals.families.insert(c.key.clone(), c.family.clone())
+            }
+            continue
+        }
+        let .Some(t) = checked.types.lookup(step.id) else {
+            fail Problem { message: "${n.at}: unsupported declaration for Blood target" }
+        }
+        let params: Vec<str> = []
+        let locals: Map<str, str> = Map.new()
+        let body = step.id
+        let label = "entry"
+        let result = t.clone()
+        if step.item is .Define(key) {
+            let rhs = n.children[2]
+            if globals.constants.contains(key) {
+                let _ = blood_type(t, n.at, globals)?
+                let init = emit_expr(nodes, rhs, mut globals, locals, 0)?
+                startup.push("let init${step.id} = $init\nvalues.insert(${step.id}, retain(mut budget, $site, init${step.id})?)\n")
+                continue
+            }
+            if form_head(nodes, rhs) != "fn" || !(t is .Arrow(_)) {
+                fail Problem { message: "${n.at}: Blood target requires named functions" }
+            }
+            let fn_nodes = nodes[rhs].children
+            let lambda = location(nodes[rhs].at)
+            startup.push("tick(mut budget, cancel, $lambda, 0, 32, \"evaluation\")?\n")
+            let args = nodes[fn_nodes[1]].children
+            if args.len() + 1 != t.arity() { fail Problem { message: "${n.at}: unsupported parameters for Blood target" } }
+            label = "f${step.id}"
+            for i in 0..args.len() {
+                let ty = blood_type(t.child(i), nodes[args[i]].at, globals)?
+                params.push("p$i: $ty")
+                locals.insert(nodes[args[i]].text.clone(), "p$i")
+            }
+            if globals.constants.len() > 0 { params.push("values: Map<u64, Item>") }
+            if globals.boxed {
+                let actual: Vec<str> = []
+                for i in 0..args.len() { actual.push("args[$i]") }
+                if globals.constants.len() > 0 { actual.push("values") }
+                actual.push("depth")
+                actual.push("cancel")
+                actual.push("mut budget")
+                globals.bodies.insert(label.clone(), "$label(${std.text.join(actual, ", ")})?")
+            }
+            result = t.child(args.len()).to_owned()
+            body = fn_nodes[2]
+        } else if step.item is .Expression && step.id != checked.steps[checked.steps.len() - 1].id {
+            // Imported modules can have their own result. Evaluate it in
+            // order for errors and budgets, but print only the final value.
+            let _ = blood_type(t, n.at, globals)?
+            let ignored = emit_expr(nodes, step.id, mut globals, locals, 0)?
+            startup.push("let _ = $ignored\n")
+            continue
+        } else { found = true; final_site = site }
+        let return_type = blood_type(result, n.at, globals)?
+        params.push("depth: u64")
+        params.push("cancel: Atomic<bool>")
+        params.push("mut budget: Budget")
+        let header = std.text.join(params, ", ")
+        let code = emit_expr(nodes, body, mut globals, locals, 0)?
+        src.push("priv fn $label($header) -> $return_type fails { Problem } {\n")
+        if found { src.push(startup) }
+        src.push("    $code\n}\n\n")
+    }
+    if linked {
+        src.push(emit_dispatch(globals))
+        src.push(effect_runtime(globals))
+        src.push(emit_linked(globals, checker, app, startup)?)
+        return src
+    }
+    if !found { fail Problem { message: "Blood target requires a final expression" } }
+    let printing = """
+        let text = std.text.show(entry(0, Atomic.new<bool>(false), mut budget)?)
+        if text.len() > budget.limits.output_bytes { fail Problem { message: diagnostic($final_site, "output budget exhausted"), exhausted: true } }
+        reserve(mut budget, $final_site, text.len())?
+        """
+    if globals.boxed {
+        src.push(emit_dispatch(globals))
+        if globals.runs_effects { src.push(effect_runtime(globals)) }
+        printing = """
+            let item = entry(0, Atomic.new<bool>(false), mut budget)?
+            let writer = ItemWriter {}
+            display(mut writer, mut budget, Atomic.new<bool>(false), $final_site, item)?
+            let text = writer.value
+            """
+    }
+    src.push("""
+        priv fn run(mut budget: Budget) -> str fails { Problem } {
+            $printing
+            text
+        }
+
+        pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+            let configured = try limits()
+            if configured is .Err(e) { std.sys.Stdio.eprintln(e.message); return 2 }
+            let .Ok(budget) = configured else { return 2 }
+            let result = try run(mut budget)
+            if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+            if result is .Ok(text) { std.sys.Stdio.write_out("$$text\\n")? }
+            0
+        }
+        """)
+    src
+}

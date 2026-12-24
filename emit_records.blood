@@ -1,0 +1,395 @@
+namespace forma
+
+// The checker has already verified coverage and binder counts. Evaluate
+// the subject once; only a selected constructor arm copies the frame.
+priv fn emit_match(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+                           level: u64, site: str) -> str fails { Problem } {
+    let xs = nodes[id].children
+    let subject = emit_expr(nodes, xs[1], mut globals, locals, level + 1)?
+    let src = "{ let .Tagged(tag$id) = $subject else { fail Problem { message: diagnostic($site, \"expected tagged value\") } }\n"
+    let i: u64 = 2
+    while i < xs.len() {
+        let arm = pattern(nodes, xs[i])?
+        let scope = locals.clone()
+        let branch = "{ "
+        if arm.key != "_" {
+            branch.push(emit_frame(locals, site, true))
+            branch.push("scratch(mut budget, $site, ${arm.bindings.len() * 48}, \"pattern bindings\")?\n")
+            for j in 0..arm.bindings.len() {
+                branch.push("copy_cost(mut budget, $site, tag$id.values[$j])?\n")
+                scope.insert(arm.bindings[j].clone(), "tag$id.values[$j]")
+            }
+        }
+        let value = emit_expr(nodes, xs[i + 1], mut globals, scope, level + 1)?
+        branch.push("$value }")
+        if i + 2 < xs.len() {
+            src.push("if tag$id.key == ${location(arm.key)} $branch else ")
+        } else { src.push(branch) }
+        i += 2
+    }
+    "$src }"
+}
+
+// Collection programs share one value representation so a row-polymorphic
+// function can operate on multiple layouts. Control flow and calls are
+// still compiled directly; no syntax or interpreter ships in the binary.
+priv fn collection_runtime() -> str {
+    """
+    priv struct Saved { width: u64, value: Item }
+    priv struct Function { code: str, captured: Vec<Saved>, arity: u64, variadic: bool }
+    priv struct Constructor { key: str, arity: u64 }
+    priv struct Tag { key: str, values: Vec<Item> }
+    priv struct Action { kind: str, key: str, args: Vec<Item>, at: str }
+    priv enum Item {
+        Unit, Operation(Constructor), Action(Action),
+        Int(i64), Bool(bool), Key(str), Text(str), Symbol(str), Record(Map<str, Item>), Vector(Vec<Item>),
+        Closure(Function), Primitive(str), Method(str), Constructor(Constructor), Tagged(Tag), Snapshot(Snapshot)
+    }
+    priv fn unit() -> Item { .Unit }
+
+    priv fn nullable_or(mut budget: Budget, at: str, item: Item, fallback: Item) -> Item fails { Problem } {
+        if item is .Unit { copy_cost(mut budget, at, fallback)?; return fallback.clone() }
+        copy_cost(mut budget, at, item)?
+        item.clone()
+    }
+    priv fn operation(key: str, arity: u64) -> Item {
+        .Operation(Constructor { key: key.clone(), arity })
+    }
+    priv fn action(kind: str, key: str, move args: Vec<Item>, at: str) -> Item {
+        .Action(Action { kind: kind.clone(), key: key.clone(), args, at: at.clone() })
+    }
+    priv fn constructor(key: str, arity: u64) -> Item {
+        .Constructor(Constructor { key: key.clone(), arity })
+    }
+    priv fn tagged(key: str, move values: Vec<Item>) -> Item {
+        .Tagged(Tag { key: key.clone(), values })
+    }
+    priv fn absent() -> Item { tagged("None", []) }
+    priv fn present(move x: Item) -> Item { tagged("Some", [x]) }
+
+    // Only labels marked by contextual checking reach this helper.
+    priv fn optional_field(mut fields: Map<str, Item>, key: str, at: str, mut budget: Budget) fails { Problem } {
+        reserve(mut budget, at, 32)?
+        if fields.lookup(key) is .Some(value) { fields.insert(key.clone(), present(value)) }
+        else { fields.insert(key.clone(), absent()) }
+    }
+    priv fn closure(code: str, arity: u64, variadic: bool, move captured: Vec<Saved>) -> Item {
+        .Closure(Function { code: code.clone(), arity, variadic, captured })
+    }
+    priv fn primitive(name: str) -> Item { .Primitive(name.clone()) }
+
+    priv fn capture_cost(mut budget: Budget, at: str, saved: Vec<Saved>) fails { Problem } {
+        scratch(mut budget, at, saved.len() * 48, "frame copy")?
+        for slot in saved {
+            reserve(mut budget, at, slot.width)?
+            copy_cost(mut budget, at, slot.value)?
+        }
+    }
+    priv fn num(n: i64) -> Item { .Int(n) }
+    priv fn flag(b: bool) -> Item { .Bool(b) }
+    priv fn keyword(k: str) -> Item { .Key(k.clone()) }
+    priv fn literal(s: str) -> Item { .Text(s.clone()) }
+    priv fn symbol(s: str) -> Item { .Symbol(s.clone()) }
+    priv fn record(move fields: Map<str, Item>) -> Item { .Record(fields) }
+    priv fn vector(move items: Vec<Item>) -> Item { .Vector(items) }
+
+    priv fn as_int(v: Item, at: str) -> i64 fails { Problem } {
+        let .Int(n) = v else { fail Problem { message: "$$at: expected Int" } }
+        n
+    }
+    priv fn as_bool(v: Item, at: str) -> bool fails { Problem } {
+        let .Bool(b) = v else { fail Problem { message: "$$at: expected Bool" } }
+        b
+    }
+
+    priv fn copy_cost(mut budget: Budget, at: str, v: Item) fails { Problem } {
+        if v is .Snapshot(s) {
+            if s.bytes <= budget.limits.memory_bytes && s.temporary <= budget.limits.temporary_bytes {
+                budget.limits.memory_bytes -= s.bytes
+                budget.limits.temporary_bytes -= s.temporary
+                return
+            }
+            let flat = flatten(budget.versions, s)
+            copy_cost(mut budget, at, flat)?
+            return
+        }
+        reserve(mut budget, at, 32)?
+        if v is .Key(k) { reserve(mut budget, at, k.len())? }
+        if v is .Text(s) { reserve(mut budget, at, s.len())? }
+        if v is .Symbol(s) { reserve(mut budget, at, s.len())? }
+        if v is .Closure(f) { capture_cost(mut budget, at, f.captured)? }
+        if v is .Action(a) {
+            for x in a.args { copy_cost(mut budget, at, x)? }
+        }
+        if v is .Tagged(tag) {
+            for x in tag.values { copy_cost(mut budget, at, x)? }
+        }
+        if v is .Vector(items) {
+            for x in items { copy_cost(mut budget, at, x)? }
+        }
+        if v is .Record(fields) { frame_cost(mut budget, at, fields)? }
+    }
+
+    priv fn frame_cost(mut budget: Budget, at: str, fields: Map<str, Item>) fails { Problem } {
+        scratch(mut budget, at, fields.len() * 48, "frame copy")?
+        for k in fields.keys_view() {
+            reserve(mut budget, at, k.len())?
+            if fields.get_view(k) is .Some(x) { copy_cost(mut budget, at, x)? }
+        }
+    }
+
+    priv fn constant(values: Map<u64, Item>, id: u64, mut budget: Budget, at: str) -> Item fails { Problem } {
+        let .Some(x) = values.get_view(id) else { fail Problem { message: "$$at: missing binding" } }
+        copy_cost(mut budget, at, x)?
+        x.to_owned()
+    }
+
+    priv fn access(mut budget: Budget, at: str, v: Item, key: Item) -> Item fails { Problem } {
+        let .Key(k) = key else { fail Problem { message: "$$at: get expects a keyword" } }
+        if v is .Snapshot(s) && s.record {
+            let .Some(x) = field_at(budget.versions, s, k) else { fail Problem { message: "$$at: missing field $$k" } }
+            let result = x.to_owned()
+            copy_cost(mut budget, at, result)?
+            return result
+        }
+        let .Record(fields) = v else { fail Problem { message: "$$at: get expects a record" } }
+        let .Some(x) = fields.get_view(k) else { fail Problem { message: "$$at: missing field $$k" } }
+        copy_cost(mut budget, at, x)?
+        x.to_owned()
+    }
+
+    priv fn update(mut budget: Budget, at: str, v: Item, key: Item, item: Item) -> Item fails { Problem } {
+        let count = if v is .Snapshot(s) && s.record { s.size } else if v is .Record(fields) { fields.len() }
+            else { fail Problem { message: "$$at: assoc expects a record" } }
+        let .Key(k) = key else { fail Problem { message: "$$at: assoc expects a keyword" } }
+        copy_cost(mut budget, at, v)?
+        copy_cost(mut budget, at, key)?
+        copy_cost(mut budget, at, item)?
+        scratch(mut budget, at, count * 48, "assoc")?
+        scratch(mut budget, at, 48, "assoc")?
+        if budget.sharing { return edit(mut budget, at, v, k, item)? }
+        let .Record(fields) = v else { fail Problem { message: "$$at: assoc expects a record" } }
+        let next = fields.clone()
+        next.insert(k.clone(), item.clone())
+        .Record(next)
+    }
+
+    priv fn index_item(mut budget: Budget, at: str, v: Item, index: i64) -> Item fails { Problem } {
+        if v is .Snapshot(s) && !s.record {
+            if index < 0 || index.to_u64() >= s.size { fail Problem { message: "$$at: index out of bounds" } }
+            let result = vector_at(budget.versions, s, index.to_u64()).to_owned()
+            copy_cost(mut budget, at, result)?
+            return result
+        }
+        let .Vector(items) = v else { fail Problem { message: "$$at: expected vector" } }
+        if index < 0 || index.to_u64() >= items.len() { fail Problem { message: "$$at: index out of bounds" } }
+        copy_cost(mut budget, at, items[index.to_u64()])?
+        items[index.to_u64()].clone()
+    }
+
+    priv fn size(v: Item, at: str) -> Item fails { Problem } {
+        if v is .Snapshot(s) && !s.record { return num(s.size.to_i64()) }
+        let .Vector(items) = v else { fail Problem { message: "$$at: count expects a vector" } }
+        num(items.len().to_i64())
+    }
+
+    priv fn backwards(mut budget: Budget, cancel: Atomic<bool>, at: str, v: Item) -> Item fails { Problem } {
+        let .Vector(items) = materialize(budget.versions, v) else { fail Problem { message: "$$at: reverse expects a vector" } }
+        scratch(mut budget, at, items.len() * 32, "reverse")?
+        for x in items { copy_cost(mut budget, at, x)? }
+        let out: Vec<Item> = []
+        for i in 0..items.len() {
+            visit(mut budget, cancel, at)?
+            out.push(items[items.len() - 1 - i].clone())
+        }
+        vector(out)
+    }
+
+    priv fn extend(mut budget: Budget, cancel: Atomic<bool>, at: str, op: str, a: Item, b: Item) -> Item fails { Problem } {
+        let count = if a is .Snapshot(s) && !s.record { s.size } else if a is .Vector(xs) { xs.len() }
+            else { fail Problem { message: "$$at: expected vector" } }
+        scratch(mut budget, at, count * 32, op)?
+        if op == "conj" { scratch(mut budget, at, 32, op)? }
+        else if b is .Snapshot(s) { scratch(mut budget, at, s.size * 32, op)? }
+        else if b is .Vector(rest) { scratch(mut budget, at, rest.len() * 32, op)? }
+        copy_cost(mut budget, at, a)?
+        copy_cost(mut budget, at, b)?
+        if budget.sharing && op == "conj" {
+            let left = count
+            while left > 0 {
+                visit(mut budget, cancel, at)?
+                left -= 1
+                let block = if left > 1023 { 1023 } else { left }
+                let skip = if block > budget.limits.steps { budget.limits.steps } else { block }
+                left -= skip
+                budget.limits.steps -= skip
+            }
+            return edit(mut budget, at, a, "", b)?
+        }
+        let .Vector(items) = materialize(budget.versions, a) else { fail Problem { message: "$$at: expected vector" } }
+        let out: Vec<Item> = []
+        for x in items { visit(mut budget, cancel, at)?; out.push(x.clone()) }
+        if op == "conj" { out.push(b.clone()) }
+        else {
+            let .Vector(rest) = materialize(budget.versions, b) else { fail Problem { message: "$$at: concat expects two vectors" } }
+            for x in rest { visit(mut budget, cancel, at)?; out.push(x.clone()) }
+        }
+        vector(out)
+    }
+
+    priv fn same(mut budget: Budget, cancel: Atomic<bool>, at: str, a: Item, b: Item) -> bool fails { Problem } {
+        if b is .Snapshot(s) {
+            let flat = flatten(budget.versions, s)
+            return same(mut budget, cancel, at, a, flat)?
+        }
+        match a {
+            .Snapshot(s) => {
+                let flat = flatten(budget.versions, s)
+                same(mut budget, cancel, at, flat, b)?
+            },
+            .Unit => b is .Unit,
+            .Operation(_) => false,
+            .Action(_) => false,
+            .Constructor(x) => b is .Constructor(y) && x.key == y.key,
+            .Tagged(x) => {
+                let .Tagged(y) = b else { return false }
+                if x.key != y.key || x.values.len() != y.values.len() { return false }
+                for i in 0..x.values.len() {
+                    visit(mut budget, cancel, at)?
+                    if !same(mut budget, cancel, at, x.values[i], y.values[i])? { return false }
+                }
+                true
+            },
+            .Closure(_) => false,
+            .Method(_) => false,
+            .Primitive(x) => b is .Primitive(y) && x == y,
+            .Int(n) => b is .Int(m) && n == m,
+            .Bool(x) => b is .Bool(y) && x == y,
+            .Key(x) => b is .Key(y) && x == y,
+            .Text(x) => b is .Text(y) && x == y,
+            .Symbol(x) => b is .Symbol(y) && x == y,
+            .Vector(xs) => {
+                let .Vector(ys) = b else { return false }
+                if xs.len() != ys.len() { return false }
+                for i in 0..xs.len() {
+                    visit(mut budget, cancel, at)?
+                    if !same(mut budget, cancel, at, xs[i], ys[i])? { return false }
+                }
+                true
+            },
+            .Record(xs) => {
+                let .Record(ys) = b else { return false }
+                if xs.len() != ys.len() { return false }
+                for k in xs.keys_view() {
+                    visit(mut budget, cancel, at)?
+                    let .Some(x) = xs.get_view(k) else { return false }
+                    let .Some(y) = ys.get_view(k) else { return false }
+                    if !same(mut budget, cancel, at, x, y)? { return false }
+                }
+                true
+            }
+        }
+    }
+
+    priv struct ItemWriter {
+        value: str = ""
+        internal: bool = false
+        visits: u64 = 0
+        scanned: u64 = 0
+    }
+    priv fn append(mut text: ItemWriter, mut budget: Budget, at: str, s: str) fails { Problem } {
+        if text.internal {
+            scratch(mut budget, at, s.len(), "string construction")?
+        } else {
+            if s.len() > budget.limits.output_bytes { fail Problem { message: "$$at: output budget exhausted", exhausted: true } }
+            budget.limits.output_bytes -= s.len()
+        }
+        reserve(mut budget, at, s.len())?
+        text.value.push(s)
+    }
+    priv fn string_part(mut text: ItemWriter, mut budget: Budget, cancel: Atomic<bool>, at: str, v: Item) fails { Problem } {
+        if v is .Text(s) { append(mut text, mut budget, at, s)? }
+        else { display(mut text, mut budget, cancel, at, v)? }
+    }
+    priv fn join_items(mut budget: Budget, cancel: Atomic<bool>, at: str, a: Item, b: Item) -> Item fails { Problem } {
+        let writer = ItemWriter { internal: true }
+        string_part(mut writer, mut budget, cancel, at, a)?
+        string_part(mut writer, mut budget, cancel, at, b)?
+        .Text(writer.value)
+    }
+    priv fn display(mut text: ItemWriter, mut budget: Budget, cancel: Atomic<bool>, at: str, v: Item) fails { Problem } {
+        if v is .Snapshot(s) {
+            let flat = flatten(budget.versions, s)
+            display(mut text, mut budget, cancel, at, flat)?
+            return
+        }
+        text.visits += 1
+        if text.visits % 1024 == 0 && cancel.load(std.sync.Ordering.Acquire) {
+            fail Problem { message: "$$at: execution cancelled during serialization" }
+        }
+        match v {
+            .Snapshot(_) => {},
+            .Unit => append(mut text, mut budget, at, "nil")?,
+            .Operation(op) => append(mut text, mut budget, at, op.key)?,
+            .Action(_) => append(mut text, mut budget, at, "#<effect>")?,
+            .Constructor(c) => append(mut text, mut budget, at, c.key)?,
+            .Tagged(tag) => {
+                append(mut text, mut budget, at, "(")?
+                append(mut text, mut budget, at, tag.key)?
+                for x in tag.values {
+                    append(mut text, mut budget, at, " ")?
+                    display(mut text, mut budget, cancel, at, x)?
+                }
+                append(mut text, mut budget, at, ")")?
+            },
+            .Closure(_) => append(mut text, mut budget, at, "#<function>")?,
+            .Primitive(k) => append(mut text, mut budget, at, k)?,
+            .Method(k) => append(mut text, mut budget, at, k)?,
+            .Int(n) => append(mut text, mut budget, at, std.text.show(n))?,
+            .Bool(b) => append(mut text, mut budget, at, std.text.show(b))?,
+            .Key(k) => append(mut text, mut budget, at, k)?,
+            .Symbol(k) => append(mut text, mut budget, at, k)?,
+            .Vector(items) => {
+                append(mut text, mut budget, at, "[")?
+                for i in 0..items.len() {
+                    if i > 0 { append(mut text, mut budget, at, " ")? }
+                    display(mut text, mut budget, cancel, at, items[i])?
+                }
+                append(mut text, mut budget, at, "]")?
+            },
+            .Text(s) => {
+                append(mut text, mut budget, at, "\\\"")?
+                let start: u64 = 0
+                for i in 0..s.len() {
+                    text.scanned += 1
+                    if text.scanned % 4096 == 0 && cancel.load(std.sync.Ordering.Acquire) {
+                        fail Problem { message: "$$at: execution cancelled during serialization" }
+                    }
+                    let c = s.byte(i)
+                    let escape = if c == 34 { "\\\\\\\"" } else if c == 92 { "\\\\\\\\" }
+                        else if c == 10 { "\\\\n" } else if c == 13 { "\\\\r" }
+                        else if c == 9 { "\\\\t" } else { continue }
+                    append(mut text, mut budget, at, s[start..i])?
+                    append(mut text, mut budget, at, escape)?
+                    start = i + 1
+                }
+                append(mut text, mut budget, at, s[start..s.len()])?
+                append(mut text, mut budget, at, "\\\"")?
+            },
+            .Record(fields) => {
+                append(mut text, mut budget, at, "{")?
+                let first = true
+                for k in fields.keys_view() {
+                    if !first { append(mut text, mut budget, at, " ")? }
+                    first = false
+                    append(mut text, mut budget, at, k)?
+                    append(mut text, mut budget, at, " ")?
+                    if fields.get_view(k) is .Some(x) { display(mut text, mut budget, cancel, at, x)? }
+                }
+                append(mut text, mut budget, at, "}")?
+            }
+        }
+    }
+
+    """
+}

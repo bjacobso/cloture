@@ -1,0 +1,105 @@
+namespace forma
+
+priv fn users(operation: str, args: Vec<Data>) -> Reply {
+    let row: Map<str, Data> = Map.new()
+    if operation == "Users.save" {
+        if args[0] is .Int(n) && n < 0 {
+            row.insert(":score", .Int(n))
+            return .Failure(ServiceFailure { name: "Rejected", payload: .Record(row) })
+        }
+        return .Success(args[0].clone())
+    }
+    if args[0] is .Int(id) && id == 1 {
+        row.insert(":score", .Int(40))
+        return .Success(.Record(row))
+    }
+    row.insert(":id", args[0].clone())
+    .Failure(ServiceFailure { name: "Missing", payload: .Record(row) })
+}
+
+priv fn demo_http() -> str fails { Problem } {
+    let startup = Budget {}
+    let app = forma.app.load(mut startup)?
+    let grants: Vec<str> = ["Users.find", "Users.save"]
+    let requests: Vec<HttpRequest> = [
+        HttpRequest { method: "POST", target: "/users/1?add=true", body: "{\"amounts\":[2],\"note\":\"bonus\"}" },
+        HttpRequest { method: "GET", target: "/users/2" },
+        HttpRequest { method: "POST", target: "/users/1?add=false", body: "{\"amounts\":[-1],\"note\":\"invalid\"}" }
+    ]
+    let text = ""
+    for request in requests {
+        let limits = Budget {}
+        let reply = forma.app.http(app, request, grants, .Handle(users), mut limits)?
+        text.push("${reply.status} ${reply.body}\n")
+    }
+    text
+}
+
+// One connection, sequential calls. The host chooses grants and keeps all
+// diagnostics and service journals off the JSON-RPC output stream.
+priv fn serve_mcp() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let startup = Budget {}
+    let loaded = try forma.app.load(mut startup)
+    let .Ok(app) = loaded else { std.sys.Stdio.eprintln("MCP startup failed"); return 1 }
+    let session = McpSession {}
+    let grants: Vec<str> = ["Users.find", "Users.save"]
+    let line = std.bytes.Bytes.new()
+    while true {
+        let chunk = std.bytes.Bytes.new()
+        if std.sys.Stdio.read_in(mut chunk)? == 0 { break }
+        for c in chunk.view_of() {
+            if c != '\n' {
+                if line.len() >= 1048576 { std.sys.Stdio.eprintln("MCP message exceeds 1 MiB"); return 1 }
+                line.push_byte(c)
+                continue
+            }
+            let decoded = try line.to_str()
+            line.clear()
+            let .Ok(text) = decoded else { std.sys.Stdio.eprintln("invalid UTF-8"); return 1 }
+            let limits = Budget {}
+            let result = try forma.app.mcp_json(app, mut session, text, grants, .Handle(users), mut limits, Atomic.new<bool>(false))
+            if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+            if result is .Ok(packet) && !packet.json.is_empty() { std.sys.Stdio.write_out("${packet.json}\n")? }
+        }
+    }
+    if !line.is_empty() { std.sys.Stdio.eprintln("unterminated MCP message"); return 1 }
+    0
+}
+
+priv fn authorize_http(method: str, target: str, auth: str, expected: str) -> Option<Vec<str>> {
+    if !expected.is_empty() && std.crypto.ct_eq(std.bytes.of_str(auth), std.bytes.of_str(expected)) {
+        return .Some(["Users.find", "Users.save"])
+    }
+    .None
+}
+
+priv fn http_provider() -> HostMode { .Handle(users) }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "--listen" {
+        let .Some(token) = std.sys.Env.var("FORMA_HTTP_TOKEN") else { return 2 }
+        if token.len() < 16 || token.len() > 256 || args.len() > 2 { return 2 }
+        for i in 0..token.len() {
+            let b = token.byte(i)
+            if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') ||
+                b == '-' || b == '_' || b == '.' || b == '~' { continue }
+            return 2
+        }
+        let config = SocketConfig { policy_data: "Bearer $token" }
+        if args.len() == 2 {
+            let port: Option<u16> = try std.num.parse_u16(args[1])
+            let .Some(n) = port else { return 2 }
+            config.port = n
+        }
+        provide { std.tasks.PoolTasks } { return serve_http(config, authorize_http, http_provider, Budget {})? }
+    }
+    if std.os.args().contains("--http-request") {
+        return forma.app.http_worker(.Handle(users), Budget {})?
+    }
+    if std.os.args().contains("--mcp") { return serve_mcp()? }
+    let result = try demo_http()
+    if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    if result is .Ok(text) { std.sys.Stdio.write_out(text)? }
+    0
+}

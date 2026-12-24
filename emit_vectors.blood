@@ -1,0 +1,37 @@
+namespace forma
+
+priv fn emit_frame(locals: Map<str, str>, site: str, boxed: bool) -> str {
+    let src = "scratch(mut budget, $site, ${locals.len() * 48}, \"frame copy\")?\n"
+    for name in locals.keys_view() {
+        src.push("reserve(mut budget, $site, ${name.len()})?\n")
+        if boxed && locals.lookup(name) is .Some(v) {
+            src.push("copy_cost(mut budget, $site, $v)?\n")
+        } else { src.push("reserve(mut budget, $site, 32)?\n") }
+    }
+    src
+}
+
+// Evaluate the callback once before the loop. Application shares the
+// dispatcher used by computed calls, including capture and argument costs.
+priv fn emit_transform(id: u64, op: str, globals: Target, callback_depth: u64, args: Vec<str>, site: str) -> str {
+    let fold = op == "reduce"
+    let phase = if fold { "reduce arguments" } else { op.clone() }
+    let input = args[args.len() - 1]
+    let src = "let .Vector(seq$id) = materialize(budget.versions, $input) else { fail Problem { message: diagnostic($site, \"expected vector\") } }\n"
+    let actual = ""
+    if fold {
+        src.push("copy_cost(mut budget, $site, ${args[1]})?\nlet acc$id = ${args[1]}.clone()\n")
+        actual = "acc$id, "
+    } else { src.push("let out$id: Vec<Item> = []\n") }
+    src.push("for item$id in seq$id {\n")
+    src.push("scratch(mut budget, $site, 64, \"$phase\")?\ncopy_cost(mut budget, $site, item$id)?\n")
+    let values = global_argument(globals)
+    src.push("let result$id = invoke_item(${args[0]}, [${actual}item$id.clone()], false, $site, depth + $callback_depth, ${values}mut budget)?\n")
+    if fold { return "${src}acc$id = result$id\n}\nacc$id" }
+    if op == "map" { src.push("out$id.push(result$id)\n") }
+    else {
+        src.push("if as_bool(result$id, $site)? {\ncopy_cost(mut budget, $site, item$id)?\n")
+        src.push("out$id.push(item$id.clone())\n}\n")
+    }
+    return "$src}\nvector(out$id)"
+}

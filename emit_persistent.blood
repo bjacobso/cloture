@@ -1,0 +1,120 @@
+namespace forma
+
+// The generated runtime owns its arena for one invocation. Only immutable
+// indices are captured by closures. Match persistent.blood's jump rule and
+// record compaction threshold without linking the interpreter.
+priv fn version_runtime() -> str {
+    """
+    @derive(Copy)
+    priv struct Snapshot { head: u64, size: u64, record: bool, bytes: u64, temporary: u64 }
+    priv struct Version { parent: u64, jump: u64, depth: u64, key: str, value: Item }
+
+    priv fn flatten(pool: Vec<Version>, s: Snapshot) -> Item {
+        let path: Vec<u64> = []
+        let cursor = s.head
+        while pool[cursor].depth > 0 {
+            path.push(cursor)
+            cursor = pool[cursor].parent
+        }
+        if pool[cursor].value is .Record(base) {
+            let fields = base.clone()
+            for i in 0..path.len() {
+                let edit = pool[path[path.len() - 1 - i]]
+                fields.insert(edit.key.clone(), edit.value.clone())
+            }
+            return .Record(fields)
+        }
+        let items: Vec<Item> = []
+        if pool[cursor].value is .Vector(base) { items = base.clone() }
+        for i in 0..path.len() { items.push(pool[path[path.len() - 1 - i]].value.clone()) }
+        .Vector(items)
+    }
+
+    priv fn materialize(pool: Vec<Version>, v: Item) -> Item {
+        if v is .Snapshot(s) { return flatten(pool, s) }
+        v.clone()
+    }
+
+    priv fn field_at(pool: Vec<Version>, s: Snapshot, key: str) -> Option<view Item> from { pool } {
+        let cursor = s.head
+        while pool[cursor].depth > 0 {
+            if pool[cursor].key == key { return .Some(pool[cursor].value) }
+            cursor = pool[cursor].parent
+        }
+        if pool[cursor].value is .Record(base) { return base.get_view(key) }
+        .None
+    }
+
+    priv fn vector_at(pool: Vec<Version>, s: Snapshot, index: u64) -> view Item from { pool } {
+        let cursor = s.head
+        let left = s.size - index - 1
+        while left > 0 && pool[cursor].depth > 0 {
+            let jump = pool[cursor].jump
+            let span = pool[cursor].depth - pool[jump].depth
+            if span <= left { cursor = jump; left -= span }
+            else { cursor = pool[cursor].parent; left -= 1 }
+        }
+        if pool[cursor].depth == 0 && pool[cursor].value is .Vector(base) { return base[index] }
+        pool[cursor].value
+    }
+
+    // Measure logical copies using the same traversal as exhaustion. Restore
+    // both counters even on an error; this measurement spends no allowance.
+    priv fn footprint(mut budget: Budget, at: str, item: Item) -> (u64, u64) fails { Problem } {
+        let bytes = budget.limits.memory_bytes
+        let temporary = budget.limits.temporary_bytes
+        defer {
+            budget.limits.memory_bytes = bytes
+            budget.limits.temporary_bytes = temporary
+        }
+        let max: u64 = 18446744073709551615
+        budget.limits.memory_bytes = max
+        budget.limits.temporary_bytes = max
+        copy_cost(mut budget, at, item)?
+        (max - budget.limits.memory_bytes, max - budget.limits.temporary_bytes)
+    }
+
+    priv fn retain(mut budget: Budget, at: str, move item: Item) -> Item fails { Problem } {
+        if !budget.sharing { return item }
+        let size = if item is .Vector(xs) { xs.len() } else if item is .Record(fields) { fields.len() }
+            else { return item }
+        let record = item is .Record(_)
+        let (bytes, temporary) = footprint(mut budget, at, item)?
+        let head = budget.versions.len()
+        budget.versions.push(Version { parent: head, jump: head, depth: 0, key: "", value: item })
+        .Snapshot(Snapshot { head, size, record, bytes, temporary })
+    }
+
+    priv fn edit(mut budget: Budget, at: str, base: Item, key: str, value: Item) -> Item fails { Problem } {
+        let .Snapshot(s) = retain(mut budget, at, base.clone())? else {
+            fail Problem { message: "$$at: expected collection" }
+        }
+        if s.record {
+            if field_at(budget.versions, s, key) is .Some(old) {
+                let previous = old.to_owned()
+                let (bytes, temporary) = footprint(mut budget, at, previous)?
+                s.bytes -= bytes
+                s.temporary -= temporary
+            } else {
+                s.size += 1
+                s.bytes += key.len()
+                s.temporary += 48
+            }
+        } else { s.size += 1 }
+        let (bytes, temporary) = footprint(mut budget, at, value)?
+        s.bytes += bytes
+        s.temporary += temporary
+        let parent = s.head
+        let a = budget.versions[parent].jump
+        let b = budget.versions[a].jump
+        let depth = budget.versions[parent].depth
+        let span = budget.versions[a].depth
+        let jump = if depth - span == span - budget.versions[b].depth { b } else { parent }
+        s.head = budget.versions.len()
+        budget.versions.push(Version { parent, jump, depth: depth + 1, key: key.clone(), value: value.clone() })
+        if s.record && depth >= 31 { return flatten(budget.versions, s) }
+        .Snapshot(s)
+    }
+
+    """
+}

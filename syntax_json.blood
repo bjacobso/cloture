@@ -1,0 +1,42 @@
+namespace forma
+
+// Domain frontends can inspect located forms before name resolution,
+// lowering or evaluation. Strings are decoded once by the shared reader.
+priv fn write_syntax(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, id: u64) fails { Problem } {
+    let n = nodes[id]
+    put(mut w, mut budget, n.at, "{\"at\":")?
+    json_string(mut w, mut budget, n.at)?
+    if n.text.starts_with("\"") {
+        put(mut w, mut budget, n.at, ",\"string\":")?
+        json_string(mut w, mut budget, n.text[1..n.text.len()])?
+    } else {
+        put(mut w, mut budget, n.at, ",\"text\":")?
+        json_string(mut w, mut budget, n.text)?
+    }
+    if n.text == "(" || n.text == "[" || n.text == "{" {
+        put(mut w, mut budget, n.at, ",\"items\":[")?
+        for i in 0..n.children.len() {
+            if i > 0 { put(mut w, mut budget, n.at, ",")? }
+            write_syntax(mut w, mut budget, nodes, n.children[i])?
+        }
+        put(mut w, mut budget, n.at, "]")?
+    }
+    put(mut w, mut budget, n.at, "}")?
+}
+
+priv fn read_syntax_json(path: str, source: str, mut budget: Budget) -> str fails { Problem } {
+    let nodes: Vec<Node> = []
+    reserve(mut budget, source.len(), path)?
+    provide { LocalCheckpoint } {
+        // Legacy account documents contain literal paragraphs in content fields.
+        let roots = read_document(mut nodes, path, source, true, mut budget)?
+        let w = Writer {}
+        put(mut w, mut budget, path, "[")?
+        for i in 0..roots.len() {
+            if i > 0 { put(mut w, mut budget, path, ",")? }
+            write_syntax(mut w, mut budget, nodes, roots[i])?
+        }
+        put(mut w, mut budget, path, "]")?
+        return w.text
+    }
+}

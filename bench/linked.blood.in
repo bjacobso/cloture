@@ -1,0 +1,124 @@
+namespace forma
+
+// One callback for both execution paths. Deliberately violate the contract
+// for ids 3..6 so a protocol failure cannot masquerade as a caught error.
+priv fn fixture_users(key: str, args: Vec<Data>) -> Reply {
+    let .Int(id) = args[0] else { return .Success(.Unit) }
+    let fields: Map<str, Data> = Map.new()
+    if key == "Users.save" {
+        if id == 7 {
+            fields.insert(":score", .Int(id))
+            return .Failure(ServiceFailure { name: "Rejected", payload: .Record(fields) })
+        }
+        return .Success(args[0].clone())
+    }
+    if id == 1 || id == 7 {
+        fields.insert(":score", .Int(if id == 1 { 41 } else { 6 }))
+        return .Success(.Record(fields))
+    }
+    if id == 3 { return .Success(.Bool(false)) }
+    if id == 4 { return .Failure(ServiceFailure { name: "Missing", payload: .Bool(false) }) }
+    fields.insert(":id", .Int(id))
+    let error = if id == 5 { "Other" } else if id == 6 { "" } else { "Missing" }
+    .Failure(ServiceFailure { name: error, payload: .Record(fields) })
+}
+
+priv fn pool(key: str, args: Vec<Data>, cancel: Atomic<bool>) -> Reply {
+    let .Int(id) = args[0] else { return .Success(.Bool(false)) }
+    if key == "Pool.open" {
+        if id == 10 { return .Failure(ServiceFailure { name: "Missing", payload: .Int(id) }) }
+        return .Success(.Int(id + 10))
+    }
+    if key == "Pool.use" {
+        if id == 13 || id == 16 { return .Failure(ServiceFailure { name: "Missing", payload: .Int(id) }) }
+        if id == 15 { cancel.store(true, std.sync.Ordering.Release) }
+        if id == 17 { return .Success(.Bool(false)) }
+        return .Success(.Int(42))
+    }
+    if key == "Pool.close" {
+        if cancel.load(std.sync.Ordering.Acquire) { return .Success(.Bool(false)) }
+        if id == 14 || id == 16 { return .Failure(ServiceFailure { name: "CloseFailed", payload: .Int(id) }) }
+        return .Success(.Unit)
+    }
+    .Success(.Bool(false))
+}
+
+priv fn reference_app(manifest: bool, scoped: bool) -> Script needs { std.sys.Fs } fails { Problem } {
+    let script = new_script()
+    let paths: Vec<str> = []
+    let startup = Budget {}
+    if scoped { let _ = read_manifest("bench/scoped.json", mut paths, mut startup)? }
+    else if manifest { let _ = read_manifest("examples/users-app.json", mut paths, mut startup)? }
+    else { paths.push("examples/aot-host.lisp") }
+    let graph = Graph { source_budget: startup }
+    for path in paths { let _ = load_file(mut graph, mut script.session.nodes, path, true)? }
+    startup = graph.source_budget
+    let program = expand_forms(mut script.session, graph.roots, mut startup)?
+    let checked = check_nodes(mut script.checker, mut script.session.nodes, program, mut startup)?
+    let _ = execute_plan(mut script.session, checked.steps, mut startup, Atomic.new<bool>(false))?
+    script
+}
+
+priv fn observe(reference: bool, manifest: bool, entry: str, scenario: str, mut budget: Budget) -> str needs { std.sys.Fs } fails { Problem } {
+    let grants: Vec<str> = []
+    if scenario != "denied" && entry != "version" { grants.push("Users.find") }
+    if scenario != "partial" && entry != "version" { grants.push("Users.save") }
+    grants.push("Unrelated.operation")
+    let args: Vec<Data> = []
+    if scenario == "bad-input" { args.push(.Bool(true)) }
+    else if scenario != "arity" && entry != "version" {
+        let parsed: Option<i64> = try std.num.parse_i64(scenario)
+        args.push(.Int(parsed ?? 1))
+    }
+    let mode: HostMode = if scenario == "offline" { .Offline } else { .Handle(fixture_users) }
+    if entry == "scoped" {
+        grants.push("Pool.open")
+        grants.push("Pool.use")
+        if scenario != "partial" { grants.push("Pool.close") }
+        mode = .Controlled(pool)
+    }
+    if scenario == "replay" || scenario == "forged" {
+        let payload: Map<str, Data> = Map.new()
+        payload.insert(":id", .Int(1))
+        let error = if scenario == "replay" { "Missing" } else { "Rejected" }
+        mode = .Replay([Event { operation: "Users.find", arguments: [.Int(1)], site: "original",
+                               error, response: .Record(payload) }])
+    }
+    let result = if reference {
+        let script = reference_app(manifest, entry == "scoped")?
+        invoke_script_with_budget(script, entry, args, grants, mode, mut budget, Atomic.new<bool>(scenario == "cancel"))?
+    } else {
+        let startup = Budget {}
+        let app = forma.app.load(mut startup)?
+        if entry != "scoped" && (scenario == "partial" || scenario == "denied") {
+            // A previous successful invocation must not leave its grants on the app.
+            let first = Budget {}
+            let _ = forma.app.invoke_named(app, "update", [.Int(1)], ["Users.find", "Users.save"], .Handle(fixture_users), mut first)?
+        }
+        if scenario == "cancel" || entry == "scoped" {
+            forma.app.invoke_named_cancel(app, entry, args, grants, mode, mut budget, Atomic.new<bool>(scenario == "cancel"))?
+        } else {
+            forma.app.invoke_named(app, entry, args, grants, mode, mut budget)?
+        }
+    }
+    let text = render(from_data(result.value)?)
+    for event in result.events {
+        text.push("\n${event.site} ${event.operation} ${render(from_data(.Vector(event.arguments.clone()))?)}")
+        text.push(" ${event.error}:${render(from_data(event.response)?)}")
+    }
+    text
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let configured = try cli_budget()
+    let .Ok(budget) = configured else { return 2 }
+    let requests = budget.requests
+    let result = try observe(args[0] == "reference", args[3] == "manifest", args[1], args[2], mut budget)
+    if args[1] == "scoped" && result is .Err(_) {
+        std.sys.Stdio.eprintln("requests consumed: ${requests - budget.requests}")
+    }
+    if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    if result is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
+    0
+}

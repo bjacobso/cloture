@@ -1,0 +1,206 @@
+namespace forma
+
+// Borrow caller nodes by index. Constructed nodes carry a template token
+// and immutable children until the expansion commits them to the arena.
+priv struct Tree { id: u64, generated: bool = false, items: Vec<Value> = [], height: u64 = 0 }
+
+pub fn quote_level(n: Node, head: str, level: u64) -> u64 fails { Problem } {
+    if head != "quasiquote" && head != "unquote" && head != "unquote-splicing" { return level }
+    if n.children.len() != 2 { fail problem_at(n.at, "invalid quotation arity", .General) }
+    if head == "quasiquote" { return level + 1 }
+    if level == 0 { fail problem_at(n.at, "unquote outside quasiquote", .General) }
+    level - 1
+}
+
+// Only active holes become executable expressions. The reader reserves F#
+// names, so source code cannot issue an internal tree operation directly.
+pub fn stage_syntax(mut nodes: Vec<Node>, id: u64, level: u64, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
+    let n = nodes[id].clone()
+    visit(mut walk, n.at)?
+    syntax_space(mut walk, n)?
+    let head = form_head(nodes, id)
+    if level == 0 && head == "quote" { return id }
+    let inner = quote_level(n, head, level)?
+    if level == 0 && head == "quasiquote" {
+        let body = resolve_expr(mut nodes, n.children[1], Map.new(), mut walk)?
+        return stage_syntax(mut nodes, body, inner, mut walk)?
+    }
+    if level == 1 && head == "unquote" {
+        let expr = forma.expander.lower(mut nodes, n.children[1], mut walk)?
+        return stage_syntax(mut nodes, expr, 0, mut walk)?
+    }
+    if level == 1 && head == "unquote-splicing" {
+        fail problem_at(n.at, "splice requires a containing form", .General)
+    }
+    let parts: Vec<u64> = []
+    if level > 0 {
+        scratch(mut walk.temporary, 2, 72, n.at, walk.phase)?
+        parts.push(node(mut nodes, "F#build", n.at, []))
+        parts.push(node(mut nodes, n.text, n.at, []))
+    } else if head == "syntax-error" {
+        if n.children.len() != 3 || !nodes[n.children[2]].text.starts_with("\"") {
+            fail problem_at(n.at, "syntax-error expects syntax and a message literal", .General)
+        }
+        let op = node(mut nodes, "F#syntax-error", n.at, [])
+        let arg = stage_syntax(mut nodes, n.children[1], 0, mut walk)?
+        return node(mut nodes, "(", n.at, [op, arg, n.children[2]])
+    } else if head == "syntax-kind" || head == "syntax-children" || head == "syntax-token" {
+        if n.children.len() != 2 { fail problem_at(n.at, "expected one syntax argument", .General) }
+        let op = node(mut nodes, "F#$head", n.at, [])
+        let arg = stage_syntax(mut nodes, n.children[1], 0, mut walk)?
+        return node(mut nodes, "(", n.at, [op, arg])
+    } else if n.children.len() == 0 { return id }
+    for child in n.children {
+        if inner == 1 && form_head(nodes, child) == "unquote-splicing" {
+            let splice = nodes[child].clone()
+            let _ = quote_level(splice, "unquote-splicing", inner)?
+            syntax_space(mut walk, splice)?
+            let op = node(mut nodes, "F#splice", splice.at, [])
+            let expr = forma.expander.lower(mut nodes, splice.children[1], mut walk)?
+            let arg = stage_syntax(mut nodes, expr, 0, mut walk)?
+            parts.push(node(mut nodes, "(", splice.at, [op, arg]))
+        } else { parts.push(stage_syntax(mut nodes, child, inner, mut walk)?) }
+    }
+    node(mut nodes, if level > 0 { "(" } else { n.text.clone() }, n.at, parts)
+}
+
+priv fn tree_op(key: str) -> bool {
+    key == "F#input" || key == "F#build" || key == "F#syntax-kind" ||
+        key == "F#syntax-token" || key == "F#syntax-children" || key == "F#syntax-error"
+}
+
+pub fn infer_tree(mut solver: Solver, nodes: Vec<Node>, env: Map<str, Scheme>, xs: Vec<u64>) -> Ty needs { Checkpoint } fails { Problem } {
+    let op = nodes[xs[0]].text
+    let tree = forma.checker.atom("F#Syntax")
+    if op == "F#input" { return tree }
+    let start: u64 = if op == "F#build" { 2 } else { 1 }
+    let end = if op == "F#syntax-error" { 2 } else { xs.len() }
+    let trees = forma.checker.vector_of(tree.clone())
+    for i in start..end {
+        let splice = form_head(nodes, xs[i]) == "F#splice"
+        let arg = if splice { nodes[xs[i]].children[1] } else { xs[i] }
+        let actual = forma.checker.infer(mut solver, nodes, env, arg)?
+        if splice { forma.checker.unify(mut solver, trees, actual, nodes[arg].at)? }
+        else { forma.checker.unify(mut solver, tree, actual, nodes[arg].at)? }
+    }
+    if op == "F#syntax-error" { return forma.checker.fresh(mut solver) }
+    if op == "F#build" { return tree }
+    if op == "F#syntax-children" { return forma.checker.vector_of(tree) }
+    forma.checker.atom("String")
+}
+
+pub fn eval_tree(nodes: Vec<Node>, xs: Vec<u64>, globals: Map<str, Binding>, locals: Map<str, Value>,
+                  limit: u64, depth: u64, mut budget: Budget, cancel: Atomic<bool>) -> Value needs { Checkpoint } fails { Problem } {
+    let op = nodes[xs[0]].text
+    let at = nodes[xs[0]].at
+    if op == "F#input" { return .Tree(Tree { id: xs[1] }) }
+    let items: Vec<Value> = []
+    if op == "F#build" {
+        for i in 2..xs.len() {
+            let splice = form_head(nodes, xs[i]) == "F#splice"
+            let arg = if splice { nodes[xs[i]].children[1] } else { xs[i] }
+            let value = forma.evaluator.eval(nodes, arg, globals, locals, limit, depth + 1, mut budget, cancel)?
+            if splice {
+                let .Vector(parts) = detach(budget.versions, value) else {
+                    fail problem_at(at, "expected syntax vector", .General)
+                }
+                scratch(mut budget.temporary_bytes, parts.len(), 32, at, "syntax splice")?
+                for part in parts {
+                    charge(mut budget, cancel, at)?
+                    if !(part is .Tree(_)) { fail problem_at(at, "expected syntax element", .General) }
+                    items.push(part.clone())
+                }
+            } else {
+                if !(value is .Tree(_)) { fail problem_at(at, "expected syntax element", .General) }
+                items.push(value)
+            }
+        }
+        // A fold can build deeply nested output with shallow evaluator calls.
+        let height: u64 = 1
+        for item in items {
+            if item is .Tree(child) && child.height >= height { height = child.height + 1 }
+        }
+        if height > 64 { fail problem_at(at, "syntax nesting limit", .General) }
+        return .Tree(Tree { id: xs[1], generated: true, items, height })
+    }
+    let value = forma.evaluator.eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
+    let .Tree(t) = value else { fail problem_at(at, "expected syntax argument", .General) }
+    let n = nodes[t.id]
+    if op == "F#syntax-error" {
+        let msg = nodes[xs[2]].text
+        reserve(mut budget, msg.len(), at)?
+        let site = if t.generated { budget.syntax_site.clone() } else { n.at.clone() }
+        fail Problem { message: "$site: syntax error: ${msg[1..msg.len()]}", syntax_site: true }
+    }
+    if op == "F#syntax-kind" {
+        return .Text(if n.text == "(" { "list" } else if n.text == "[" { "vector" }
+                     else if n.text == "{" { "record" } else { "atom" })
+    }
+    if op == "F#syntax-token" {
+        if n.text == "(" || n.text == "[" || n.text == "{" {
+            let site = if t.generated { budget.syntax_site.clone() } else { n.at.clone() }
+            fail Problem { message: "$site: syntax-token requires an atom", syntax_site: true }
+        }
+        // Keep resolved identities on the borrowed node, but expose the
+        // spelling of a local identifier to domain code on both targets.
+        if n.text.starts_with("L#") || n.text.starts_with("M#") {
+            for i in 2..n.text.len() {
+                if n.text.byte(i) == '/' {
+                    reserve(mut budget, n.text.len() - i - 1, at)?
+                    return .Text(n.text[i + 1..n.text.len()].clone())
+                }
+            }
+        }
+        if n.text.starts_with("\"") {
+            let text = syntax_text(nodes, t.id, mut budget.temporary_bytes)?
+            reserve(mut budget, text.len(), at)?
+            return .Text(text)
+        }
+        reserve(mut budget, n.text.len(), at)?
+        return .Text(n.text.clone())
+    }
+    if t.generated { return .Vector(t.items.clone()) }
+    // Lowered operations have fixed internal layouts. They may be forwarded
+    // whole, but their reserved operator cannot be extracted and rearranged.
+    if form_head(nodes, t.id).starts_with("F#") {
+        fail Problem { message: "${n.at}: cannot decompose internal syntax", syntax_site: true }
+    }
+    scratch(mut budget.temporary_bytes, n.children.len(), 32, at, "syntax children")?
+    for child in n.children {
+        charge(mut budget, cancel, at)?
+        items.push(.Tree(Tree { id: child }))
+    }
+    .Vector(items)
+}
+
+test "syntax selection preserves source across submissions, exhaustion and retry" {
+    let s = new_script()
+    let _ = load_script(mut s, "library", """
+        (define-for-syntax flip [x]
+          (if (= (syntax-kind x) "vector")
+            `[~@(reverse (syntax-children x))]
+            (syntax-error x "expected rule vector")))
+        (macro (rules x) `~(compute (flip (syntax x))))
+        """)?
+    let before = s.session.nodes.len()
+    let bad = try load_script(mut s, "caller", "(define staged 1)\n(rules (unknown 1))")
+    assert bad is .Err(e) && e.message.contains("caller:2:8: syntax error: expected rule vector")
+    assert s.session.nodes.len() == before && !s.session.globals.contains("staged")
+    let limits = Budget { expand_steps: 45 }
+    let short = try load_script_with_budget(mut s, "short", "(rules [1 2 3 4 5])", mut limits, Atomic.new<bool>(false))
+    assert short is .Err(e) && e.message.contains("budget exhausted")
+    assert s.session.nodes.len() == before
+    assert load_script(mut s, "retry", "(rules [1 (+ 2 3)])")? == "[5 1]"
+}
+
+test "generated macros defer nested unquotes and keep inner arguments located" {
+    let s = new_script()
+    let _ = load_script(mut s, "factory", """
+        (define-for-syntax make [p] `(declarations (macro (bump ~p) `(+ ~~p 2))))
+        (macro (install arg) `~(compute (make (syntax arg))))
+        (install n)
+        """)?
+    let bad = try load_script(mut s, "caller", "(bump true)")
+    assert bad is .Err(e) && e.message.contains("caller:1:7: expected Int")
+    assert load_script(mut s, "retry", "(bump 40)")? == "42"
+}

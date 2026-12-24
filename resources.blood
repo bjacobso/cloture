@@ -1,0 +1,85 @@
+namespace forma
+
+@derive(std.Json)
+priv struct ResourceFile { path: str, source: str, contentType: str }
+priv struct EmbeddedFile { path: str, mime: str, size: u64, encoded: str }
+
+// Both sides of the mapping have one canonical spelling. Never normalize
+// an untrusted path into a valid key or percent-decode it during lookup.
+priv fn resource_path(path: str) -> bool {
+    if path.is_empty() || path.len() > 512 || path.starts_with("/") || path.ends_with("/") || path.contains("//") { return false }
+    for part in std.text.split(path, "/") {
+        if part.is_empty() || part.starts_with(".") || part.ends_with(".") || part.len() > 128 { return false }
+        for b in std.bytes.of_str(part) {
+            if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') { continue }
+            if b != '-' && b != '.' && b != '_' { return false }
+        }
+    }
+    true
+}
+
+priv fn media_type(mime: str) -> bool {
+    if mime.len() > 128 { return false }
+    let parts = std.text.split(mime, "/")
+    if parts.len() != 2 { return false }
+    for part in parts {
+        if part.is_empty() { return false }
+        for b in std.bytes.of_str(part) {
+            if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') { continue }
+            if b != '-' && b != '.' && b != '+' { return false }
+        }
+    }
+    true
+}
+
+priv fn package_files(dir: str, files: Vec<ResourceFile>, mut budget: Budget) -> Vec<EmbeddedFile>
+    needs { std.sys.Fs } fails { Problem } {
+    if files.len() > 64 { fail Problem { message: "resource count exceeds 64" } }
+    let out: Vec<EmbeddedFile> = []
+    if files.is_empty() { return out }
+    let resolved = try std.sys.Fs.resolve(dir)
+    let .Ok(root) = resolved else { fail Problem { message: "cannot resolve resource root" } }
+    let seen: Set<str> = Set.new()
+    let remaining: u64 = 524288
+    let output = budget.output_bytes
+    for file in files {
+        let path = file.path
+        if !path.starts_with("/") || !resource_path(path[1..path.len()]) || !resource_path(file.source) {
+            fail Problem { message: "invalid resource path" }
+        }
+        if !seen.insert(path.clone()) { fail problem_at(path, "duplicate resource path", .General) }
+        if !media_type(file.contentType) { fail problem_at(path, "invalid resource content type", .General) }
+        let source = std.path.join(root, file.source)
+        let real = try std.sys.Fs.resolve(source)
+        let .Ok(canonical) = real else { fail problem_at(path, "cannot resolve resource", .General) }
+        if canonical != source { fail problem_at(path, "resource symlink or noncanonical source", .General) }
+        let info = try std.sys.Fs.stat(source)
+        let .Ok(stat) = info else { fail problem_at(path, "cannot inspect resource", .General) }
+        if !(stat.kind is .File) { fail problem_at(path, "expected regular resource file", .General) }
+        if stat.len > 262144 { fail problem_at(path, "resource exceeds 256 KiB", .General) }
+        if stat.len > remaining { fail Problem { message: "combined resources exceed 512 KiB" } }
+        remaining -= stat.len
+        let size = std.enc.base64_encoded_len(stat.len, .Standard)
+        if size > output { fail problem_at(path, "resource output budget exhausted", .Budget) }
+        output -= size
+        reserve(mut budget, size + path.len() + file.contentType.len() + 32, path)?
+        scratch(mut budget.temporary_bytes, stat.len, 1, path, "resource staging")?
+        scratch(mut budget.temporary_bytes, size, 2, path, "resource encoding")?
+        let read = try std.sys.Fs.read_regular_bounded_nofollow(source, stat.len)
+        let .Ok(bytes) = read else { fail problem_at(path, "cannot read bounded resource", .General) }
+        if bytes.len() != stat.len { fail problem_at(path, "resource size changed", .General) }
+        out.push(EmbeddedFile { path: path.clone(), mime: file.contentType.clone(), size: stat.len,
+                                encoded: std.enc.base64_str(bytes.view_of(), .Standard) })
+    }
+    out
+}
+
+// The encoded literals live in the binary. Charge before materializing a
+// caller-owned byte vector; no file names or disk operations survive here.
+priv fn emit_resources(files: Vec<EmbeddedFile>) -> str {
+    let src = ""
+    for file in files {
+        src.push("if path == ${location(file.path)} { return .Some(forma.unpack_resource(${location(file.mime)}, ${file.size}, \"${file.encoded}\", mut limits)?) }\n")
+    }
+    src
+}

@@ -1,0 +1,128 @@
+namespace forma.checker
+
+priv fn optional_constructor(mut solver: forma.Solver, key: str) -> forma.Ty {
+    let t = fresh(mut solver)
+    let result = forma.Ty.Optional([t.clone()])
+    if key == "Some" { return arrow([t], result) }
+    arrow([], result)
+}
+
+// A checked record literal carries the exact labels requiring insertion
+// or wrapping. No implicit conversion takes place in general unification.
+priv fn contextual_record(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64,
+                          want: forma.Ty, got: forma.Ty) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let fields = fields_of(mut solver, want, n.at)?
+    let supplied = fields_of(mut solver, got, n.at)?
+    let optional: Vec<str> = []
+    let promoted = false
+    let adjusted: Vec<forma.Ty> = []
+    if fields.tail.is_none() {
+        for key in fields.entries.keys_view() {
+            solver_charge(mut solver, n.at)?
+            if !supplied.entries.contains(key) && fields.entries.lookup(key) is .Some(t) &&
+                !(root(mut solver, t, n.at)? is .Optional(_)) {
+                let expected = signature(mut solver, want, n.at)?
+                let actual = signature(mut solver, got, n.at)?
+                fail forma.problem_at(n.at, "expected $expected, got $actual; missing field $key", .General)
+            }
+        }
+    }
+    for key in fields.entries.keys_view() {
+        solver_charge(mut solver, n.at)?
+        let .Some(t) = fields.entries.lookup(key) else { continue }
+        let field = root(mut solver, t, n.at)?
+        if field is .Nullable(_) && supplied.entries.lookup(key) is .Some(input) {
+            let actual = root(mut solver, input, n.at)?
+            if actual.tag() == "Unit" || (!(actual is .Variable(_)) && actual.tag() == field.child(0).tag()) {
+                promoted = true
+                supplied.entries.insert(key.clone(), field)
+            }
+            continue
+        }
+        if !(field is .Optional(_)) { continue }
+        if supplied.entries.lookup(key) is .Some(input) {
+            if root(mut solver, input, n.at)? is .Optional(_) { continue }
+            let i: u64 = 0
+            while i < n.children.len() {
+                solver_charge(mut solver, n.at)?
+                if nodes[n.children[i]].text == key {
+                    check_expected(mut solver, nodes, n.children[i + 1], field.child(0), input)?
+                    break
+                }
+                i += 2
+            }
+        }
+        optional.push(key.clone())
+        supplied.entries.insert(key.clone(), field)
+    }
+    if optional.len() == 0 && !promoted {
+        unify(mut solver, want, got, n.at)?
+        return
+    }
+    for key in supplied.entries.keys_view() {
+        solver_charge(mut solver, n.at)?
+        if supplied.entries.lookup(key) is .Some(t) { adjusted.push(field_ty(atom(key), t)) }
+    }
+    let result = row(adjusted, .None)
+    unify(mut solver, want, result, n.at)?
+    solver.inferred.insert(id, result)
+    if optional.len() > 0 { solver.optional.insert(id, optional) }
+}
+
+// Keep literal membership out of symmetric unification. A String variable
+// cannot stand in for a literal, even when its initializer was a member.
+priv fn check_expected(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, expected: forma.Ty,
+                       actual: forma.Ty) needs { forma.Checkpoint } fails { forma.Problem } {
+    let attempt = try check_context(mut solver, nodes, id, expected, actual)
+    if attempt is .Err(e) { fail forma.node_problem(nodes, id, e) }
+}
+
+priv fn check_context(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, expected: forma.Ty,
+                      actual: forma.Ty) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let want = root(mut solver, expected, n.at)?
+    let got = root(mut solver, actual, n.at)?
+    let xs = n.children
+    if want is .Nullable(_) && (got.tag() == "Unit" || (!(got is .Variable(_)) && got.tag() == want.child(0).tag())) {
+        return
+    }
+    if want is .Record(_) && n.text == "{" {
+        contextual_record(mut solver, nodes, id, want, got)?
+        return
+    }
+    if want is .Union(_) && n.text.starts_with("\"") {
+        for member in want.parts() {
+            solver_charge(mut solver, n.at)?
+            if member.tag() == n.text { solver.inferred.insert(id, want.clone()); return }
+        }
+        let text = signature(mut solver, want, n.at)?
+        fail forma.problem_at(n.at, "expected $text, got ${forma.render(.Text(n.text[1..n.text.len()].clone()))}", .General)
+    }
+    if want is .Vector(_) && n.text == "[" && root(mut solver, want.child(0), n.at)? is .Union(_) {
+        for child in xs {
+            if solver.inferred.lookup(child) is .Some(t) {
+                check_expected(mut solver, nodes, child, want.child(0), t)?
+            } else { fail forma.problem_at(n.at, "missing element type", .General) }
+        }
+        solver.inferred.insert(id, want.clone())
+        return
+    }
+    if want is .Arrow(_) && got is .Arrow(_) && want.arity() == got.arity() &&
+        forma.form_head(nodes, id) == "fn" {
+        let last = want.arity() - 1
+        for i in 0..last { unify(mut solver, want.child(i), got.child(i), n.at)? }
+        check_expected(mut solver, nodes, xs[2], want.child(last), got.child(last))?
+        solver.inferred.insert(id, want.clone())
+        return
+    }
+    if (want is .Vector(_) || want is .Union(_)) && forma.form_head(nodes, id) == "if" {
+        for i in 2..4 {
+            let .Some(t) = solver.inferred.lookup(xs[i]) else { fail forma.problem_at(n.at, "missing branch type", .General) }
+            check_expected(mut solver, nodes, xs[i], want, t)?
+        }
+        solver.inferred.insert(id, want.clone())
+        return
+    }
+    unify(mut solver, want, got, n.at)?
+}

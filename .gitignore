@@ -1,0 +1,7 @@
+.blood-sdk/
+.blood/
+build/
+.DS_Store
+/forma
+__pycache__/
+node_modules/

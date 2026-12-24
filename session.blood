@@ -1,0 +1,247 @@
+namespace forma
+
+// Flat, tagged data preserves Int versus Float and Keyword versus Text.
+// Container counts keep the JSON decoder independent of Lisp nesting.
+@derive(std.Json)
+priv struct SessionRequest {
+    op: str
+    name: str
+    source: str
+    args: Vec<str>
+    limits: Vec<u32>
+    structured: bool = false
+}
+
+priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) -> str needs { Checkpoint } fails { Problem } {
+    let l = req.limits
+    if (l.len() != 8 && l.len() != 10 && l.len() != 11 && l.len() != 12) || l[2] > 128 || l[6] > 128 {
+        fail Problem { message: "session: invalid limits" }
+    }
+    let budget = Budget { steps: l[0].to_u64(), requests: l[1].to_u64(), depth: l[2].to_u64(),
+        memory_bytes: l[3].to_u64(), output_bytes: l[4].to_u64(), parse_nodes: l[5].to_u64(),
+        parse_depth: l[6].to_u64(), check_steps: l[7].to_u64() }
+    if l.len() >= 10 {
+        budget.lower_steps = l[8].to_u64()
+        budget.expand_steps = l[9].to_u64()
+    }
+    if l.len() >= 11 { budget.solver_steps = l[10].to_u64() }
+    if l.len() == 12 { budget.temporary_bytes = l[11].to_u64() }
+    if budget.output_bytes > capacity { budget.output_bytes = capacity }
+    if req.op == "outline" { return source_outline(req.name, req.source, mut budget)? }
+    let cancel = Atomic.new<bool>(false)
+    if req.op == "inspect" {
+        let transient = script.clone()
+        let checked = compile_script(mut transient, req.name, req.source, mut budget)?
+        output_cost(mut budget, checked.signatures.len(), req.name)?
+        return checked.signatures
+    }
+    if req.op == "probe" {
+        let transient = script.clone()
+        return load_checked(mut transient, req.name, req.source, mut budget, cancel)?
+    }
+    if req.op == "load" || req.op == "loadAsync" {
+        return load_checked(mut script, req.name, req.source, mut budget, cancel)?
+    }
+    if req.op != "call" && req.op != "callAsync" && req.op != "invokeAsync" {
+        fail Problem { message: "session: unknown operation" }
+    }
+    scratch(mut budget.temporary_bytes, req.args.len(), 32, "session", "argument decoding")?
+    for token in req.args {
+        scratch(mut budget.temporary_bytes, token.len(), 1, "session", "argument decoding")?
+    }
+    let args: Vec<Data> = []
+    let pos: u64 = 0
+    while pos < req.args.len() { args.push(read_wire(req.args, mut pos, 0)?) }
+    if req.op == "invokeAsync" { return session_invoke(script, req.name, args, capacity, mut budget, cancel)? }
+    let answer = invoke_checked(script, req.name, args, [], .Offline, mut budget, cancel)?
+    let wire = WireWriter { capacity, temporary: budget.temporary_bytes }
+    write_wire(answer.value, mut wire)?
+    wire.text.push("]")
+    wire.text
+}
+
+// Grants, arguments and replay entries use separate top-level wire values.
+// Replay goes through the same operation, argument and reply checks as Blood.
+priv fn session_invoke(script: Script, name: str, input: Vec<Data>, capacity: u64, mut budget: Budget,
+                       cancel: Atomic<bool>) -> str needs { Checkpoint } fails { Problem } {
+    if input.len() != 3 { fail Problem { message: "session: invalid invocation" } }
+    let .Vector(keys) = input[0] else { fail Problem { message: "session: invalid grants" } }
+    let .Vector(args) = input[1] else { fail Problem { message: "session: invalid arguments" } }
+    let grants: Vec<str> = []
+    for key in keys {
+        let .Text(label) = key else { fail Problem { message: "session: invalid grant" } }
+        grants.push(label.clone())
+    }
+    let mode: HostMode = .Session
+    if !(input[2] is .Unit) {
+        let .Vector(entries) = input[2] else { fail Problem { message: "session: invalid replay" } }
+        let events: Vec<Event> = []
+        for entry in entries {
+            let .Vector(parts) = entry else { fail Problem { message: "session: invalid event" } }
+            if parts.len() != 5 { fail Problem { message: "session: invalid event" } }
+            let .Text(operation) = parts[0] else { fail Problem { message: "session: invalid operation" } }
+            let .Text(site) = parts[1] else { fail Problem { message: "session: invalid site" } }
+            let .Vector(arguments) = parts[2] else { fail Problem { message: "session: invalid event arguments" } }
+            let .Text(error) = parts[3] else { fail Problem { message: "session: invalid failure" } }
+            events.push(Event { operation: operation.clone(), site: site.clone(), arguments: arguments.clone(),
+                                error: error.clone(), response: parts[4].clone() })
+        }
+        mode = .Replay(events)
+    }
+    let answer = invoke_outcome(script, name, args, grants, mode, mut budget, cancel, true)?
+    let wire = WireWriter { capacity, temporary: budget.temporary_bytes }
+    wire_token(mut wire, "v3")?
+    write_wire(.Text(answer.error.clone()), mut wire)?
+    write_wire(answer.value, mut wire)?
+    wire_token(mut wire, "v${answer.events.len()}")?
+    for event in answer.events {
+        wire_token(mut wire, "v5")?
+        write_wire(.Text(event.operation.clone()), mut wire)?
+        write_wire(.Text(event.site.clone()), mut wire)?
+        write_wire(.Vector(event.arguments.clone()), mut wire)?
+        write_wire(.Text(event.error.clone()), mut wire)?
+        write_wire(event.response, mut wire)?
+    }
+    wire.text.push("]")
+    wire.text
+}
+
+priv fn read_wire(tokens: Vec<str>, mut pos: u64, depth: u64) -> Data fails { Problem } {
+    if depth > 128 || pos >= tokens.len() { fail Problem { message: "session: invalid data nesting" } }
+    let token = tokens[pos]
+    pos += 1
+    if token == "n" { return .Unit }
+    if token == "t" || token == "f" { return .Bool(token == "t") }
+    if token.starts_with(":") { return .Keyword(token.clone()) }
+    if token.is_empty() || token.byte(0) >= 128 { fail Problem { message: "session: invalid token" } }
+    let payload = token[1..token.len()]
+    if token.starts_with("s") { return .Text(payload.clone()) }
+    if token.starts_with("i") {
+        let n: Option<i64> = try std.num.parse_i64(payload)
+        if n is .Some(i) { return .Int(i) }
+    }
+    if token.starts_with("d") {
+        let n: Option<f64> = try std.num.parse_f64(payload)
+        if n is .Some(x) && x.is_finite() { return .Float(x) }
+    }
+    if token.starts_with("v") || token.starts_with("r") {
+        let count: Option<u64> = try std.num.parse_u64(payload)
+        if count is .Some(size) && size <= tokens.len() - pos {
+            if token.starts_with("v") {
+                let values: Vec<Data> = []
+                for i in 0..size { values.push(read_wire(tokens, mut pos, depth + 1)?) }
+                return .Vector(values)
+            }
+            let fields: Map<str, Data> = Map.new()
+            for i in 0..size {
+                if pos >= tokens.len() { fail Problem { message: "session: missing field" } }
+                let key = tokens[pos]
+                pos += 1
+                if !key.starts_with(":") || key.len() == 1 || fields.contains(key) {
+                    fail Problem { message: "session: invalid field" }
+                }
+                fields.insert(key.clone(), read_wire(tokens, mut pos, depth + 1)?)
+            }
+            return .Record(fields)
+        }
+    }
+    fail Problem { message: "session: invalid data token" }
+}
+
+priv struct WireWriter {
+    capacity: u64
+    temporary: u64
+    text: str = "["
+    next_poll: u64 = 4096
+}
+
+// Stream the flat token array. Encode complete UTF-8 runs separately,
+// stripping only the surrounding JSON quotes of each encoded run.
+priv fn wire_token(mut wire: WireWriter, token: str) needs { Checkpoint } fails { Problem } {
+    if wire.text.len() > 1 { wire.text.push(",") }
+    wire.text.push("\"")
+    let start: u64 = 0
+    while start < token.len() {
+        let end = start + 4096
+        if end > token.len() { end = token.len() }
+        while end < token.len() && token.byte(end) >= 128 && token.byte(end) < 192 { end += 1 }
+        // One control byte can become six bytes of JSON escape text.
+        scratch(mut wire.temporary, end - start, 6, "session", "response encoding")?
+        scratch(mut wire.temporary, 2, 1, "session", "response encoding")?
+        let chunk = std.json.encode(token[start..end])
+        // The two chunk quotes pay for the closing quote and array bracket.
+        if wire.text.len() + chunk.len() > wire.capacity {
+            fail Problem { message: "session: response exceeds buffer" }
+        }
+        wire.text.push(chunk[1..chunk.len() - 1])
+        if wire.text.len() >= wire.next_poll {
+            if Checkpoint.cancelled() { fail Problem { message: "session: execution cancelled during wire serialization" } }
+            wire.next_poll = wire.text.len() + 4096
+        }
+        start = end
+    }
+    wire.text.push("\"")
+}
+
+priv fn write_wire(value: Data, mut wire: WireWriter) needs { Checkpoint } fails { Problem } {
+    match value {
+        .Unit => wire_token(mut wire, "n")?,
+        .Bool(b) => wire_token(mut wire, if b { "t" } else { "f" })?,
+        .Text(s) => {
+            scratch(mut wire.temporary, s.len(), 1, "session", "response encoding")?
+            wire_token(mut wire, "s$s")?
+        },
+        .Keyword(k) => wire_token(mut wire, k)?,
+        .Int(i) => wire_token(mut wire, "i$i")?,
+        .Float(x) => wire_token(mut wire, "d${render(.Float(x))}")?,
+        .Vector(items) => {
+            wire_token(mut wire, "v${items.len()}")?
+            for item in items { write_wire(item, mut wire)? }
+        },
+        .Record(fields) => {
+            wire_token(mut wire, "r${fields.len()}")?
+            for key in fields.keys_view() {
+                wire_token(mut wire, key)?
+                if fields.get_view(key) is .Some(item) { write_wire(item, mut wire)? }
+            }
+        }
+    }
+}
+
+test "session data rejects truncated containers, duplicate fields and invalid numbers" {
+    let invalid: Vec<Vec<str>> = [["v2", "i1"], ["r1", ":key"], ["r2", ":x", "t", ":x", "f"],
+        ["i9223372036854775808"], ["dNaN"], ["λ"], [""]]
+    for tokens in invalid {
+        let pos: u64 = 0
+        let result = try read_wire(tokens, mut pos, 0)
+        assert result is .Err(_)
+    }
+}
+
+test "session wire checks escaped byte length including closing delimiters" {
+    let value: Data = .Text("界\n")
+    let expected = "[\"s界\\n\"]"
+    let exact = WireWriter { capacity: expected.len(), temporary: 1024 }
+    let short = WireWriter { capacity: expected.len() - 1, temporary: 1024 }
+    provide { LocalCheckpoint } {
+        write_wire(value, mut exact)?
+        exact.text.push("]")
+        assert exact.text == expected
+        let rejected = try write_wire(value, mut short)
+        assert rejected is .Err(e) && e.message.contains("response exceeds buffer")
+    }
+}
+
+test "session wire preserves exact integers and distinguishes keyword and text" {
+    let wire = WireWriter { capacity: 1024, temporary: 1024 }
+    provide { LocalCheckpoint } {
+        write_wire(.Vector([.Int(9223372036854775807), .Text(":ok"), .Keyword(":ok")]), mut wire)?
+    }
+    wire.text.push("]")
+    let .Ok(tokens) = try std.json.decode<Vec<str>>(wire.text) else { fail Problem { message: "invalid wire JSON" } }
+    let pos: u64 = 0
+    let value = read_wire(tokens, mut pos, 0)?
+    assert pos == 4
+    assert value is .Vector(items) && items[0] is .Int(i) && i == 9223372036854775807 &&
+        items[1] is .Text(s) && s == ":ok" && items[2] is .Keyword(k) && k == ":ok"
+}

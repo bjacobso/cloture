@@ -1,0 +1,73 @@
+namespace forma
+
+@derive(std.Json)
+priv struct AppEntry { name: str, grants: Vec<str> }
+
+@derive(std.Json)
+priv struct Descriptor { source: str, binding: str }
+
+@derive(std.Json)
+priv struct AppManifest {
+    format: str
+    program: str
+    preludes: Vec<str>
+    entries: Vec<AppEntry>
+    http: Option<Vec<HttpRoute>>
+    rpc: Option<Vec<RpcBinding>>
+    mcp: Option<Vec<ToolBinding>>
+    resources: Option<Vec<ResourceFile>>
+    descriptor: Option<Descriptor>
+}
+
+priv struct AppPlan {
+    entries: Vec<AppEntry> = []
+    manifest: bool = false
+    http: Vec<HttpRoute> = []
+    rpc: Vec<RpcBinding> = []
+    mcp: Vec<ToolBinding> = []
+    resources: Vec<EmbeddedFile> = []
+    descriptor: Option<Descriptor> = .None
+    origins: Map<str, str> = Map.new()
+}
+
+// The host and output are always selected by the builder. A manifest
+// describes Forma inputs and the exact authority of each exported function.
+priv fn read_manifest(path: str, mut paths: Vec<str>, mut budget: Budget) -> AppPlan needs { std.sys.Fs } fails { Problem } {
+    let input: Option<str> = try std.sys.Fs.read_text(path)
+    let .Some(text) = input else { fail problem_at(path, "cannot read application manifest", .General) }
+    scratch(mut budget.temporary_bytes, text.len(), 1, path, "manifest decoding")?
+    let parsed = try std.json.decode<AppManifest>(text)
+    let .Ok(spec) = parsed else { fail problem_at(path, "invalid application manifest", .General) }
+    if spec.format != "forma-app/v1" { fail problem_at(path, "unsupported application format ${spec.format}", .General) }
+    if spec.entries.len() == 0 { fail problem_at(path, "expected at least one entry", .General) }
+    let seen: Set<str> = Set.new()
+    for entry in spec.entries {
+        if entry.name.is_empty() { fail problem_at(path, "empty entry name", .General) }
+        if !seen.insert(entry.name.clone()) { fail problem_at(path, "duplicate entry ${entry.name}", .General) }
+        let grants: Set<str> = Set.new()
+        for key in entry.grants {
+            if !grants.insert(key.clone()) { fail Problem { message: "${entry.name}: duplicate grant $key" } }
+        }
+    }
+    let dir = std.path.parent(path) ?? "."
+    let descriptor: Option<Descriptor> = .None
+    if spec.descriptor is .Some(d) {
+        if spec.http.is_some() || spec.rpc.is_some() || spec.mcp.is_some() {
+            fail problem_at(path, "descriptor conflicts with manifest adapter declarations", .General)
+        }
+        if !resource_path(d.source) || d.binding.is_empty() || d.binding.contains("#") {
+            fail problem_at(path, "invalid descriptor source or binding", .General)
+        }
+        descriptor = .Some(Descriptor { source: std.path.normalize(std.path.join(dir, d.source)), binding: d.binding.clone() })
+    }
+    let files = spec.preludes.clone()
+    files.push(spec.program.clone())
+    for file in files {
+        if file.is_empty() || file.starts_with("/") {
+            fail problem_at(path, "expected relative Forma source path", .General)
+        }
+        paths.push(std.path.normalize(std.path.join(dir, file)))
+    }
+    let resources = package_files(dir, spec.resources ?? [], mut budget)?
+    AppPlan { manifest: true, entries: spec.entries.clone(), http: spec.http ?? [], rpc: spec.rpc ?? [], mcp: spec.mcp ?? [], resources, descriptor }
+}

@@ -1,0 +1,149 @@
+namespace forma
+
+@derive(std.Json)
+pub struct HttpFailure { pub name: str, pub status: u64 }
+
+@derive(std.Json)
+pub struct HttpRoute {
+    pub method: str
+    pub path: str
+    pub entry: str
+    pub args: Vec<str>
+    pub failures: Vec<HttpFailure>
+}
+
+priv fn http_segments(path: str) -> Vec<str> {
+    if path == "/" { return [] }
+    std.text.split(path[1..path.len()].clone(), "/")
+}
+
+// No grants, source paths, service names or implementation details cross
+// this boundary. Schemas describe the actual HTTP argument and result types.
+priv fn http_contracts(app: AppPlan, checker: Checker, mut budget: Budget) -> str fails { Problem } {
+    let w = Writer {}
+    let at = "emit-http"
+    put(mut w, mut budget, at, "{\"format\":\"forma-http/v1\",\"routes\":[")?
+    for i in 0..app.http.len() {
+        let route = app.http[i]
+        let .Some(scheme) = checker.env.get_view(route.entry) else { fail problem_at(at, "missing entry", .General) }
+        let t = scheme.body
+        let output = t.child(route.args.len())
+        if i > 0 { put(mut w, mut budget, at, ",")? }
+        put(mut w, mut budget, at, "{\"entry\":")?
+        json_string(mut w, mut budget, route.entry)?
+        put(mut w, mut budget, at, ",\"method\":")?
+        json_string(mut w, mut budget, route.method)?
+        put(mut w, mut budget, at, ",\"path\":")?
+        json_string(mut w, mut budget, route.path)?
+        put(mut w, mut budget, at, ",\"args\":[")?
+        for j in 0..route.args.len() {
+            if j > 0 { put(mut w, mut budget, at, ",")? }
+            put(mut w, mut budget, at, "{\"binding\":")?
+            json_string(mut w, mut budget, route.args[j])?
+            put(mut w, mut budget, at, ",\"schema\":")?
+            json_schema(mut w, mut budget, t.child(j))?
+            put(mut w, mut budget, at, "}")?
+        }
+        put(mut w, mut budget, at, "],\"result\":")?
+        json_schema(mut w, mut budget, output.child(0))?
+        put(mut w, mut budget, at, ",\"failures\":[")?
+        for j in 0..route.failures.len() {
+            let mapping = route.failures[j]
+            let .Some(ctor) = checker.solver.constructors.get_view(mapping.name) else { fail problem_at(at, "missing error", .General) }
+            if j > 0 { put(mut w, mut budget, at, ",")? }
+            put(mut w, mut budget, at, "{\"status\":${mapping.status},\"name\":")?
+            json_string(mut w, mut budget, mapping.name)?
+            put(mut w, mut budget, at, ",\"payload\":")?
+            json_schema(mut w, mut budget, ctor.body.child(0))?
+            put(mut w, mut budget, at, "}")?
+        }
+        put(mut w, mut budget, at, "]}")?
+    }
+    put(mut w, mut budget, at, "]}")?
+    w.text
+}
+
+// Reject overlapping patterns even if the parameter names differ. Dispatch
+// must never depend on manifest order.
+priv fn overlaps(a: HttpRoute, b: HttpRoute) -> bool {
+    if a.method != b.method { return false }
+    let left = http_segments(a.path)
+    let right = http_segments(b.path)
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if !left[i].starts_with(":") && !right[i].starts_with(":") && left[i] != right[i] { return false }
+    }
+    true
+}
+
+priv fn emit_routes(app: AppPlan, checker: Checker) -> str fails { Problem } {
+    let src = ""
+    for i in 0..app.http.len() {
+        let route = app.http[i]
+        let origin = app.origins.lookup(route.entry) ?? ""
+        let at = "$origin${route.method} ${route.path}"
+        let methods: Vec<str> = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+        if !methods.contains(route.method) { fail problem_at(at, "unsupported HTTP method", .General) }
+        if !route.path.starts_with("/") || route.path.contains("?") || route.path.contains("#") ||
+           route.path.contains("%") || route.path.contains(" ") {
+            fail problem_at(at, "invalid route path", .General)
+        }
+        let names: Set<str> = Set.new()
+        for segment in http_segments(route.path) {
+            if segment.is_empty() || segment == "." || segment == ".." || segment == ":" {
+                fail problem_at(at, "invalid path segment", .General)
+            }
+            if segment.starts_with(":") && !names.insert("path$segment") {
+                fail problem_at(at, "duplicate path parameter", .General)
+            }
+        }
+        for j in 0..i {
+            if overlaps(app.http[j], route) { fail problem_at(at, "overlapping HTTP route", .General) }
+        }
+        let exported = false
+        for spec in app.entries { if spec.name == route.entry { exported = true } }
+        if !exported { fail problem_at(at, "unknown application entry ${route.entry}", .General) }
+        let .Some(scheme) = checker.env.lookup(route.entry) else { fail problem_at(at, "missing signature", .General) }
+        let t = scheme.body
+        if route.args.len() + 1 != t.arity() { fail problem_at(at, "wrong HTTP argument count", .General) }
+        let seen: Set<str> = Set.new()
+        let args: Vec<str> = []
+        for j in 0..route.args.len() {
+            let arg = route.args[j]
+            if !seen.insert(arg.clone()) { fail problem_at(at, "duplicate HTTP argument $arg", .General) }
+            if arg == "body" {
+                if route.method == "GET" { fail problem_at(at, "GET cannot bind a body", .General) }
+            } else {
+                if !names.remove(arg) && !(arg.starts_with("query:") && arg.len() > 6) {
+                    fail problem_at(at, "invalid HTTP argument $arg", .General)
+                }
+                let ty = t.child(j).tag()
+                if ty != "Int" && ty != "Bool" && ty != "String" {
+                    fail problem_at(at, "$arg requires Int, Bool or String", .General)
+                }
+            }
+            args.push(location(arg))
+        }
+        if names.len() > 0 { fail problem_at(at, "unbound path parameter", .General) }
+        let errors: Set<str> = Set.new()
+        for e in t.child(route.args.len()).child(1).parts() {
+            let _ = errors.insert(e.tag().clone())
+            let .Some(ctor) = checker.solver.constructors.lookup(e.tag()) else {
+                fail problem_at(at, "unknown error ${e.tag()}", .General)
+            }
+            if ctor.body.arity() != 2 { fail problem_at(at, "expected one error payload", .General) }
+            linked_data(ctor.body.child(0), at)?
+        }
+        let failures: Vec<str> = []
+        for mapping in route.failures {
+            if !errors.remove(mapping.name) { fail problem_at(at, "unexpected failure mapping ${mapping.name}", .General) }
+            if mapping.status < 400 || mapping.status > 599 { fail problem_at(at, "expected status 400..599", .General) }
+            failures.push("forma.HttpFailure { name: ${location(mapping.name)}, status: ${mapping.status} }")
+        }
+        if errors.len() > 0 { fail problem_at(at, "missing failure mapping", .General) }
+        let key = location(route.entry)
+        src.push("let .Some(route$i) = entries.get_view($key) else { fail Problem { message: \"missing route entry\" } }\n")
+        src.push("routes.push(forma.endpoint(forma.HttpRoute { method: ${location(route.method)}, path: ${location(route.path)}, entry: $key, args: [${std.text.join(args, ", ")}], failures: [${std.text.join(failures, ", ")}] }, route$i.signature))\n")
+    }
+    src
+}

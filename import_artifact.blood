@@ -1,0 +1,222 @@
+namespace forma
+
+// The v1 projection has no tags for symbols, keywords or schema objects.
+// Preserve strings as text and require the consumer to select the schema.
+priv fn artifact_data(c: std.json.Cursor, depth: u64, mut budget: Budget) -> Data fails { Problem, std.json.Bad } {
+    if depth > 128 || depth > budget.parse_depth || budget.parse_nodes == 0 {
+        fail Problem { message: "artifact node or depth limit" }
+    }
+    budget.parse_nodes -= 1
+    reserve(mut budget, 64, "artifact")?
+    let cursor = c
+    match c.kind()? {
+        .Null => { c.as_null()?; .Unit },
+        .Bool => .Bool(c.as_bool()?),
+        .Str => .Text(c.as_str()?),
+        .Number => {
+            for b in c.raw()? {
+                if b == 46 || b == 101 || b == 69 {
+                    let x = c.as_f64()?
+                    if !x.is_finite() { fail Problem { message: "nonfinite artifact number" } }
+                    return .Float(x)
+                }
+            }
+            .Int(c.as_i64()?)
+        },
+        .Array => {
+            let items: Vec<Data> = []
+            while cursor.next_elem()? is .Some(item) {
+                items.push(artifact_data(item, depth + 1, mut budget)?)
+            }
+            .Vector(items)
+        },
+        .Object => {
+            let fields: Map<str, Data> = Map.new()
+            while cursor.next_field()? is .Some(field) {
+                let key = ":${field.key_str()?}"
+                if key.len() == 1 || fields.get_view(key).is_some() { fail Problem { message: "invalid artifact key" } }
+                fields.insert(key, artifact_data(field.value, depth + 1, mut budget)?)
+            }
+            .Record(fields)
+        }
+    }
+}
+
+// The JSON decoder replaces isolated UTF-16 surrogates with U+FFFD. Reject
+// them before decoding so distinct keys and enum labels cannot collapse.
+priv fn check_surrogates(text: str) fails { Problem } {
+    let i: u64 = 0
+    let high = false
+    while i < text.len() {
+        if text.byte(i) == '\\' {
+            if i + 5 < text.len() && text.byte(i + 1) == 'u' &&
+               (text.byte(i + 2) == 'd' || text.byte(i + 2) == 'D') {
+                let b = text.byte(i + 3)
+                let first = b == '8' || b == '9' || b == 'a' || b == 'A' || b == 'b' || b == 'B'
+                let second = (b >= 'c' && b <= 'f') || (b >= 'C' && b <= 'F')
+                if high != second { fail Problem { message: "invalid artifact surrogate pair" } }
+                high = first
+                i += 6
+                continue
+            }
+            i += 1
+        }
+        if high { fail Problem { message: "invalid artifact surrogate pair" } }
+        i += 1
+    }
+    if high { fail Problem { message: "invalid artifact surrogate pair" } }
+}
+
+priv fn artifact_doc(text: str, mut budget: Budget) -> Data fails { Problem, std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes)
+    let .Some(doc) = cursor.next_doc()? else { fail Problem { message: "empty artifact" } }
+    let result = artifact_data(doc, 0, mut budget)?
+    if !cursor.at_end() { fail Problem { message: "trailing artifact data" } }
+    result
+}
+
+pub fn import_artifact(text: str, mut budget: Budget) -> Data fails { Problem } {
+    if text.len() > 8388608 { fail Problem { message: "artifact exceeds 8 MiB" } }
+    scratch(mut budget.temporary_bytes, text.len(), 4, "artifact", "JSON decoding")?
+    reserve(mut budget, text.len(), "artifact")?
+    check_surrogates(text)?
+    let parsed: Option<Data> = try artifact_doc(text, mut budget)
+    let .Some(.Record(fields)) = parsed else {
+        fail Problem { message: "invalid artifact JSON, numeric range or parse limits" }
+    }
+    if !(fields.get_view(":format") is .Some(.Text(version)) && version == "forma-data/v1") {
+        fail Problem { message: "unsupported artifact format" }
+    }
+    let .Some(value) = fields.lookup(":value") else { fail Problem { message: "missing artifact value" } }
+    if fields.len() != 2 { fail Problem { message: "unexpected artifact field" } }
+    value
+}
+
+priv fn schema_step(mut budget: Budget) fails { Problem } {
+    if budget.check_steps == 0 { fail Problem { message: "artifact: checking step budget exhausted", exhausted: true } }
+    budget.check_steps -= 1
+}
+
+priv fn nullable_kind(types: Vec<Data>) -> str {
+    if types.len() == 2 && types[0] is .Text(kind) && types[1] is .Text(second) && second == "null" &&
+        (kind == "integer" || kind == "string" || kind == "boolean") { return kind.clone() }
+    ""
+}
+
+// Validate even unvisited branches (empty arrays and absent optional fields).
+priv fn valid_schema(schema: Data, depth: u64, mut budget: Budget) -> bool fails { Problem } {
+    if depth > 128 { return false }
+    schema_step(mut budget)?
+    let .Record(fields) = schema else { return false }
+    if fields.get_view(":type") is .Some(.Vector(types)) {
+        return fields.len() == 1 && !nullable_kind(types).is_empty()
+    }
+    let .Some(.Text(kind)) = fields.get_view(":type") else { return false }
+    if kind == "array" {
+        let .Some(item) = fields.get_view(":items") else { return false }
+        return fields.len() == 2 && valid_schema(item, depth + 1, mut budget)?
+    }
+    if kind == "object" {
+        let .Some(.Record(props)) = fields.get_view(":properties") else { return false }
+        let .Some(.Vector(required)) = fields.get_view(":required") else { return false }
+        if fields.len() != 4 || !(fields.get_view(":additionalProperties") is .Some(.Bool(false))) { return false }
+        let seen: Set<str> = Set.new()
+        for name in required {
+            schema_step(mut budget)?
+            let .Text(key) = name else { return false }
+            if !props.get_view(":$key").is_some() || !seen.insert(key.clone()) { return false }
+        }
+        for key in props.keys_view() {
+            let .Some(child) = props.get_view(key) else { return false }
+            if !valid_schema(child, depth + 1, mut budget)? { return false }
+        }
+        return true
+    }
+    if kind == "string" && fields.len() == 2 {
+        if fields.get_view(":const") is .Some(.Text(_)) { return true }
+        let .Some(.Vector(labels)) = fields.get_view(":enum") else { return false }
+        let seen: Set<str> = Set.new()
+        for label in labels {
+            schema_step(mut budget)?
+            let .Text(s) = label else { return false }
+            if !seen.insert(s.clone()) { return false }
+        }
+        return labels.len() > 0
+    }
+    fields.len() == 1 && (kind == "boolean" || kind == "null" || kind == "string" || kind == "integer" || kind == "number")
+}
+
+priv fn matches_schema(schema: Data, value: Data, mut budget: Budget) -> bool fails { Problem } {
+    schema_step(mut budget)?
+    let .Record(fields) = schema else { return false }
+    if fields.get_view(":type") is .Some(.Vector(types)) {
+        let scalar = nullable_kind(types)
+        return value is .Unit || (scalar == "string" && value is .Text(_)) ||
+            (scalar == "integer" && value is .Int(_)) || (scalar == "boolean" && value is .Bool(_))
+    }
+    let .Some(.Text(kind)) = fields.get_view(":type") else { return false }
+    if kind == "object" {
+        let .Record(actual) = value else { return false }
+        let .Some(.Record(props)) = fields.get_view(":properties") else { return false }
+        let .Some(.Vector(required)) = fields.get_view(":required") else { return false }
+        for name in required {
+            schema_step(mut budget)?
+            let .Text(key) = name else { return false }
+            if !actual.get_view(":$key").is_some() { return false }
+        }
+        for key in actual.keys_view() {
+            let .Some(child) = props.get_view(key) else { return false }
+            let .Some(item) = actual.get_view(key) else { return false }
+            if !matches_schema(child, item, mut budget)? { return false }
+        }
+        return true
+    }
+    if kind == "array" {
+        let .Vector(items) = value else { return false }
+        let .Some(child) = fields.get_view(":items") else { return false }
+        for item in items { if !matches_schema(child, item, mut budget)? { return false } }
+        return true
+    }
+    if kind == "string" {
+        let .Text(s) = value else { return false }
+        if fields.get_view(":const") is .Some(.Text(expected)) { return s == expected }
+        if fields.get_view(":enum") is .Some(.Vector(labels)) {
+            for label in labels {
+                schema_step(mut budget)?
+                if label is .Text(key) && key == s { return true }
+            }
+            return false
+        }
+        return true
+    }
+    (kind == "null" && value is .Unit) || (kind == "boolean" && value is .Bool(_)) ||
+        (kind == "integer" && value is .Int(_)) || (kind == "number" && (value is .Float(_) || value is .Int(_)))
+}
+
+pub fn validate_artifact(value: Data, schema: Data, mut budget: Budget) fails { Problem } {
+    if !valid_schema(schema, 0, mut budget)? { fail Problem { message: "invalid artifact schema" } }
+    if !matches_schema(schema, value, mut budget)? { fail Problem { message: "artifact value does not match schema" } }
+}
+
+priv fn artifact_input(path: str, mut budget: Budget) -> Data needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let bytes = if path == "-" { try std.sys.Stdio.read_all_bytes(8388608) }
+        else { try std.sys.Fs.read_regular_bounded(path, 8388608) }
+    let .Ok(input) = bytes else { fail problem_at(path, "cannot read artifact", .General) }
+    let text: Option<str> = try input.to_str()
+    let .Some(src) = text else { fail problem_at(path, "invalid UTF-8", .General) }
+    import_artifact(src, mut budget)?
+}
+
+priv fn import_command(args: Vec<str>, mut budget: Budget) -> str needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let value = artifact_input(args[1], mut budget)?
+    if args.len() == 3 {
+        let schema = artifact_input(args[2], mut budget)?
+        validate_artifact(value, schema, mut budget)?
+    }
+    let w = Writer {}
+    put(mut w, mut budget, "artifact", "{\"format\":\"forma-data/v1\",\"value\":")?
+    wire_json(mut w, mut budget, from_data(value)?, Map.new())?
+    put(mut w, mut budget, "artifact", "}")?
+    w.text
+}

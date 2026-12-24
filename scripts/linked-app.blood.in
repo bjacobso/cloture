@@ -1,0 +1,160 @@
+namespace forma.app
+
+pub fn invoke_named_cancel(app: App, name: str, arguments: Vec<forma.Data>, grants: Vec<str>, move mode: forma.HostMode,
+                           mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.Invocation fails { forma.Problem } {
+    call_entry(app, name, arguments, grants, mode, false, mut limits, cancel)?
+}
+
+pub fn mcp_json(app: App, mut session: forma.McpSession, text: str, grants: Vec<str>, move mode: forma.HostMode,
+                mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.RpcPacket fails { forma.Problem } {
+    let call = forma.prepare_mcp(app.tools, mut session, text, grants, mut limits, cancel)?
+    if call.entry.is_empty() { return call.packet.clone() }
+    let result = call_entry(app, call.entry, call.args, grants, mode, true, mut limits, cancel)?
+    forma.finish_mcp(call, result, mut limits, cancel)?
+}
+
+pub fn rpc(app: App, request: forma.RpcRequest, grants: Vec<str>, move mode: forma.HostMode,
+           mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.RpcResponse fails { forma.Problem } {
+    if request.id.is_empty() { fail forma.Problem { message: "expected RPC id" } }
+    let .Some(spec) = app.methods.get_view(request.method) else {
+        fail forma.Problem { message: "unknown RPC method" }
+    }
+    let result = call_entry(app, spec.entry, request.args, grants, mode, true, mut limits, cancel)?
+    let reply: forma.Reply = if result.error.is_empty() { .Success(result.value) }
+        else { .Failure(forma.ServiceFailure { name: result.error, payload: result.value }) }
+    forma.RpcResponse { id: request.id.clone(), method: request.method.clone(), reply, events: result.events }
+}
+
+pub fn rpc_json(app: App, text: str, grants: Vec<str>, move mode: forma.HostMode,
+                mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.RpcPacket fails { forma.Problem } {
+    let request = forma.decode_rpc_request(app.methods, text, mut limits, cancel)?
+    let response = rpc(app, request, grants, mode, mut limits, cancel)?
+    forma.encode_rpc_response(response, mut limits, cancel)?
+}
+
+pub fn rpc_reply(app: App, request: forma.RpcRequest, text: str, mut limits: forma.Budget,
+                 cancel: Atomic<bool>) -> forma.Reply fails { forma.Problem } {
+    let .Some(spec) = app.methods.get_view(request.method) else {
+        fail forma.Problem { message: "unknown RPC method" }
+    }
+    forma.decode_rpc_reply(spec, request, text, mut limits, cancel)?
+}
+
+pub fn http(app: App, request: forma.HttpRequest, grants: Vec<str>, move mode: forma.HostMode,
+            mut limits: forma.Budget) -> forma.HttpResponse fails { forma.Problem } {
+    http_cancel(app, request, grants, mode, mut limits, Atomic.new<bool>(false))?
+}
+
+pub fn http_cancel(app: App, request: forma.HttpRequest, grants: Vec<str>, move mode: forma.HostMode,
+                   mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.HttpResponse fails { forma.Problem } {
+    if cancel.load(std.sync.Ordering.Acquire) { fail forma.Problem { message: "HTTP request cancelled" } }
+    let call = forma.decode_http(app.routes, request, grants, mut limits)?
+    if call.status != 0 { return forma.http_rejection(call.status, mut limits)? }
+    let result = call_entry(app, call.entry, call.args, grants, mode, true, mut limits, cancel)?
+    if cancel.load(std.sync.Ordering.Acquire) { fail forma.Problem { message: "HTTP request cancelled" } }
+    forma.encode_http(call, result, mut limits)?
+}
+
+// Private stdin protocol with the trusted socket host. Only that host builds
+// the envelope; the HTTP body is an opaque string until decode_http.
+@derive(std.Json)
+priv struct HttpDispatch {
+    method: str
+    target: str
+    content_type: str
+    body: str
+    grants: Vec<str>
+}
+
+pub fn http_worker(move mode: forma.HostMode, move limits: forma.Budget) -> u8
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    // A 1 MiB body may expand sixfold under JSON escaping.
+    let bytes = std.sys.Stdio.read_all_bytes(8388608)?
+    let text = try bytes.to_str()
+    let .Ok(frame) = text else { return 1 }
+    let decoded = try std.json.decode<HttpDispatch>(frame)
+    let .Ok(req) = decoded else { return 1 }
+    let startup = forma.startup_budget()
+    let loaded = try load(mut startup)
+    let .Ok(app) = loaded else { return 1 }
+    let request = forma.HttpRequest { method: req.method.clone(), target: req.target.clone(),
+                                      content_type: req.content_type.clone(), body: req.body.clone() }
+    let result = try http(app, request, req.grants, mode, mut limits)
+    let .Ok(reply) = result else { return 1 }
+    std.sys.Stdio.write_out("${reply.status}\n${reply.body}")?
+    0
+}
+
+pub fn load(mut limits: forma.Budget) -> App fails { forma.Problem } {
+    let budget = Budget { limits: limits.clone(), host: forma.link_host(.Offline) }
+    let result = try initialize(mut budget)
+    limits = budget.limits.clone()
+    match result {
+        .Ok(app) => app,
+        .Err(e) => fail forma.Problem { message: e.message.clone() }
+    }
+}
+
+priv fn import_item(data: forma.Data) -> Item fails { forma.Problem } {
+    match data {
+        .Unit => .Unit,
+        .Int(n) => .Int(n),
+        .Bool(b) => .Bool(b),
+        .Text(s) => .Text(s.clone()),
+        .Keyword(k) => .Key(k.clone()),
+        .Vector(xs) => {
+            let items: Vec<Item> = []
+            for x in xs { items.push(import_item(x)?) }
+            .Vector(items)
+        },
+        .Record(fields) => {
+            let items: Map<str, Item> = Map.new()
+            for k in fields.keys_view() {
+                if fields.get_view(k) is .Some(x) { items.insert(k.clone(), import_item(x)?) }
+            }
+            .Record(items)
+        },
+        .Float(_) => fail forma.Problem { message: "unsupported compiled host data type Float" }
+    }
+}
+
+priv fn export_item(pool: Vec<Version>, v: Item) -> forma.Data fails { forma.Problem } {
+    match v {
+        .Snapshot(s) => export_item(pool, flatten(pool, s))?,
+        .Unit => .Unit,
+        .Int(n) => .Int(n),
+        .Bool(b) => .Bool(b),
+        .Text(s) => .Text(s.clone()),
+        .Key(k) => .Keyword(k.clone()),
+        .Vector(xs) => {
+            let items: Vec<forma.Data> = []
+            for x in xs { items.push(export_item(pool, x)?) }
+            .Vector(items)
+        },
+        .Record(fields) => {
+            let items: Map<str, forma.Data> = Map.new()
+            for k in fields.keys_view() {
+                if fields.get_view(k) is .Some(x) { items.insert(k.clone(), export_item(pool, x)?) }
+            }
+            .Record(items)
+        },
+        _ => fail forma.Problem { message: "expected compiled host data" }
+    }
+}
+
+priv fn dispatch(a: Action, mut budget: Budget, cancel: Atomic<bool>) -> Outcome fails { forma.Problem } {
+    let args: Vec<forma.Data> = []
+    for x in a.args { args.push(export_item(budget.versions, x)?) }
+    let event = forma.link_request(mut budget.host, a.key, a.at, args, mut budget.limits, cancel)?
+    let value = import_item(event.response)?
+    if event.error.is_empty() { return Outcome { value } }
+    Outcome { value: tagged(event.error, [value]), error: event.error.clone() }
+}
+
+priv fn request(a: Action, mut budget: Budget, cancel: Atomic<bool>) -> Outcome fails { Problem } {
+    let result = try dispatch(a, mut budget, cancel)
+    match result {
+        .Ok(outcome) => outcome,
+        .Err(e) => fail Problem { message: e.message.clone() }
+    }
+}

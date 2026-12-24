@@ -1,0 +1,254 @@
+namespace forma
+
+// Effects are inert values until run-effect or explicit invocation by a host.
+// A Lisp run-effect expression never inherits ambient host services.
+pub struct Action {
+    kind: str
+    key: str = ""
+    args: Vec<Value>
+    at: str
+}
+
+pub struct Outcome { value: Value, error: str = "" }
+pub struct HandlerFrame { fields: Map<str, Value>, effectful: bool }
+
+namespace forma.evaluator
+
+priv fn eval_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, locals: Map<str, forma.Value>,
+                    limit: u64, depth: u64, id: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let xs = n.children
+    let op = nodes[xs[0]].text
+    let arity: u64 = if op == "F#catch" || op == "F#scope" { 4 } else if op == "provide" || op == "handle" || op == "F#bind" { 3 } else { 2 }
+    if xs.len() != arity { fail forma.problem_at(n.at, "wrong effect arity", .General) }
+    let args: Vec<forma.Value> = []
+    let end = if op == "F#catch" { 3 } else { xs.len() }
+    forma.scratch(mut budget.temporary_bytes, end - 1, 32, n.at, "effect arguments")?
+    for i in 1..end {
+        let value = eval(nodes, xs[i], globals, locals, limit, depth + 1, mut budget, cancel)?
+        if i == 1 && (op == "provide" || op == "handle") && value is .Snapshot(s) {
+            args.push(forma.flatten(budget.versions, s))
+        } else { args.push(value) }
+    }
+    if op == "run-effect" {
+        let host = forma.Dispatch {}
+        let result = perform_action(nodes, globals, args[0], [], depth + 1, n.at, mut host, mut budget, cancel)?
+        if !result.error.is_empty() { fail forma.problem_at(n.at, "unhandled ${result.error}", .General) }
+        return result.value
+    }
+    let key = if op == "F#catch" { nodes[xs[3]].text.clone() } else { "" }
+    .Action(forma.Action { kind: op.clone(), key, args, at: n.at.clone() })
+}
+
+priv fn outer_frames(providers: Vec<forma.HandlerFrame>, count: u64, at: str, mut budget: forma.Budget) -> Vec<forma.HandlerFrame> fails { forma.Problem } {
+    forma.scratch(mut budget.temporary_bytes, count, 32, at, "handler frames")?
+    for i in 0..count { forma.reserve_frame(mut budget, providers[i].fields, at)? }
+    providers.slice(0, count)
+}
+
+// Include application of the continuation in the protected region: it
+// can fail before producing the next action.
+priv fn resource_clause(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, handler: forma.Value, resource: forma.Value,
+                        providers: Vec<forma.HandlerFrame>, depth: u64, at: str, mut host: forma.Dispatch,
+                        mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Outcome needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.reserve_value(mut budget, resource, at)?
+    let next = apply(nodes, globals, at, handler, [resource.clone()], depth, mut budget, cancel)?
+    perform_action(nodes, globals, next, providers, depth, at, mut host, mut budget, cancel)?
+}
+
+pub fn perform_action(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, value: forma.Value,
+                       providers: Vec<forma.HandlerFrame>, depth: u64, site: str, mut host: forma.Dispatch,
+                       mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Outcome needs { forma.Checkpoint } fails { forma.Problem } {
+    if depth > 128 || depth > budget.depth { fail forma.problem_at(site, "effect depth limit", .General) }
+    let .Action(action) = value else { fail forma.problem_at(site, "expected an Effect", .General) }
+    let at = action.at
+    forma.charge(mut budget, cancel, at)?
+    forma.scratch(mut budget.temporary_bytes, 1, 32, at, "effect execution")?
+    forma.reserve(mut budget, 32, at)?
+    let args = action.args
+    if action.kind == "succeed" {
+        forma.reserve_value(mut budget, args[0], at)?
+        return forma.Outcome { value: args[0].clone() }
+    }
+    if action.kind == "fail" {
+        let .Tagged(tag) = args[0] else { fail forma.problem_at(at, "expected a declared error", .General) }
+        forma.reserve_value(mut budget, args[0], at)?
+        return forma.Outcome { value: args[0].clone(), error: tag.key.clone() }
+    }
+    if action.kind == "F#scope" {
+        // Mask both the dispatch token and ambient compiler/runtime polls.
+        // The caller's flag is never cleared. Failed acquisition owns nothing.
+        // Rebinding Checkpoint around recursive evaluation specializes a
+        // second evaluator. Restore the previous mask even on diagnostics.
+        let previous = budget.masked
+        budget.masked = true
+        let opened = try perform_action(nodes, globals, args[0], providers, depth + 1, at, mut host, mut budget, Atomic.new<bool>(false))
+        budget.masked = previous
+        let acquired = match opened { .Ok(v) => v, .Err(e) => fail e }
+        if !acquired.error.is_empty() { forma.poll_cancel(cancel, at)?; return acquired }
+        let used = try resource_clause(nodes, globals, args[1], acquired.value, providers, depth + 1, at, mut host, mut budget, cancel)
+        budget.masked = true
+        let released = try resource_clause(nodes, globals, args[2], acquired.value, providers, depth + 1, at, mut host, mut budget, Atomic.new<bool>(false))
+        budget.masked = previous
+        let closed = match released { .Ok(v) => v, .Err(e) => fail e }
+        forma.poll_cancel(cancel, at)?
+        let done = match used { .Ok(v) => v, .Err(e) => fail e }
+        if !done.error.is_empty() { return done }
+        if !closed.error.is_empty() { return closed }
+        return done
+    }
+    if action.kind == "provide" || action.kind == "handle" {
+        let .Record(fields) = args[0] else { fail forma.problem_at(at, "expected provider record", .General) }
+        let scope = outer_frames(providers, providers.len(), at, mut budget)?
+        forma.reserve_frame(mut budget, fields, at)?
+        let effectful = action.kind == "handle"
+        scope.push(forma.HandlerFrame { fields: fields.clone(), effectful })
+        let done = perform_action(nodes, globals, args[1], scope, depth + 1, at, mut host, mut budget, cancel)?
+        if !effectful || done.error.is_empty() { return done }
+        let .Some(recover) = fields.get_view(":${done.error}") else { return done }
+        forma.reserve_value(mut budget, done.value, at)?
+        let next = apply(nodes, globals, at, recover, [done.value.clone()], depth + 1, mut budget, cancel)?
+        return perform_action(nodes, globals, next, providers, depth + 1, at, mut host, mut budget, cancel)?
+    }
+    if action.kind == "request" {
+        if budget.requests == 0 { fail forma.problem_at(at, "service request budget exhausted", .Budget) }
+        budget.requests -= 1
+        let key = ":${action.key}"
+        let i = providers.len()
+        while i > 0 {
+            i -= 1
+            let frame = providers[i]
+            let .Some(handler) = frame.fields.get_view(key) else { continue }
+            let result = apply(nodes, globals, at, handler, args, depth + 1, mut budget, cancel)?
+            if !frame.effectful { return forma.Outcome { value: result } }
+            let outer = outer_frames(providers, i, at, mut budget)?
+            return perform_action(nodes, globals, result, outer, depth + 1, at, mut host, mut budget, cancel)?
+        }
+        return forma.dispatch_request(mut host, action, mut budget, cancel)?
+    }
+    let previous = perform_action(nodes, globals, args[0], providers, depth + 1, at, mut host, mut budget, cancel)?
+    if action.kind == "F#bind" && !previous.error.is_empty() { return previous }
+    if action.kind == "F#catch" && previous.error != action.key { return previous }
+    forma.reserve_value(mut budget, previous.value, at)?
+    let next = apply(nodes, globals, at, args[1], [previous.value.clone()], depth + 1, mut budget, cancel)?
+    perform_action(nodes, globals, next, providers, depth + 1, at, mut host, mut budget, cancel)?
+}
+
+namespace forma
+
+priv fn scoped_reply(key: str, args: Vec<Data>, cancel: Atomic<bool>) -> Reply {
+    if key == "Pool.open" { return .Success(args[0].clone()) }
+    if key == "Pool.read" { cancel.store(true, std.sync.Ordering.Release); return .Success(.Int(0)) }
+    .Success(.Unit)
+}
+
+test "scoped replay validates the release operation and its handle" {
+    let script = new_script()
+    let _ = load_script(mut script, "pool", """
+        (service Pool (: open (-> Int (Effect Int))) (: close (-> Int (Effect Unit))))
+        (define use [id]
+          (with-resource [handle-id (Pool.open id) (Pool.close handle-id)]
+            (succeed (+ handle-id 1))))
+        """)?
+    let grants: Vec<str> = ["Pool.open", "Pool.close"]
+    let live = invoke_script(script, "use", [.Int(41)], grants, .Controlled(scoped_reply))?
+    assert live.value is .Int(n) && n == 42 && live.events.len() == 2
+    let replay = invoke_script(script, "use", [.Int(41)], grants, .Replay(live.events.clone()))?
+    assert replay.value is .Int(n) && n == 42
+    let missing = try invoke_script(script, "use", [.Int(41)], grants, .Replay([live.events[0].clone()]))
+    assert missing is .Err(e) && e.message.contains("replay exhausted at Pool.close")
+    let forged = Event { operation: "Pool.close", site: "pool", arguments: [.Int(42)], response: .Unit }
+    let wrong = try invoke_script(script, "use", [.Int(41)], grants, .Replay([live.events[0].clone(), forged]))
+    assert wrong is .Err(e) && e.message.contains("replay argument mismatch for Pool.close")
+}
+
+test "cancellation unwinds acquired handles exactly once without clearing the caller flag" {
+    check_unwind(Atomic.new<bool>(false))?
+}
+
+priv fn check_unwind(cancel: Atomic<bool>) fails { Problem } {
+    let script = new_script()
+    let _ = load_script(mut script, "pool", """
+        (service Pool (: open (-> Int (Effect Int)))
+                      (: read (-> Int (Effect Int)))
+                      (: close (-> Int (Effect Unit))))
+        (with-resource [outer (Pool.open 10) (Pool.close outer)]
+          (with-resource [inner (Pool.open 20) (Pool.close inner)]
+            (do! [ignored (Pool.read inner)] (Pool.read outer))))
+        """)?
+    let .Some(action) = script.session.last else { fail Problem { message: "missing action" } }
+    let host = Dispatch { mode: .Controlled(scoped_reply), operations: script.checker.solver.operations.clone() }
+    for key in ["Pool.open", "Pool.read", "Pool.close"] { let _ = host.allowed.insert(key.clone()) }
+    let budget = Budget { requests: 5 }
+    provide { FlagCheckpoint(cancel) } {
+        let result = try forma.evaluator.perform_action(script.session.nodes, script.session.globals, action, [], 0, "test", mut host, mut budget, cancel)
+        assert result is .Err(e) && e.message.contains("execution cancelled")
+    }
+    assert cancel.load(std.sync.Ordering.Acquire) && budget.requests == 0 && !budget.masked
+    // The interrupted read has no validated reply to journal.
+    assert host.events.len() == 4
+    assert host.events[2].operation == "Pool.close" && host.events[2].arguments[0] is .Int(n) && n == 20
+    assert host.events[3].operation == "Pool.close" && host.events[3].arguments[0] is .Int(n) && n == 10
+}
+
+test "handler requirements escape sibling clauses in either field order" {
+    let source = """
+        (service A (: read (-> Int (Effect Int))))
+        (service B (: read (-> Int (Effect Int))))
+        (define both [] (do! [x (A.read 1)] (B.read x)))
+        """
+    for fields in [":A.read B.read :B.read succeed-local", ":B.read succeed-local :A.read B.read"] {
+        let checker = Checker {}
+        let result = check_source(mut checker, "app", "$source\n(define succeed-local [x] (succeed x))\n(handle {$fields} (both))")?
+        assert result.ends_with("(Effect Int [] [B.read])")
+    }
+}
+
+test "recovery can rethrow and cannot recursively consume its own failure" {
+    let app = new_script()
+    let _ = load_script(mut app, "lib", """
+        (error Missing Int)
+        (define pending [] (handle {:Missing (fn [e] (fail e))} (fail (Missing 42))))
+        """)?
+    let bad = try load_script(mut app, "bad", "(run-effect (pending))")
+    assert bad is .Err(e) && e.message.contains("unresolved effects") && e.message.contains("Missing")
+    assert load_script(mut app, "retry", """
+        (run-effect (handle {:Missing (fn [e] (match e (Missing x) (succeed x)))} (pending)))
+        """)? == "42"
+}
+
+test "effects compose, preserve unprovided requirements and run with a local service" {
+    let app = new_script()
+    let _ = load_script(mut app, "lib", """
+        (service Store
+          (: read (-> Int (Effect Int [] [])))
+          (: write (-> Int (Effect Int [] []))))
+        (define copy [id]
+          (do! [value (Store.read id)] (Store.write value)))
+        """)?
+    let missing = try load_script(mut app, "bad", "(run-effect (provide {:Store.read (fn [x] x)} (copy 2)))")
+    assert missing is .Err(e) && e.message.contains("[] [Store.write]")
+    let wrong = try load_script(mut app, "bad", "(provide {:Store.read (fn [x] false)} (copy 2))")
+    assert wrong.is_err()
+    assert load_script(mut app, "good", """
+        (run-effect (provide {:Store.read (fn [id] (* id 10))
+                              :Store.write (fn [n] (+ n 1))}
+                      (copy 2)))
+        """)? == "21"
+}
+
+test "a typed failure bypasses subsequent actions until recovery" {
+    let app = new_script()
+    let _ = load_script(mut app, "lib", """
+        (error Missing {:id Int})
+        (: missing (-> Int (Effect Int [Missing] [])))
+        (define missing [id] (fail (Missing {:id id})))
+        """)?
+    let rejected = try load_script(mut app, "bad", "(run-effect (missing 1))")
+    assert rejected is .Err(e) && e.message.contains("[Missing]")
+    assert load_script(mut app, "ok", """
+        (run-effect
+          (catch (do! [x (missing 1)] (succeed (quot x 0)))
+                 (Missing problem) (succeed 42)))
+        """)? == "42"
+}

@@ -1,0 +1,34 @@
+#!/bin/sh
+# Link a trusted Blood host (namespace forma, entry forma.main) with the
+# selected functions. Keep the temporary package outside the source tree.
+set -eu
+if [ "$#" -lt 4 ]; then
+  echo 'usage: scripts/build-app OUTPUT HOST.blood ENTRY [PRELUDE ...] PROGRAM' >&2
+  echo '       scripts/build-app OUTPUT HOST.blood --manifest FILE' >&2
+  exit 2
+fi
+case "$1" in
+  /*) out=$1 ;;
+  *) out=$PWD/$1 ;;
+esac
+if [ -e "$out" ] || [ -L "$out" ]; then
+  echo "refusing to overwrite $out" >&2
+  exit 1
+fi
+host=$2
+shift 2
+compiler=${BLOOD:-blood}
+case "$compiler" in
+  /*) ;;
+  */*) compiler=$PWD/$compiler ;;
+esac
+dir=$(mktemp -d "${TMPDIR:-/tmp}/forma-app.XXXXXXXX")
+trap 'rm -rf "$dir"' EXIT
+./forma emit-app "$@" > "$dir/application.blood"
+cp ./*.blood "$dir/"
+cp "$host" "$dir/entry.blood"
+cp scripts/linked.blood.in "$dir/linked.blood"
+cp scripts/linked-app.blood.in "$dir/bridge.blood"
+cp scripts/http-socket.blood.in "$dir/http_socket.blood"
+cd "$dir"
+"$compiler" build -o "$out"

@@ -1,0 +1,317 @@
+namespace forma
+
+// Give standalone scripts the same lexical identities and field projections
+// as file modules, without granting them access to the filesystem.
+priv fn read_script(mut nodes: Vec<Node>, path: str, source: str, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    let roots = parse_file(mut nodes, path, source, mut budget)?
+    let out: Vec<u64> = []
+    let walk = Walk { phase: "lowering", remaining: budget.lower_steps, temporary: budget.temporary_bytes }
+    for id in roots {
+        let attempt = try resolve_expr(mut nodes, id, Map.new(), mut walk)
+        budget.lower_steps = walk.remaining
+        budget.temporary_bytes = walk.temporary
+        let linked = match attempt { .Ok(value) => value, .Err(e) => fail e }
+        let top = nodes[linked].clone()
+        nodes.push(top)
+        out.push(nodes.len() - 1)
+    }
+    out
+}
+
+// Link source files once per invocation. Imports refer to the original
+// binding, even when two modules use the same spelling for private helpers.
+priv struct SourceCost { path: str, bytes: u64 }
+
+priv struct Graph {
+    source_budget: Budget = Budget {}
+    capture_costs: bool = false
+    bounded_sources: bool = false
+    source_costs: Vec<SourceCost> = []
+    loading: Set<str> = Set.new()
+    exports: Map<str, Map<str, str>> = Map.new()
+    roots: Vec<u64> = []
+}
+
+priv fn bind_name(mut scope: Map<str, str>, key: str, value: str, at: str) fails { Problem } {
+    if scope.contains(key) { fail problem_at(at, "duplicate binding $key", .General) }
+    scope.insert(key.clone(), value.clone())
+}
+
+priv fn import_names(mut scope: Map<str, str>, exports: Map<str, str>,
+                     nodes: Vec<Node>, id: u64) fails { Problem } {
+    let xs = nodes[id].children
+    if xs.len() == 4 && nodes[xs[2]].text == ":as" {
+        let alias = name(nodes[xs[3]])?
+        for key in exports.keys_view() {
+            if exports.lookup(key) is .Some(v) {
+                bind_name(mut scope, "$alias/$key", v, nodes[id].at)?
+            }
+        }
+    } else if xs.len() == 3 && nodes[xs[2]].text == "[" {
+        for child in nodes[xs[2]].children {
+            let key = name(nodes[child])?
+            let .Some(v) = exports.lookup(key) else {
+                fail problem_at(nodes[child].at, "module does not export $key", .General)
+            }
+            bind_name(mut scope, key, v, nodes[child].at)?
+        }
+    } else { fail problem_at(nodes[id].at, "expected [names] or :as alias", .General) }
+}
+
+// Binding sites are source node identities. Rebuild only paths containing
+// a renamed reference. Generated names cannot be written in source.
+pub fn resolve_expr(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
+    let start = nodes.len()
+    let output = resolve_node(mut nodes, id, scope, mut walk)?
+    if output >= start {
+        nodes[output].origin = nodes[id].origin
+        nodes[output].authored = nodes[id].authored
+    }
+    output
+}
+
+priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
+    visit(mut walk, nodes[id].at)?
+    syntax_space(mut walk, nodes[id])?
+    let n = nodes[id].clone()
+    let xs = n.children
+    if xs.len() == 0 {
+        if scope.lookup(n.text) is .Some(key) {
+            if key != n.text { return node(mut nodes, key, n.at, []) }
+            return id
+        }
+        if n.text.contains(".") && !n.text.starts_with("\"") && !n.text.starts_with(":") {
+            for i in 1..n.text.len() {
+                if n.text.byte(i) == '.' && i + 1 < n.text.len() {
+                    let prefix = n.text[0..i].clone()
+                    if scope.lookup(prefix) is .Some(binding) && binding.starts_with("L#") {
+                        let get = node(mut nodes, "get", n.at, [])
+                        let local = node(mut nodes, binding, n.at, [])
+                        let field = node(mut nodes, ":${n.text[i + 1..n.text.len()]}", n.at, [])
+                        return node(mut nodes, "(", n.at, [get, local, field])
+                    }
+                    break
+                }
+            }
+        }
+        return id
+    }
+    let head = form_head(nodes, id)
+    if head == "quote" || head == "unquote" || head == "unquote-splicing" || head == "define-for-syntax" { return id }
+    if (head == "fn" || head == "let") && xs.len() == 3 && nodes[xs[1]].text == "[" {
+        let old = nodes[xs[1]].clone()
+        if head == "fn" { let _ = rest_parameter(nodes, old)? }
+        let bindings: Vec<u64> = []
+        scratch(mut walk.temporary, scope.len(), 48, n.at, walk.phase)?
+        scratch(mut walk.temporary, old.children.len(), 48, old.at, walk.phase)?
+        let inner = scope.clone()
+        let seen: Set<str> = Set.new()
+        let i: u64 = 0
+        while i < old.children.len() {
+            visit(mut walk, old.at)?
+            let p = old.children[i]
+            if head == "fn" && nodes[p].text == "&" { bindings.push(p); i += 1; continue }
+            let key = name(nodes[p])?
+            if head == "fn" && !seen.insert(key.clone()) {
+                fail problem_at(nodes[p].at, "duplicate parameter", .General)
+            }
+            let unique = "L#${p}/$key"
+            let site = nodes[p].at.clone()
+            bindings.push(node(mut nodes, unique, site, []))
+            if head == "let" {
+                if i + 1 >= old.children.len() { fail problem_at(site, "missing binding value", .General) }
+                i += 1
+                bindings.push(resolve_expr(mut nodes, old.children[i], inner, mut walk)?)
+            }
+            inner.insert(key, unique)
+            i += 1
+        }
+        let args = node(mut nodes, "[", old.at, bindings)
+        let body = resolve_expr(mut nodes, xs[2], inner, mut walk)?
+        return node(mut nodes, "(", n.at, [xs[0], args, body])
+    }
+    if head == "match" && xs.len() >= 4 && xs.len() % 2 == 0 {
+        let parts: Vec<u64> = [xs[0], resolve_expr(mut nodes, xs[1], scope, mut walk)?]
+        let i: u64 = 2
+        while i < xs.len() {
+            let pat = nodes[xs[i]].clone()
+            scratch(mut walk.temporary, scope.len(), 48, pat.at, walk.phase)?
+            scratch(mut walk.temporary, pat.children.len(), 48, pat.at, walk.phase)?
+            let inner = scope.clone()
+            if pat.text == "(" && pat.children.len() > 0 {
+                let rebuilt: Vec<u64> = [resolve_expr(mut nodes, pat.children[0], scope, mut walk)?]
+                let _ = pattern(nodes, xs[i])?
+                for j in 1..pat.children.len() {
+                    let p = pat.children[j]
+                    let key = name(nodes[p])?
+                    let unique = "L#${p}/$key"
+                    let site = nodes[p].at.clone()
+                    rebuilt.push(node(mut nodes, unique, site, []))
+                    inner.insert(key, unique)
+                }
+                parts.push(node(mut nodes, "(", pat.at, rebuilt))
+            } else { parts.push(resolve_expr(mut nodes, xs[i], scope, mut walk)?) }
+            parts.push(resolve_expr(mut nodes, xs[i + 1], inner, mut walk)?)
+            i += 2
+        }
+        return node(mut nodes, "(", n.at, parts)
+    }
+    let parts: Vec<u64> = []
+    let changed = false
+    for child in xs {
+        let resolved_id = resolve_expr(mut nodes, child, scope, mut walk)?
+        parts.push(resolved_id)
+        if resolved_id != child { changed = true }
+    }
+    if !changed { return id }
+    node(mut nodes, n.text, n.at, parts)
+}
+
+priv fn load_file(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bool)
+    -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
+    provide { LocalCheckpoint } { return load_module(mut graph, mut nodes, path, entry)? }
+}
+
+priv fn load_module(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bool)
+    -> Map<str, str> needs { std.sys.Fs, Checkpoint } fails { Problem } {
+    if !entry {
+        if graph.exports.lookup(path) is .Some(cached) { return cached }
+    }
+    if graph.loading.len() >= 64 { fail problem_at(path, "module depth limit", .General) }
+    if !graph.loading.insert(path.clone()) { fail problem_at(path, "import cycle", .General) }
+    let input: Option<str> = if graph.bounded_sources {
+        let bytes = try std.sys.Fs.read_regular_bounded(path, graph.source_budget.memory_bytes)
+        let .Ok(data) = bytes else { fail problem_at(path, "cannot read bounded descriptor source", .General) }
+        try data.to_str()
+    } else { try std.sys.Fs.read_text(path) }
+    let .Some(text) = input else { fail problem_at(path, "cannot read UTF-8 source", .General) }
+    reserve(mut graph.source_budget, text.len(), path)?
+    if graph.capture_costs { graph.source_costs.push(SourceCost { path: path.clone(), bytes: text.len() }) }
+    let roots = parse_file(mut nodes, path, text, mut graph.source_budget)?
+    let scope: Map<str, str> = Map.new()
+    let prefix = if entry { "" } else { "M#${nodes.len()}/" }
+    let dir = std.path.parent(path) ?? "."
+    for id in roots {
+        let head = form_head(nodes, id)
+        let xs = nodes[id].children.clone()
+        if head == "import" {
+            if xs.len() < 3 || !nodes[xs[1]].text.starts_with("\"") {
+                fail problem_at(nodes[id].at, "expected import path and selection", .General)
+            }
+            let token = nodes[xs[1]].text.clone()
+            let relative = token[1..token.len()].clone()
+            let file = std.path.normalize(std.path.join(dir, relative))
+            let exports = load_module(mut graph, mut nodes, file, false)?
+            import_names(mut scope, exports, nodes, id)?
+        } else if head == "define" && xs.len() >= 2 {
+            let key = name(nodes[xs[1]])?
+            if scope.lookup(key) is .Some(previous) && previous == "$prefix$key" {
+                fail problem_at(nodes[id].at, "duplicate definition $key", .General)
+            }
+            bind_name(mut scope, key, "$prefix$key", nodes[xs[1]].at)?
+        } else if head == "type" && xs.len() == 3 {
+            let header = nodes[xs[1]]
+            let label = if header.text == "(" { form_head(nodes, xs[1]) } else { header.text.clone() }
+            bind_name(mut scope, label, "$prefix$label", header.at)?
+            if form_head(nodes, xs[2]) == "Tagged" {
+                let cases = nodes[xs[2]].children
+                for i in 1..cases.len() {
+                    let variant = nodes[cases[i]]
+                    let key = if variant.text == "(" { form_head(nodes, cases[i]) } else { name(variant)? }
+                    if key != label { bind_name(mut scope, key, "$prefix$key", variant.at)? }
+                }
+            }
+        } else if (head == "form" || head == "macro") && xs.len() >= 2 {
+            let key = form_head(nodes, xs[1])
+            bind_name(mut scope, key, "$prefix$key", nodes[xs[1]].at)?
+        }
+    }
+    // Imports spend from the same allowance before resolving this module.
+    let walk = Walk { phase: "lowering", remaining: graph.source_budget.lower_steps, temporary: graph.source_budget.temporary_bytes }
+    let public_names: Map<str, str> = Map.new()
+    for id in roots {
+        let head = form_head(nodes, id)
+        if head == "import" { continue }
+        if head == "export" {
+            let xs = nodes[id].children
+            for i in 1..xs.len() {
+                let key = name(nodes[xs[i]])?
+                let .Some(v) = scope.lookup(key) else {
+                    fail problem_at(nodes[xs[i]].at, "unknown export $key", .General)
+                }
+                bind_name(mut public_names, key, v, nodes[xs[i]].at)?
+            }
+            continue
+        }
+        let attempt = try resolve_expr(mut nodes, id, scope, mut walk)
+        graph.source_budget.lower_steps = walk.remaining
+        graph.source_budget.temporary_bytes = walk.temporary
+        let linked = match attempt { .Ok(value) => value, .Err(e) => fail e }
+        let top = nodes[linked].clone()
+        nodes.push(top)
+        graph.roots.push(nodes.len() - 1)
+    }
+    let _ = graph.loading.remove(path)
+    graph.exports.insert(path.clone(), public_names.clone())
+    public_names
+}
+
+priv fn module_example(path: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let graph = Graph {}
+    let session = Session {}
+    let checker = Checker {}
+    let _ = load_file(mut graph, mut session.nodes, path, true)?
+    let program = expand_forms(mut session, graph.roots, mut graph.source_budget)?
+    let checked = check_nodes(mut checker, mut session.nodes, program, mut graph.source_budget)?
+    execute(mut session, checked.steps)?
+}
+
+test "module identities survive re-export, aliases and lexical shadowing" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/lib.lisp", "(export f) (define local 3) (define f [n] (+ n local))")?
+        std.sys.write_text("/wrapper.lisp", "(import \"./lib.lisp\" [f]) (export f)")?
+        std.sys.write_text("/app.lisp", """
+            (import "./lib.lisp" :as lib)
+            (import "./wrapper.lisp" [f])
+            (define local 5)
+            [(lib/f 2) (f local) (let [f 0] f)]
+            """)?
+        assert module_example("/app.lisp")? == "[5 8 0]"
+    }
+}
+
+test "private names, collisions and cyclic imports are diagnosed" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/p.lisp", "(define private-name 3) (define shared 2) (export shared)")?
+        std.sys.write_text("/app.lisp", "(import \"./p.lisp\" [private-name])")?
+        let private_result = try module_example("/app.lisp")
+        assert private_result is .Err(e) && e.message.contains("does not export private-name")
+        std.sys.write_text("/app.lisp", "(import \"./p.lisp\" [shared]) (define shared 1)")?
+        let collision = try module_example("/app.lisp")
+        assert collision is .Err(c) && c.message.contains("duplicate binding shared")
+        std.sys.write_text("/app.lisp", "(import \"./p.lisp\" [shared])")?
+        std.sys.write_text("/p.lisp", "(import \"./app.lisp\" [])")?
+        let cycle = try module_example("/app.lisp")
+        assert cycle is .Err(problem) && problem.message.contains("import cycle")
+    }
+}
+
+test "checked forms import their private result type and validate at the caller" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/lib.lisp", """
+            (export entity)
+            (type Result {:name Symbol :fields Type})
+            (form (entity name fields)
+              :types {:name Symbol :fields Type} :ir Result
+              {:name name :fields fields})
+            """)?
+        std.sys.write_text("/app.lisp", "(import \"./lib.lisp\" [entity]) (entity User {:age Int}) User")?
+        assert module_example("/app.lisp")? == "{:name User :fields {:age Int}}"
+        std.sys.write_text("/app.lisp", "(import \"./lib.lisp\" [entity])\n(entity User {:age Oops})")?
+        let invalid = try module_example("/app.lisp")
+        assert invalid is .Err(e) && e.message.starts_with("/app.lisp:2:20: unknown type Oops\n  expanded {\"name\":\"entity\",\"definition\":\"/lib.lisp:3:1\"")
+        std.sys.write_text("/app.lisp", "(entity User {:age Int})")?
+        let absent = try module_example("/app.lisp")
+        assert absent is .Err(problem) && problem.message.contains("unbound symbol entity")
+    }
+}

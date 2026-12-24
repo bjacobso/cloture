@@ -1,0 +1,10 @@
+{
+  "format": "forma-source/v1",
+  "entry": "/shop.lisp",
+  "preludes": ["/defaults.lisp"],
+  "files": [
+    {"path": "/defaults.lisp", "source": "(define base 10)"},
+    {"path": "/lib/math.lisp", "source": "(export twice) (define twice [x] (* x 2))"},
+    {"path": "/shop.lisp", "source": "(import \"./lib/math.lisp\" :as math)\n(define price [x] (+ base (math/twice x)))\n(price 4)"}
+  ]
+}

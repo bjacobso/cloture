@@ -1,0 +1,227 @@
+namespace forma
+
+// Versions belong to one evaluation. Handles are cheap to copy even when
+// captured in closures. The root owns the original vector or record; each
+// descendant owns only its edit. Older nodes never change.
+@derive(Copy)
+priv struct Snapshot {
+    head: u64
+    size: u64
+    record: bool
+    bytes: u64
+    temporary: u64
+}
+
+priv struct Version {
+    parent: u64
+    jump: u64
+    depth: u64
+    key: str
+    value: Value
+}
+
+pub fn flatten(pool: Vec<Version>, s: Snapshot) -> Value {
+    let edits: Vec<u64> = []
+    let cursor = s.head
+    while pool[cursor].depth > 0 {
+        edits.push(cursor)
+        cursor = pool[cursor].parent
+    }
+    if pool[cursor].value is .Record(base) {
+        let fields = base.clone()
+        for i in 0..edits.len() {
+            let edit = pool[edits[edits.len() - i - 1]]
+            fields.insert(edit.key.clone(), edit.value.clone())
+        }
+        return .Record(fields)
+    }
+    let values: Vec<Value> = []
+    if pool[cursor].value is .Vector(base) { values = base.clone() }
+    for i in 0..edits.len() {
+        values.push(pool[edits[edits.len() - i - 1]].value.clone())
+    }
+    .Vector(values)
+}
+
+// A skew-binary jump combines two equal spans and the new node. This keeps
+// appends constant-space while avoiding a scan for old vector elements.
+priv fn append_version(mut pool: Vec<Version>, parent: u64, key: str, value: Value) -> u64 {
+    let a = pool[parent].jump
+    let b = pool[a].jump
+    let depth = pool[parent].depth
+    let jump = if depth - pool[a].depth == pool[a].depth - pool[b].depth { b } else { parent }
+    let id = pool.len()
+    pool.push(Version { parent, jump, depth: depth + 1, key: key.clone(), value: value.clone() })
+    id
+}
+
+pub fn vector_at(pool: Vec<Version>, s: Snapshot, index: u64) -> view Value from { pool } {
+    let cursor = s.head
+    let remaining = s.size - index - 1
+    while remaining > 0 && pool[cursor].depth > 0 {
+        let jump = pool[cursor].jump
+        let span = pool[cursor].depth - pool[jump].depth
+        if span <= remaining { cursor = jump; remaining -= span }
+        else { cursor = pool[cursor].parent; remaining -= 1 }
+    }
+    if pool[cursor].depth == 0 && pool[cursor].value is .Vector(base) { return base[index] }
+    pool[cursor].value
+}
+
+pub fn record_at(pool: Vec<Version>, s: Snapshot, key: str) -> Option<view Value> from { pool } {
+    let cursor = s.head
+    while pool[cursor].depth > 0 {
+        if pool[cursor].key == key { return .Some(pool[cursor].value) }
+        cursor = pool[cursor].parent
+    }
+    if pool[cursor].value is .Record(base) { return base.get_view(key) }
+    .None
+}
+
+// Cache the legacy logical cost independently of physical sharing.
+priv fn footprint(value: Value, at: str) -> (u64, u64) fails { Problem } {
+    let max: u64 = 18446744073709551615
+    let meter = Budget { memory_bytes: max, temporary_bytes: max }
+    reserve_value(mut meter, value, at)?
+    (max - meter.memory_bytes, max - meter.temporary_bytes)
+}
+
+priv fn root_version(mut pool: Vec<Version>, move value: Value, at: str) -> Snapshot fails { Problem } {
+    let size = if value is .Vector(xs) { xs.len() } else if value is .Record(fields) { fields.len() }
+        else { fail problem_at(at, "expected a collection", .General) }
+    let (bytes, temporary) = footprint(value, at)?
+    let head = pool.len()
+    let record = value is .Record(_)
+    pool.push(Version { parent: head, jump: head, depth: 0, key: "", value })
+    Snapshot { head, size, record, bytes, temporary }
+}
+
+pub fn retain_local(mut budget: Budget, move value: Value, at: str) -> Value fails { Problem } {
+    retain_collection(mut budget.versions, value, at)?
+}
+
+pub fn edit_local(mut budget: Budget, original: Value, key: str, item: Value, at: str) -> Value fails { Problem } {
+    edit_version(mut budget.versions, original, key, item, at)?
+}
+
+pub fn clear_versions(mut budget: Budget) { budget.versions.clear() }
+
+priv fn retain_collection(mut pool: Vec<Version>, move value: Value, at: str) -> Value fails { Problem } {
+    if value is .Vector(_) || value is .Record(_) {
+        return .Snapshot(root_version(mut pool, value, at)?)
+    }
+    value
+}
+
+priv fn edit_version(mut pool: Vec<Version>, original: Value, key: str, item: Value, at: str) -> Value fails { Problem } {
+    let s = if original is .Snapshot(existing) { existing }
+        else { root_version(mut pool, original.clone(), at)? }
+    let (bytes, temporary) = footprint(item, at)?
+    if s.record {
+        if record_at(pool, s, key) is .Some(old) {
+            let (removed, scratch_bytes) = footprint(old, at)?
+            s.bytes -= removed
+            s.temporary -= scratch_bytes
+        } else {
+            s.size += 1
+            s.bytes += key.len()
+            s.temporary += 48
+        }
+    } else { s.size += 1 }
+    s.bytes += bytes
+    s.temporary += temporary
+    s.head = append_version(mut pool, s.head, key, item)
+    if s.record && pool[s.head].depth >= 32 { return flatten(pool, s) }
+    .Snapshot(s)
+}
+
+test "persistent vector forks store one edit each and preserve indexed access" {
+    let pool: Vec<Version> = []
+    let base = retain_collection(mut pool, .Vector([.Int(0), .Int(1)]), "test")?
+    let current = base.clone()
+    for i in 2..1026 {
+        current = edit_version(mut pool, current, "", .Int(i.to_i64()), "test")?
+    }
+    let fork = edit_version(mut pool, base, "", .Int(99), "test")?
+    assert pool.len() == 1026
+    assert fork is .Snapshot(f) && pool[f.head].parent == 0 && f.size == 3
+    let .Snapshot(s) = current else { assert false; return }
+    for i in 0..1026 {
+        assert vector_at(pool, s, i) is .Int(n) && n == i.to_i64()
+    }
+    assert render(detach(pool, fork)) == "[0 1 99]"
+    assert render(detach(pool, base)) == "[0 1]"
+}
+
+test "record version forks share their parent and survive compaction and closure escape" {
+    let pool: Vec<Version> = []
+    let base = retain_collection(mut pool, .Record(Map.new()), "test")?
+    let first = edit_version(mut pool, base, ":x", .Int(1), "test")?
+    let second = edit_version(mut pool, base, ":y", .Int(2), "test")?
+    assert first is .Snapshot(a) && second is .Snapshot(b) && pool[a.head].parent == pool[b.head].parent
+    let current = first.clone()
+    for i in 0..70 { current = edit_version(mut pool, current, ":x", .Int(i.to_i64()), "test")? }
+    assert render(detach(pool, current)) == "{:x 69}"
+    assert render(detach(pool, first)) == "{:x 1}"
+    let script = new_script()
+    let _ = load_script(mut script, "lib", """
+        (define read (let [r {:xs [1]} b (assoc r :xs (conj r.xs 2))]
+          (fn [] [r.xs b.xs])))
+        """)?
+    assert load_script(mut script, "next", "(read)")? == "[[1] [1 2]]"
+}
+
+// Never let an arena index escape to a saved definition, action or host.
+priv fn detach_fields(pool: Vec<Version>, fields: Map<str, Value>) -> Map<str, Value> {
+    let out: Map<str, Value> = Map.new()
+    for k in fields.keys_view() {
+        if fields.get_view(k) is .Some(v) { out.insert(k.clone(), detach(pool, v)) }
+    }
+    out
+}
+
+priv fn detach_items(pool: Vec<Version>, items: Vec<Value>) -> Vec<Value> {
+    let out: Vec<Value> = []
+    for item in items { out.push(detach(pool, item)) }
+    out
+}
+
+pub fn detach(pool: Vec<Version>, v: Value) -> Value {
+    match v {
+        .Snapshot(s) => detach(pool, flatten(pool, s)),
+        .Record(fields) => .Record(detach_fields(pool, fields)),
+        .Vector(items) => .Vector(detach_items(pool, items)),
+        .Tagged(t) => .Tagged(Tagged { key: t.key.clone(), family: t.family.clone(), values: detach_items(pool, t.values) }),
+        .Action(a) => .Action(Action { kind: a.kind.clone(), key: a.key.clone(), at: a.at.clone(),
+                                      args: detach_items(pool, a.args) }),
+        .Function(c) => .Function(Closure { params: c.params.clone(), rest: c.rest.clone(), body: c.body,
+                                           limit: c.limit, captured: detach_fields(pool, c.captured) }),
+        _ => v.clone()
+    }
+}
+
+pub fn finish_version(mut budget: Budget, move v: Value) -> Value {
+    if budget.versions.len() == 0 { return v }
+    let result = detach(budget.versions, v)
+    budget.versions.clear()
+    result
+}
+
+pub fn vector_length(v: Value, key: str, at: str) -> u64 fails { Problem } {
+    if v is .Snapshot(s) && !s.record { return s.size }
+    if v is .Vector(items) { return items.len() }
+    fail problem_at(at, "$key expects a vector", .General)
+}
+
+// Charge the same number of visits as the old element-copy loop. Stop at
+// every cooperative checkpoint, including when a limit cuts a block short.
+pub fn charge_prefix(mut budget: Budget, cancel: Atomic<bool>, at: str, count: u64) needs { Checkpoint } fails { Problem } {
+    let left = count
+    while left > 0 {
+        let block = if budget.steps % 1024 == 0 { 1024 } else { budget.steps % 1024 }
+        let n = if left < block { left } else { block }
+        if budget.steps > 0 { budget.steps -= n - 1 }
+        charge(mut budget, cancel, at)?
+        left -= n
+    }
+}

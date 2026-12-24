@@ -1,0 +1,203 @@
+namespace forma
+
+// One session per in-memory connection. Request IDs are stored as encoded
+// JSON so numeric IDs and string IDs remain distinct in replies.
+@derive(Copy)
+pub struct McpSession { priv phase: u64 = 0 }
+pub enum McpId { Number(i64), Text(str) }
+pub struct McpCall {
+    priv id: str = "null"
+    pub entry: str = ""
+    pub args: Vec<Data> = []
+    pub packet: RpcPacket = RpcPacket { json: "", events: [] }
+}
+
+priv fn mcp_keys(obj: std.json.Cursor, allowed: Vec<str>) -> bool fails { std.json.Bad } {
+    let fields = obj
+    let seen: Set<str> = Set.new()
+    while fields.next_field()? is .Some(field) {
+        let key = std.json.key_str(field.key_raw)?
+        if !allowed.contains(key) || !seen.insert(key.clone()) { return false }
+    }
+    true
+}
+
+priv fn mcp_visible(tool: McpTool, grants: Vec<str>) -> bool {
+    for need in tool.signature.child(tool.args.len()).child(2).parts() {
+        if !grants.contains(need.tag()) { return false }
+    }
+    true
+}
+
+priv fn mcp_arguments(tool: McpTool, params: std.json.Cursor) -> Vec<Data> fails { Problem, std.json.Bad } {
+    let args: Vec<Data> = []
+    if params.get_field("arguments")? is .Some(obj) {
+        rpc_fields(obj, tool.args)?
+        for i in 0..tool.args.len() {
+            args.push(decode_json_data(tool.signature.child(i), obj.field(tool.args[i])?, 0)?)
+        }
+    }
+    if args.len() != tool.args.len() { fail Problem { message: "missing arguments" } }
+    args
+}
+
+priv fn mcp_id(doc: std.json.Cursor) -> str fails { std.json.Bad } {
+    let .Some(id) = doc.get_field("id")? else { return "" }
+    let number = try id.as_i64()
+    if number is .Ok(n) { return "$n" }
+    std.json.encode(id.as_str()?)
+}
+
+// An asynchronous transport can receive cancellation while the application
+// owns the session. Only the active call's flag is shared with that reader.
+priv fn cancellation_matches(text: str, active: McpId) -> bool fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let scan = std.json.Cursor.new(bytes)
+    scan.skip_value()?
+    if !scan.at_end() { return false }
+    let doc = std.json.Cursor.new(bytes)
+    if !mcp_keys(doc, ["jsonrpc","method","params"])? || mcp_string(doc, "jsonrpc")? != "2.0" ||
+       mcp_string(doc, "method")? != "notifications/cancelled" { return false }
+    let params = doc.field("params")?
+    if !mcp_keys(params, ["requestId","reason","_meta"])? { return false }
+    if params.get_field("reason")? is .Some(reason) { let _ = reason.as_str()? }
+    let id = params.field("requestId")?
+    match active {
+        .Number(n) => id.as_i64()? == n,
+        .Text(s) => id.as_str()? == s
+    }
+}
+
+pub fn cancel_mcp(text: str, active: McpId, cancel: Atomic<bool>, mut limits: Budget) -> bool fails { Problem } {
+    if text.len() > 1048576 { fail Problem { message: "MCP message exceeds 1 MiB" } }
+    scratch(mut limits.temporary_bytes, text.len(), 32, "MCP", "MCP cancellation")?
+    let matches: Option<bool> = try cancellation_matches(text, active)
+    if !(matches ?? false) { return false }
+    cancel.store(true, std.sync.Ordering.Release)
+    true
+}
+
+priv fn mcp_error(id: str, code: i64, message: str, mut limits: Budget) -> McpCall fails { Problem } {
+    if id.is_empty() { return McpCall {} }
+    let w = Writer {}
+    put(mut w, mut limits, "MCP", "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":$code,\"message\":\"$message\"}}")?
+    McpCall { packet: RpcPacket { json: w.text, events: [] } }
+}
+
+priv fn mcp_initialize(doc: std.json.Cursor) -> bool fails { std.json.Bad } {
+    let params = doc.field("params")?
+    if !mcp_keys(params, ["protocolVersion", "clientInfo", "capabilities", "_meta"])? { return false }
+    let _ = params.field("protocolVersion")?.as_str()?
+    let info = params.field("clientInfo")?
+    let _ = info.field("name")?.as_str()?
+    let _ = info.field("version")?.as_str()?
+    let caps = params.field("capabilities")?
+    let _ = caps.next_field()?
+    true
+}
+
+priv fn mcp_string(doc: std.json.Cursor, key: str) -> str fails { std.json.Bad } {
+    doc.field(key)?.as_str()?
+}
+
+priv fn mcp_dispatch(tools: Vec<McpTool>, mut session: McpSession, doc: std.json.Cursor, grants: Vec<str>,
+                     mut limits: Budget, cancel: Atomic<bool>) -> McpCall fails { Problem } {
+    let valid: Option<bool> = try mcp_keys(doc, ["jsonrpc","method","id","params"])
+    let version: Option<str> = try mcp_string(doc, "jsonrpc")
+    let method: Option<str> = try mcp_string(doc, "method")
+    let parsed: Option<str> = try mcp_id(doc)
+    if !(valid ?? false) || (version ?? "") != "2.0" || !method.is_some() || !parsed.is_some() {
+        return mcp_error("null", -32600, "Invalid Request", mut limits)?
+    }
+    let id = parsed ?? ""
+    let op = method ?? ""
+    if id.is_empty() {
+        if op == "notifications/initialized" && session.phase == 1 {
+            let input = try doc.field("params")
+            if input is .Ok(params) {
+                let valid_params: Option<bool> = try mcp_keys(params, ["_meta"])
+                if !(valid_params ?? false) { return McpCall {} }
+            }
+            poll_cancel(cancel, "MCP")?
+            session.phase = 2
+        }
+        return McpCall {}
+    }
+    let w = Writer {}
+    let prefix = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":"
+    if op == "initialize" && session.phase == 0 {
+        let checked: Option<bool> = try mcp_initialize(doc)
+        if !(checked ?? false) { return mcp_error(id, -32602, "Invalid params", mut limits)? }
+        put(mut w, mut limits, "MCP", "$prefix{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"Forma\",\"version\":\"2\"}}}")?
+    } else if op == "ping" {
+        put(mut w, mut limits, "MCP", "$prefix{}}")?
+    } else if session.phase != 2 || op == "initialize" {
+        return mcp_error(id, -32002, "Invalid initialization state", mut limits)?
+    } else if op == "tools/list" {
+        let input = try doc.field("params")
+        if input is .Ok(params) {
+            let check: Option<bool> = try mcp_keys(params, ["_meta"])
+            if !(check ?? false) { return mcp_error(id, -32602, "Invalid params", mut limits)? }
+        }
+        put(mut w, mut limits, "MCP", "$prefix{\"tools\":[")?
+        let first = true
+        for tool in tools {
+            poll_cancel(cancel, "MCP")?
+            if !mcp_visible(tool, grants) { continue }
+            if !first { put(mut w, mut limits, "MCP", ",")? }
+            put(mut w, mut limits, "MCP", tool.schema)?
+            first = false
+        }
+        put(mut w, mut limits, "MCP", "]}}")?
+    } else if op == "tools/call" {
+        let input = try doc.field("params")
+        let .Ok(params) = input else { return mcp_error(id, -32602, "Invalid params", mut limits)? }
+        let checked: Option<bool> = try mcp_keys(params, ["name","arguments","_meta"])
+        let name: Option<str> = try mcp_string(params, "name")
+        if !(checked ?? false) { return mcp_error(id, -32602, "Invalid params", mut limits)? }
+        for tool in tools {
+            if tool.name != (name ?? "") || !mcp_visible(tool, grants) { continue }
+            let decoded: Option<Vec<Data>> = try mcp_arguments(tool, params)
+            let .Some(args) = decoded else { return mcp_error(id, -32602, "Invalid arguments", mut limits)? }
+            poll_cancel(cancel, "MCP")?
+            return McpCall { id, entry: tool.entry.clone(), args }
+        }
+        return mcp_error(id, -32602, "Unknown or unavailable tool", mut limits)?
+    } else { return mcp_error(id, -32601, "Method not found", mut limits)? }
+    poll_cancel(cancel, "MCP")?
+    if op == "initialize" { session.phase = 1 }
+    McpCall { packet: RpcPacket { json: w.text, events: [] } }
+}
+
+pub fn prepare_mcp(tools: Vec<McpTool>, mut session: McpSession, text: str, grants: Vec<str>,
+                   mut limits: Budget, cancel: Atomic<bool>) -> McpCall fails { Problem } {
+    poll_cancel(cancel, "MCP")?
+    if text.len() > 1048576 { fail Problem { message: "MCP message exceeds 1 MiB" } }
+    scratch(mut limits.temporary_bytes, text.len(), 32, "MCP", "MCP decoding")?
+    let bytes = std.bytes.of_str(text)
+    let scan = std.json.Cursor.new(bytes)
+    let valid = try scan.skip_value()
+    if valid is .Err(_) || !scan.at_end() { return mcp_error("null", -32700, "Parse error", mut limits)? }
+    mcp_dispatch(tools, mut session, std.json.Cursor.new(bytes), grants, mut limits, cancel)?
+}
+
+pub fn finish_mcp(call: McpCall, result: Invocation, mut limits: Budget, cancel: Atomic<bool>) -> RpcPacket fails { Problem } {
+    poll_cancel(cancel, "MCP")?
+    let content = Writer { external: false }
+    let failed = !result.error.is_empty()
+    if failed {
+        put(mut content, mut limits, "MCP", "{\"failure\":{\"name\":")?
+        json_string(mut content, mut limits, result.error)?
+        put(mut content, mut limits, "MCP", ",\"payload\":")?
+    } else { put(mut content, mut limits, "MCP", "{\"success\":")? }
+    wire_json(mut content, mut limits, from_data(result.value)?, Map.new())?
+    put(mut content, mut limits, "MCP", if failed { "}}" } else { "}" })?
+    let w = Writer {}
+    put(mut w, mut limits, "MCP", "{\"jsonrpc\":\"2.0\",\"id\":${call.id},\"result\":{\"isError\":$failed,\"content\":[{\"type\":\"text\",\"text\":")?
+    json_string(mut w, mut limits, content.text)?
+    put(mut w, mut limits, "MCP", "}],\"structuredContent\":")?
+    put(mut w, mut limits, "MCP", content.text)?
+    put(mut w, mut limits, "MCP", "}}")?
+    poll_cancel(cancel, "MCP")?
+    RpcPacket { json: w.text, events: result.events.clone() }
+}

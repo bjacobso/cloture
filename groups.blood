@@ -1,0 +1,122 @@
+namespace forma.checker
+
+// The evaluator still needs the entire forward-reference span for closure
+// visibility. Only strongly connected definitions share inference variables.
+@derive(Copy)
+priv struct Edge { to: u64, next: u64 }
+priv struct Edges { heads: Map<u64, u64> = Map.new(), links: Vec<Edge> = [] }
+
+priv fn connect(mut graph: Edges, source: u64, target: u64) {
+    let next = graph.heads.lookup(source) ?? 0
+    graph.links.push(Edge { to: target, next })
+    graph.heads.insert(source, graph.links.len())
+}
+
+priv fn dependencies(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, source: u64, positions: Map<str,u64>,
+                     mut uses: Edges, mut callers: Edges) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    check_charge(mut solver, n.at)?
+    if n.children.len() == 0 {
+        if positions.lookup(n.text) is .Some(target) {
+            forma.scratch(mut solver.temporary, 1, 80, n.at, "recursive dependencies")?
+            connect(mut uses, source, target)
+            connect(mut callers, target, source)
+        }
+        return
+    }
+    if forma.form_head(nodes, id) == "quote" { return }
+    for child in n.children { dependencies(mut solver, nodes, child, source, positions, mut uses, mut callers)? }
+}
+
+// Iterative postorder keeps long chains off the native call stack.
+priv fn finish_order(mut solver: forma.Solver, graph: Edges, root: u64, mut seen: Set<u64>,
+                     mut order: Vec<u64>, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let stack: Vec<Edge> = [Edge { to: root, next: 0 }]
+    while stack.len() > 0 {
+        check_charge(mut solver, at)?
+        let .Some(frame) = stack.try_remove(stack.len() - 1) else { break }
+        if frame.next == 1 { order.push(frame.to); continue }
+        if !seen.insert(frame.to) { continue }
+        stack.push(Edge { to: frame.to, next: 1 })
+        let i = graph.heads.lookup(frame.to) ?? 0
+        while i > 0 {
+            let edge = graph.links[i - 1]
+            stack.push(Edge { to: edge.to, next: 0 })
+            i = edge.next
+        }
+    }
+}
+
+priv fn check_group(mut checker: forma.Checker, nodes: Vec<forma.Node>, steps: Vec<forma.Step>,
+                    start: u64, end: u64, mut lines: Vec<str>) needs { forma.Checkpoint } fails { forma.Problem } {
+    let site = nodes[steps[start].id].at
+    forma.scratch(mut checker.solver.temporary, end - start, 256, site, "recursive dependencies")?
+    let positions: Map<str,u64> = Map.new()
+    let uses = Edges {}
+    let callers = Edges {}
+    for i in start..end {
+        if steps[i].item is .Signature { continue }
+        let name = nodes[nodes[steps[i].id].children[1]]
+        if steps[i].annotation is .Some(id) && nodes[nodes[id].children[1]].text != name.text {
+            fail forma.problem_at(nodes[steps[i].id].at, "signature and definition names differ", .General)
+        }
+        if positions.contains(name.text) || checker.env.contains(name.text) {
+            fail forma.problem_at(name.at, "duplicate definition ${name.text}", .General)
+        }
+        // A written signature is a closed hypothesis. Calls instantiate
+        // its variables and predicates independently, so only unsigned
+        // definitions need edges in the monomorphic dependency graph.
+        if steps[i].annotation is .Some(annotation) {
+            let spec = nodes[annotation].children[2]
+            let rhs = nodes[steps[i].id].children[2]
+            let declared = annotation_type(mut checker.solver, nodes, spec, rhs, .None)?
+            let scheme = generalize(mut checker.solver, Map.new(), declared, name.at)?
+            capture_rows(mut checker.solver, mut scheme, 0, false)?
+            checker.env.insert(name.text.clone(), scheme)
+        } else { positions.insert(name.text.clone(), i) }
+    }
+    for i in start..end {
+        if steps[i].item is .Signature || steps[i].annotation.is_some() { continue }
+        let rhs = nodes[steps[i].id].children[2]
+        dependencies(mut checker.solver, nodes, nodes[rhs].children[2], i, positions, mut uses, mut callers)?
+    }
+    let seen: Set<u64> = Set.new()
+    let order: Vec<u64> = []
+    for i in start..end {
+        if steps[i].item is .Signature || steps[i].annotation.is_some() { continue }
+        if !seen.contains(i) { finish_order(mut checker.solver, callers, i, mut seen, mut order, site)? }
+    }
+    let assigned: Set<u64> = Set.new()
+    for offset in 0..order.len() {
+        let root = order[order.len() - 1 - offset]
+        if assigned.contains(root) { continue }
+        let members: Vec<u64> = []
+        finish_order(mut checker.solver, uses, root, mut assigned, mut members, site)?
+        members.sort()
+        let component: Vec<forma.Step> = []
+        for i in members { component.push(steps[i].clone()) }
+        check_component(mut checker, nodes, component)?
+    }
+    for i in start..end {
+        if steps[i].item is .Signature { continue }
+        let n = nodes[steps[i].id]
+        let key = nodes[n.children[1]].text
+        if steps[i].annotation is .Some(annotation) {
+            // Verify each hypothesis rigidly, including the predicates
+            // incurred at its recursive calls, before the submission commits.
+            let rhs = n.children[2]
+            let spec = nodes[annotation].children[2]
+            let actual = infer_definition(mut checker.solver, nodes, checker.env, rhs, steps[i].annotation)?
+            let declared = ascribed(mut checker.solver, nodes, spec, rhs, actual)?
+            let scheme = generalize(mut checker.solver, Map.new(), declared, n.at)?
+            capture_rows(mut checker.solver, mut scheme, 0, false)?
+            checker.solver.inferred.insert(steps[i].id, scheme.body.clone())
+            checker.env.insert(key.clone(), scheme)
+        }
+        if key.starts_with("M#") || key.starts_with("F#") { continue }
+        if checker.env.get_view(key) is .Some(scheme) {
+            let text = constrained_signature(mut checker.solver, scheme.body, scheme.obligations, n.at)?
+            lines.push("$key : $text")
+        }
+    }
+}

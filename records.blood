@@ -1,0 +1,88 @@
+namespace forma.checker
+
+// Record parts consist of Field(key, value) entries followed by an optional
+// row variable. A solved tail can itself be a Record, so flatten before matching.
+pub fn field_ty(move key: forma.Ty, move value: forma.Ty) -> forma.Ty {
+    forma.Ty.Field([key, value])
+}
+
+pub fn row(move fields: Vec<forma.Ty>, tail: Option<forma.Ty>) -> forma.Ty {
+    if tail is .Some(t) { fields.push(t.clone()) }
+    forma.Ty.Record(fields)
+}
+
+pub struct Fields {
+    entries: Map<str, forma.Ty> = Map.new()
+    tail: Option<forma.Ty> = .None
+}
+
+pub fn fields_of(mut solver: forma.Solver, record: forma.Ty, at: str) -> Fields needs { forma.Checkpoint } fails { forma.Problem } {
+    let result = Fields {}
+    let current = root(mut solver, record, at)?
+    while current is .Record(_) {
+        let next: Option<forma.Ty> = .None
+        for part in current.parts() {
+            solver_charge(mut solver, at)?
+            let item = root(mut solver, part, at)?
+            if item is .Field(_) {
+                let key = root(mut solver, item.child(0), at)?
+                if !key.tag().starts_with(":") {
+                    fail forma.problem_at(at, "field needs a known keyword", .General)
+                }
+                if result.entries.contains(key.tag()) { fail forma.problem_at(at, "duplicate field ${key.tag()}", .General) }
+                forma.scratch(mut solver.temporary, 1, 48, at, "row flattening")?
+                result.entries.insert(key.tag().clone(), item.child(1).to_owned())
+            } else { next = .Some(item) }
+        }
+        let .Some(rest) = next else { return result }
+        current = rest
+    }
+    if !(current is .Variable(_)) { fail forma.problem_at(at, "expected a record row", .General) }
+    result.tail = .Some(current)
+    result
+}
+
+priv fn difference(mut solver: forma.Solver, left: Fields, right: Fields, at: str) -> Vec<forma.Ty> needs { forma.Checkpoint } fails { forma.Problem } {
+    let missing: Vec<forma.Ty> = []
+    for key in left.entries.keys_view() {
+        solver_charge(mut solver, at)?
+        if !right.entries.contains(key) {
+            forma.scratch(mut solver.temporary, 1, 32, at, "row comparison")?
+            if left.entries.lookup(key) is .Some(t) { missing.push(field_ty(atom(key), t)) }
+        }
+    }
+    missing
+}
+
+priv fn unify_records(mut solver: forma.Solver, a: forma.Ty, b: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let left = fields_of(mut solver, a, at)?
+    let right = fields_of(mut solver, b, at)?
+    let needed = difference(mut solver, left, right, at)?
+    let extra = difference(mut solver, right, left, at)?
+    if needed.len() > 0 && right.tail.is_none() {
+        fail forma.problem_at(at, "missing field ${needed[0].child(0).tag()}", .General)
+    }
+    if extra.len() > 0 && left.tail.is_none() {
+        fail forma.problem_at(at, "unexpected field ${extra[0].child(0).tag()}", .General)
+    }
+    for key in left.entries.keys_view() {
+        solver_charge(mut solver, at)?
+        if left.entries.lookup(key) is .Some(x) {
+            if right.entries.lookup(key) is .Some(y) { unify(mut solver, x, y, at)? }
+        }
+    }
+    if left.tail is .Some(x) {
+        if right.tail is .Some(y) {
+            if needed.len() == 0 && extra.len() == 0 {
+                unify(mut solver, x, y, at)?
+                return
+            }
+            if x.index() == y.index() { fail forma.problem_at(at, "inconsistent record row", .General) }
+            let shared = fresh(mut solver)
+            unify(mut solver, x, row(extra, .Some(shared.clone())), at)?
+            unify(mut solver, y, row(needed, .Some(shared)), at)?
+        } else { unify(mut solver, x, row(extra, .None), at)? }
+    } else if right.tail is .Some(y) {
+        unify(mut solver, y, row(needed, .None), at)?
+    }
+}

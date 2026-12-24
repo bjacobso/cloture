@@ -1,0 +1,282 @@
+namespace forma
+
+// Plain HTTP/1.1 on loopback. One request per connection, one active
+// connection per listener. Only the trusted entry point supplies policy.
+pub struct SocketConfig {
+    pub port: u16 = 0
+    pub timeout_ms: u64 = 10000
+    pub max_body: u64 = 1048576
+    pub max_response: u64 = 1048576
+    pub backlog: i32 = 16
+    pub policy_data: str = ""
+}
+
+priv struct SocketError { status: u64 }
+priv struct SocketInput {
+    bytes: std.bytes.Bytes = std.bytes.Bytes.new()
+    pos: u64 = 0
+    deadline: u64
+}
+
+priv fn socket_wait(mut poll: std.sys.Poller, deadline: u64)
+    needs { std.sys.Poll, std.sys.Clock } fails { SocketError } {
+    let events: Vec<std.sys.PollEvent> = []
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= deadline { fail SocketError { status: 408 } }
+        let ready = try std.sys.Poll.wait(mut poll, mut events, .Some(deadline - now))
+        let .Ok(n) = ready else { fail SocketError { status: 400 } }
+        if n > 0 { return }
+    }
+}
+
+priv fn socket_fill(fd: std.os.Fd, mut poll: std.sys.Poller, mut input: SocketInput)
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Net } fails { SocketError } {
+    if input.pos < input.bytes.len() { return }
+    input.bytes.clear()
+    input.pos = 0
+    while true {
+        socket_wait(mut poll, input.deadline)?
+        let read = try std.sys.Net.recv_upto(fd, mut input.bytes, 8192)
+        if read is .Err(e) && e.kind is .WouldBlock { continue }
+        if read is .Ok(n) && n > 0 { return }
+        fail SocketError { status: 400 }
+    }
+}
+
+priv fn socket_line(fd: std.os.Fd, mut poll: std.sys.Poller, mut input: SocketInput, mut remaining: u64)
+    -> str needs { std.sys.Poll, std.sys.Clock, std.sys.Net } fails { SocketError } {
+    let bytes = std.bytes.Bytes.new()
+    let cr = false
+    while true {
+        if remaining == 0 { fail SocketError { status: 431 } }
+        socket_fill(fd, mut poll, mut input)?
+        let b = input.bytes.byte(input.pos)
+        input.pos += 1
+        remaining -= 1
+        if cr {
+            if b != '\n' { fail SocketError { status: 400 } }
+            let .Ok(text) = try bytes.to_str_ascii() else { fail SocketError { status: 400 } }
+            return text
+        }
+        if b == '\r' { cr = true; continue }
+        if (b < 32 && b != 9) || b > 126 { fail SocketError { status: 400 } }
+        bytes.push_byte(b)
+    }
+    ""
+}
+
+priv fn socket_send(fd: std.os.Fd, mut poll: std.sys.Poller, deadline: u64, text: str)
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { SocketError } {
+    let token = std.sys.Token { raw: 1 }
+    let changed = try std.sys.Poll.modify_fd(mut poll, fd.borrow(), token, std.sys.Interest.of(.Writable))
+    if changed.is_err() { fail SocketError { status: 500 } }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(text)
+    let pos: u64 = 0
+    while pos < bytes.len() {
+        socket_wait(mut poll, deadline)?
+        let sent = try std.sys.Net.send_from(fd, bytes, pos)
+        if sent is .Err(e) && e.kind is .WouldBlock { continue }
+        let .Ok(n) = sent else { fail SocketError { status: 500 } }
+        if n == 0 { fail SocketError { status: 500 } }
+        pos += n
+    }
+    let back = try std.sys.Poll.modify_fd(mut poll, fd.borrow(), token, std.sys.Interest.of(.Readable))
+    if back.is_err() { fail SocketError { status: 500 } }
+}
+
+priv fn socket_length(s: str, hex: bool, limit: u64) -> u64 fails { SocketError } {
+    if s.is_empty() { fail SocketError { status: 400 } }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let digit = if c >= '0' && c <= '9' { c - '0' }
+            else if hex && c >= 'a' && c <= 'f' { c - 'a' + 10 }
+            else if hex && c >= 'A' && c <= 'F' { c - 'A' + 10 }
+            else { fail SocketError { status: 400 } }
+        n = n * (if hex { 16 } else { 10 }) + digit.to_u64()
+        if n > limit { fail SocketError { status: 413 } }
+    }
+    n
+}
+
+priv fn socket_body(fd: std.os.Fd, mut poll: std.sys.Poller, mut input: SocketInput,
+                    length: u64, chunked: bool, limit: u64) -> str
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { SocketError } {
+    let body = std.bytes.Bytes.new()
+    let framing: u64 = 65536
+    while true {
+        let size = length
+        if chunked {
+            let line = socket_line(fd, mut poll, mut input, mut framing)?
+            size = socket_length(line, true, limit - body.len())?
+        }
+        let end = body.len() + size
+        while body.len() < end {
+            socket_fill(fd, mut poll, mut input)?
+            let count = input.bytes.len() - input.pos
+            if count > end - body.len() { count = end - body.len() }
+            body.push_bytes(input.bytes.view_range(input.pos, input.pos + count))
+            input.pos += count
+        }
+        if !chunked { break }
+        if !socket_line(fd, mut poll, mut input, mut framing)?.is_empty() { fail SocketError { status: 400 } }
+        if size == 0 { break }
+    }
+    if input.pos != input.bytes.len() { fail SocketError { status: 400 } }
+    let .Ok(text) = try body.into_str() else { fail SocketError { status: 400 } }
+    text
+}
+
+priv fn socket_token(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { continue }
+        if !"!#$%&'*+-.^_`|~".contains(s[i..i+1]) { return false }
+    }
+    true
+}
+
+priv struct AuthorizedRequest { request: HttpRequest, grants: Vec<str> }
+
+priv fn socket_request(fd: std.os.Fd, mut poll: std.sys.Poller, deadline: u64, config: SocketConfig,
+                       authorize: fn(str,str,str,str) -> Option<Vec<str>>) -> AuthorizedRequest
+    needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { SocketError } {
+    let input = SocketInput { deadline }
+    let remaining: u64 = 16384
+    let line = socket_line(fd, mut poll, mut input, mut remaining)?
+    let parts = std.text.split(line, " ")
+    if parts.len() != 3 || !socket_token(parts[0]) || !parts[1].starts_with("/") || parts[2] != "HTTP/1.1" ||
+        parts[1].contains("\t") { fail SocketError { status: 400 } }
+    if parts[1].len() > 8192 { fail SocketError { status: 414 } }
+    let fields: Map<str,str> = Map.new()
+    let count: u64 = 0
+    while true {
+        let field = socket_line(fd, mut poll, mut input, mut remaining)?
+        if field.is_empty() { break }
+        count += 1
+        if count > 64 { fail SocketError { status: 431 } }
+        let pair = std.text.splitn(field, ":", 2)
+        if pair.len() != 2 || !socket_token(pair[0]) { fail SocketError { status: 400 } }
+        let key = std.text.lower(pair[0])
+        if fields.contains(key) && (key == "authorization" || key == "content-type" || key == "host" ||
+            key == "expect" || key == "content-length" || key == "transfer-encoding" || key == "content-encoding") {
+            fail SocketError { status: 400 }
+        }
+        fields.insert(key, std.text.trim(pair[1]).clone())
+    }
+    if (fields.lookup("host") ?? "").is_empty() { fail SocketError { status: 400 } }
+    let chunked = fields.contains("transfer-encoding")
+    if chunked && fields.contains("content-length") { fail SocketError { status: 400 } }
+    if fields.contains("content-encoding") || (chunked && std.text.lower(fields.lookup("transfer-encoding") ?? "") != "chunked") {
+        fail SocketError { status: 415 }
+    }
+    let expect = std.text.lower(fields.lookup("expect") ?? "")
+    if !expect.is_empty() && expect != "100-continue" { fail SocketError { status: 417 } }
+    let length = socket_length(fields.lookup("content-length") ?? "0", false, config.max_body)?
+    let allowed = authorize(parts[0], parts[1], fields.lookup("authorization") ?? "", config.policy_data)
+    let .Some(grants) = allowed else { fail SocketError { status: 403 } }
+    if grants.len() > 256 { fail SocketError { status: 403 } }
+    for key in grants {
+        if key.is_empty() || key.len() > 256 { fail SocketError { status: 403 } }
+    }
+    if !expect.is_empty() { socket_send(fd, mut poll, deadline, "HTTP/1.1 100 Continue\r\n\r\n")? }
+    let body = socket_body(fd, mut poll, mut input, length, chunked, config.max_body)?
+    AuthorizedRequest { request: HttpRequest { method: parts[0].clone(), target: parts[1].clone(),
+                        content_type: fields.lookup("content-type") ?? "", body }, grants }
+}
+
+// After the single request is consumed, EOF, errors and pipelined data
+// all terminate the connection. Join this watcher before closing its fd.
+priv fn socket_watch(fd: std.os.Fd, deadline: u64, done: Atomic<bool>, cancel: Atomic<bool>)
+    needs { std.sys.Poll, std.sys.Clock } {
+    let .Ok(poll) = try std.sys.Poll.open() else { cancel.store(true, std.sync.Ordering.Release); return }
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    let registered = try std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))
+    if registered.is_err() { cancel.store(true, std.sync.Ordering.Release); return }
+    let events: Vec<std.sys.PollEvent> = []
+    while !done.load(std.sync.Ordering.Acquire) {
+        let now = std.sys.Clock.now()
+        if now >= deadline { break }
+        let wait = deadline - now
+        if wait > 1000000 { wait = 1000000 }
+        let ready = try std.sys.Poll.wait(mut poll, mut events, .Some(wait))
+        if !(ready is .Ok(0)) { break }
+    }
+    if !done.load(std.sync.Ordering.Acquire) { cancel.store(true, std.sync.Ordering.Release) }
+}
+
+priv fn socket_dispatch(fd: std.os.Fd, app: forma.app.App, call: AuthorizedRequest, provider: fn() -> HostMode,
+                        limits: Budget, deadline: u64) -> HttpResponse
+    needs { std.sys.Clock, std.sys.Poll, std.tasks.Tasks } fails { SocketError } {
+    if std.sys.Clock.now() >= deadline { fail SocketError { status: 408 } }
+    let cancel = Atomic.new<bool>(false)
+    let done = Atomic.new<bool>(false)
+    let budget = limits.clone()
+    let result = scope {
+        let watch = fork { socket_watch(fd, deadline, done, cancel) }
+        let response = try forma.app.http_cancel(app, call.request, call.grants, provider(), mut budget, cancel)
+        done.store(true, std.sync.Ordering.Release)
+        std.tasks.Task.join_ok(move watch)
+        response
+    }
+    if cancel.load(std.sync.Ordering.Acquire) || std.sys.Clock.now() >= deadline { fail SocketError { status: 408 } }
+    let .Ok(reply) = result else { fail SocketError { status: 500 } }
+    reply
+}
+
+priv fn socket_handle(fd: std.os.Fd, app: forma.app.App, config: SocketConfig, provider: fn() -> HostMode, limits: Budget,
+                      authorize: fn(str,str,str,str) -> Option<Vec<str>>)
+    needs { std.sys.Poll, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    let deadline = std.sys.Clock.now() + config.timeout_ms * 1000000
+    std.sys.Net.set_nonblocking(fd, true)?
+    let poll = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poll) }
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    let status: u64 = 500
+    let body = ""
+    let parsed = try socket_request(fd, mut poll, deadline, config, authorize)
+    if parsed is .Err(e) { status = e.status }
+    if parsed is .Ok(call) {
+        let response = try socket_dispatch(fd, app, call, provider, limits, deadline)
+        if response is .Err(e) { status = e.status }
+        if response is .Ok(reply) && reply.body.len() <= config.max_response {
+            status = reply.status
+            body = reply.body.clone()
+        }
+    }
+    if body.is_empty() { body = "{\"status\":$status}" }
+    let head = "HTTP/1.1 $status Response\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
+    let _ = try socket_send(fd, mut poll, deadline, "$head$body")
+    // Closing with unread input can reset the connection and discard a
+    // rejection. Finish the response, then discard at most one header's
+    // worth of already queued bytes without waiting on the peer.
+    let _ = try std.sys.Net.shutdown_write(fd)
+    if status >= 400 {
+        let discard = std.bytes.Bytes.new()
+        let _ = try std.sys.Net.recv_upto(fd, mut discard, 16384)
+    }
+}
+
+pub fn serve_http(config: SocketConfig, authorize: fn(str,str,str,str) -> Option<Vec<str>>, provider: fn() -> HostMode,
+                  limits: Budget) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    fails { std.sys.IoError } {
+    if std.tasks.Tasks.width() < 2 || config.timeout_ms == 0 || config.timeout_ms > 300000 || config.backlog < 1 || config.backlog > 1024 ||
+        config.max_body == 0 || config.max_body > 1048576 || config.max_response == 0 || config.max_response > 1048576 {
+        return 2
+    }
+    let startup = Budget {}
+    let .Ok(app) = try forma.app.load(mut startup) else { return 1 }
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(config.port), std.sys.ListenOptions { backlog: config.backlog })?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    std.sys.Stdio.write_out("http://127.0.0.1:$port\n")?
+    while true {
+        let client = std.sys.Net.accept(listener)?
+        let _ = try socket_handle(client, app, config, provider, limits, authorize)
+        std.sys.Net.close_quiet(move client)
+    }
+    0
+}

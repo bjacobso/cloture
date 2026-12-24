@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run from the repository root after building ./forma.
+set -eu
+if [ "$#" -lt 2 ]; then
+  echo 'usage: scripts/build-native OUTPUT [PRELUDE ...] PROGRAM' >&2
+  exit 2
+fi
+case "$1" in
+  /*) out=$1 ;;
+  *) out=$PWD/$1 ;;
+esac
+shift
+if [ -e "$out" ] || [ -L "$out" ]; then
+  echo "refusing to overwrite $out" >&2
+  exit 1
+fi
+compiler=${BLOOD:-blood}
+case "$compiler" in
+  /*) ;;
+  */*) compiler=$PWD/$compiler ;;
+esac
+dir=$(mktemp -d "${TMPDIR:-/tmp}/forma-native.XXXXXXXX")
+trap 'rm -rf "$dir"' EXIT
+"$compiler" new "$dir/compiled" --name compiled >/dev/null
+./forma emit-blood "$@" > "$dir/compiled/main.blood"
+cd "$dir/compiled"
+"$compiler" build -o "$out"

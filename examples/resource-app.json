@@ -1,0 +1,9 @@
+{
+  "format": "forma-app/v1",
+  "preludes": ["aot-host.lisp"],
+  "program": "users-app.lisp",
+  "entries": [{"name": "version", "grants": []}],
+  "resources": [
+    {"path": "/about.txt", "source": "assets/about.txt", "contentType": "text/plain"}
+  ]
+}

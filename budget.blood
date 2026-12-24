@@ -1,0 +1,337 @@
+namespace forma
+
+pub fn syntax_budget(steps: u64, bytes: u64, site: str) -> Budget {
+    Budget { steps, depth: 32, requests: 0, memory_bytes: bytes,
+             temporary_bytes: bytes, syntax_site: site.clone() }
+}
+
+// A host owns both the remaining allowances and the cancellation flag.
+// Neither is captured in a closure or copied into a transactional Script.
+pub struct Budget {
+    priv versions: Vec<Version> = []
+    // Set only for the isolated evaluator used by compute.
+    priv syntax_site: str = ""
+    // Runtime state for scoped acquisition and cleanup. Leave false on
+    // entry. Blood requires public fields for external Budget literals.
+    pub masked: bool = false
+    pub parse_nodes: u64 = 100000
+    pub parse_depth: u64 = 128
+    pub lower_steps: u64 = 1000000
+    pub expand_steps: u64 = 1000000
+    pub check_steps: u64 = 1000000
+    pub solver_steps: u64 = 1000000
+    pub steps: u64 = 1000000
+    pub requests: u64 = 10000
+    pub depth: u64 = 128
+    pub memory_bytes: u64 = 67108864
+    pub temporary_bytes: u64 = 67108864
+    pub output_bytes: u64 = 1048576
+}
+
+priv fn env_limit(key: str, fallback: u64) -> u64 needs { std.sys.Env } fails { Problem } {
+    let .Some(text) = std.sys.Env.var(key) else { return fallback }
+    let value: Option<u64> = try std.num.parse_u64(text)
+    let .Some(n) = value else { fail Problem { message: "$key requires an unsigned integer" } }
+    n
+}
+
+priv fn cli_budget() -> Budget needs { std.sys.Env } fails { Problem } {
+    let defaults = Budget {}
+    let depth = env_limit("FORMA_DEPTH", defaults.depth)?
+    if depth > 128 { fail Problem { message: "FORMA_DEPTH cannot exceed 128" } }
+    let parse_depth = env_limit("FORMA_PARSE_DEPTH", defaults.parse_depth)?
+    if parse_depth > 128 { fail Problem { message: "FORMA_PARSE_DEPTH cannot exceed 128" } }
+    Budget { steps: env_limit("FORMA_STEPS", defaults.steps)?,
+             parse_nodes: env_limit("FORMA_PARSE_NODES", defaults.parse_nodes)?, parse_depth,
+             lower_steps: env_limit("FORMA_LOWER_STEPS", defaults.lower_steps)?,
+             expand_steps: env_limit("FORMA_EXPAND_STEPS", defaults.expand_steps)?,
+             check_steps: env_limit("FORMA_CHECK_STEPS", defaults.check_steps)?,
+             solver_steps: env_limit("FORMA_SOLVER_STEPS", defaults.solver_steps)?,
+             memory_bytes: env_limit("FORMA_MEMORY_BYTES", defaults.memory_bytes)?,
+             temporary_bytes: env_limit("FORMA_TEMPORARY_BYTES", defaults.temporary_bytes)?,
+             output_bytes: env_limit("FORMA_OUTPUT_BYTES", defaults.output_bytes)?,
+             requests: env_limit("FORMA_REQUESTS", defaults.requests)?, depth }
+}
+
+pub fn poll_cancel(cancel: Atomic<bool>, at: str) fails { Problem } {
+    if cancel.load(std.sync.Ordering.Acquire) { fail problem_at(at, "execution cancelled", .Cancelled) }
+}
+
+pub fn charge(mut budget: Budget, cancel: Atomic<bool>, at: str) needs { Checkpoint } fails { Problem } {
+    poll_cancel(cancel, at)?
+    if budget.steps == 0 { fail problem_at(at, "execution step budget exhausted", .Budget) }
+    budget.steps -= 1
+    if budget.steps % 1024 == 0 && !budget.masked && Checkpoint.cancelled() {
+        fail problem_at(at, "execution cancelled", .Cancelled)
+    }
+}
+
+test "reader counts quote expansion, nesting and nodes across failed submissions" {
+    let cancel = Atomic.new<bool>(false)
+    let budget = Budget { parse_nodes: 3, parse_depth: 1, check_steps: 0 }
+    assert evaluate_with_budget("app", "; comment\n'x", mut budget, cancel)? == "x"
+    assert budget.parse_nodes == 0
+    let empty = try evaluate_with_budget("app", "x", mut budget, cancel)
+    assert empty is .Err(e) && e.message == "app:1:1: parser node budget exhausted"
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(define base 40)")?
+    let short = Budget { parse_nodes: 5 }
+    let stopped = try load_script_with_budget(mut s, "app", "(define x 2) [x]", mut short, cancel)
+    assert stopped is .Err(e) && e.message == "app:1:15: parser node budget exhausted"
+    assert short.parse_nodes == 0 && short.check_steps == 1000000
+    s.limits = Budget { parse_depth: 1 }
+    let deep = try load_script(mut s, "app", "(define x 2) [[x]]")
+    assert deep is .Err(e) && e.message.contains("nesting limit")
+    assert load_script(mut s, "app", "(define x 2) (+ base x)")? == "42"
+}
+
+test "checker exhaustion after staging a definition preserves the last committed session" {
+    let s = new_script()
+    let cancel = Atomic.new<bool>(false)
+    let _ = load_script(mut s, "lib", "(define base 40)")?
+    let short = Budget { check_steps: 7 }
+    let stopped = try load_script_with_budget(mut s, "app", "(define x 2) x", mut short, cancel)
+    assert stopped is .Err(e) && e.message == "app:1:14: checker step budget exhausted"
+    assert short.check_steps == 0 && short.steps == 1000000
+    assert !s.checker.env.contains("x") && !s.session.globals.contains("x")
+    assert load_script(mut s, "app", "(define x 2) (+ base x)")? == "42"
+    let exact = Budget { check_steps: 4, parse_nodes: 1 }
+    assert load_script_with_budget(mut s, "exact", "1", mut exact, cancel)? == "1"
+    assert exact.check_steps == 0 && exact.parse_nodes == 0
+}
+
+test "lowering and expansion charge exact work and preserve failed transaction costs" {
+    let s = new_script()
+    let cancel = Atomic.new<bool>(false)
+    let exact = Budget { lower_steps: 2, expand_steps: 1 }
+    assert load_script_with_budget(mut s, "app", "42", mut exact, cancel)? == "42"
+    assert exact.lower_steps == 0 && exact.expand_steps == 0
+    let lower = Budget { lower_steps: 1 }
+    let stopped = try load_script_with_budget(mut s, "app", "42", mut lower, cancel)
+    assert stopped is .Err(e) && e.message == "app:1:1: lowering step budget exhausted"
+    assert lower.lower_steps == 0 && lower.expand_steps == 1000000
+    let source = "(macro (twice x) `[~x ~x]) (define pair (twice 2)) pair"
+    let short = Budget { expand_steps: 12 }
+    let failed = try load_script_with_budget(mut s, "lib", source, mut short, cancel)
+    assert failed is .Err(e) && e.message.contains("macro expansion step budget exhausted")
+    assert short.expand_steps == 0 && short.check_steps == 1000000 && short.steps == 1000000
+    assert !s.session.macros.contains("twice") && !s.checker.env.contains("pair")
+    assert load_script(mut s, "retry", source)? == "[2 2]"
+}
+
+test "prelude and entry share compiler allowances across project retries" {
+    let files: Map<str, str> = Map.new()
+    files.insert("/lib", "(define x 2)")
+    files.insert("/app", "x")
+    let p = Project { sources: files, entry: "/app", preludes: ["/lib"] }
+    let s = new_script()
+    let cancel = Atomic.new<bool>(false)
+    let short = Budget { parse_nodes: 4 }
+    let parse = try load_project_with_budget(mut s, p, mut short, cancel)
+    assert parse is .Err(e) && e.message == "/app:1:1: parser node budget exhausted"
+    assert short.parse_nodes == 0
+    let staging = Budget { temporary_bytes: 1000 }
+    let staged = try load_project_with_budget(mut s, p, mut staging, cancel)
+    assert staged is .Err(e) && e.message.contains("/app:") && e.message.contains("temporary allocation")
+    assert staging.temporary_bytes < 100
+    let lower = Budget { lower_steps: 8 }
+    let lowered = try load_project_with_budget(mut s, p, mut lower, cancel)
+    assert lowered is .Err(e) && e.message == "/app:1:1: lowering step budget exhausted"
+    assert lower.lower_steps == 0
+    let expand = Budget { expand_steps: 1 }
+    let expanded = try load_project_with_budget(mut s, p, mut expand, cancel)
+    assert expanded is .Err(e) && e.message == "/app:1:1: macro expansion step budget exhausted"
+    assert expand.expand_steps == 0
+    let solving = Budget { solver_steps: 5 }
+    let solved = try load_project_with_budget(mut s, p, mut solving, cancel)
+    assert solved is .Err(e) && e.message == "/app:1:1: solver step budget exhausted"
+    assert solving.solver_steps == 0 && solving.steps == 1000000
+    s.limits = Budget { check_steps: 7 }
+    let check = try load_project(mut s, p)
+    assert check is .Err(e) && e.message == "/app:1:1: checker step budget exhausted"
+    s.limits = Budget { parse_nodes: 5, lower_steps: 10, expand_steps: 2 }
+    assert load_project(mut s, p)? == "2"
+}
+
+test "solver exhaustion rolls back a checked definition and keeps work spent" {
+    let s = new_script()
+    let cancel = Atomic.new<bool>(false)
+    let _ = load_script(mut s, "lib", "(define echo [x] x)")?
+    let source = "(define staged 42)\n(echo staged)"
+    let short = Budget { solver_steps: 5 }
+    let failed = try load_script_with_budget(mut s, "app", source, mut short, cancel)
+    assert failed is .Err(e) && e.message == "app:2:2: solver step budget exhausted"
+    assert short.solver_steps == 0 && short.check_steps > 0 && short.steps == 1000000
+    assert !s.checker.env.contains("staged") && !s.session.globals.contains("staged")
+    assert load_script(mut s, "retry", source)? == "42"
+    let exact = Budget { solver_steps: 4, check_steps: 4 }
+    assert load_script_with_budget(mut s, "exact", "42", mut exact, cancel)? == "42"
+    assert exact.solver_steps == 0 && exact.check_steps == 0
+}
+
+test "structural work bounds links, row scans, substitution and diagnostic expansion" {
+    let solver = Solver { work: 2, remaining: 100, temporary: 4096 }
+    let a = forma.checker.fresh(mut solver)
+    let b = forma.checker.fresh(mut solver)
+    solver.links.insert(a.index(), b.clone())
+    solver.links.insert(b.index(), forma.checker.atom("Int"))
+    let record = forma.checker.row([forma.checker.field_ty(forma.checker.atom(":x"), a.clone())], .None)
+    provide { LocalCheckpoint } {
+        let chain = try forma.checker.root(mut solver, a, "chain")
+        assert chain is .Err(e) && e.message == "chain: solver step budget exhausted"
+        solver.work = 3
+        assert forma.checker.root(mut solver, a, "chain")?.tag() == "Int" && solver.work == 0
+        solver.work = 3
+        let fields = try forma.checker.fields_of(mut solver, record, "row")
+        assert fields is .Err(e) && e.message == "row: solver step budget exhausted"
+        solver.work = 2
+        let replaced = try forma.checker.substitute(mut solver, record, Map.new(), "scheme")
+        assert replaced is .Err(e) && e.message == "scheme: solver step budget exhausted"
+        solver.work = 5
+        let mismatch = try forma.checker.unify(mut solver, record, forma.checker.atom("Int"), "diagnostic")
+        assert mismatch is .Err(e) && e.message == "diagnostic: solver step budget exhausted"
+        assert solver.work == 0 && solver.remaining == 99
+    }
+}
+
+test "host service validation consumes checker work before dispatch and during replay" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (service Lookup (: read (-> Int (Effect Int))))
+        (define fetch [id] (Lookup.read id))
+        """)?
+    let cancel = Atomic.new<bool>(false)
+    let grants: Vec<str> = ["Lookup.read"]
+    let short = Budget { check_steps: 3 }
+    let blocked = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Controlled(stop_after_first), mut short, cancel)
+    assert blocked is .Err(e) && e.message.contains("lib:") && e.message.contains("checker step budget exhausted")
+    assert short.check_steps == 0 && !cancel.load(std.sync.Ordering.Acquire)
+    let saved = invoke_script(s, "fetch", [.Int(1)], grants, .Record(fixture_read))?
+    let measured = Budget {}
+    let _ = invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(saved.events.clone()), mut measured, cancel)?
+    // Validating the scalar service argument and reply needs two roots each.
+    let before = Budget { solver_steps: 1000000 - measured.solver_steps - 4 }
+    let denied = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Controlled(stop_after_first), mut before, cancel)
+    assert denied is .Err(e) && e.message.contains("lib:") && e.message.contains("solver step budget exhausted")
+    assert before.solver_steps == 0 && !cancel.load(std.sync.Ordering.Acquire)
+    let after = Budget { solver_steps: 1000000 - measured.solver_steps - 1 }
+    let incomplete = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(saved.events.clone()), mut after, cancel)
+    assert incomplete is .Err(e) && e.message.contains("solver step budget exhausted")
+    assert after.solver_steps == 0
+    let late = Budget { check_steps: 5 }
+    let replay = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(saved.events.clone()), mut late, cancel)
+    assert replay is .Err(e) && e.message.contains("checker step budget exhausted")
+    let retry = invoke_script(s, "fetch", [.Int(1)], grants, .Replay(saved.events.clone()))?
+    assert retry.value is .Int(n) && n == 41
+}
+
+test "step accounting spans definitions and branches and failed loads roll back" {
+    let script = new_script()
+    let cancel = Atomic.new<bool>(false)
+    let exact = Budget { steps: 3 }
+    assert load_script_with_budget(mut script, "app", "(if true 42 (quot 1 0))", mut exact, cancel)? == "42"
+    assert exact.steps == 0
+    let short = Budget { steps: 4 }
+    let bad = try load_script_with_budget(mut script, "bad", "(define x 2) (+ x 1)", mut short, cancel)
+    assert bad is .Err(e) && e.message == "bad:1:19: execution step budget exhausted"
+    assert short.steps == 0
+    assert load_script(mut script, "retry", "(define x 4) x")? == "4"
+    let cancelled = Atomic.new<bool>(true)
+    let fresh = Budget { steps: 8 }
+    let dynamic = try evaluate_with_budget("dynamic", "(quot 1 0)", mut fresh, cancelled)
+    assert dynamic is .Err(e) && e.message == "dynamic: execution cancelled"
+    let stopped = try load_script_with_budget(mut script, "abort", "(define y 5)", mut fresh, cancelled)
+    assert stopped is .Err(e) && e.message.contains("execution cancelled")
+    assert fresh.steps == 8
+    assert load_script(mut script, "retry", "(define y 6) (+ x y)")? == "10"
+}
+
+test "host limits reset per call and bound optimized recursion and collection callbacks" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (define loop [x] (if (= x 0) 0 (loop (- x 1))))
+        (define total [xs] (reduce + 0 xs))
+        """)?
+    s.limits = Budget { steps: 8 }
+    let exhausted = try call_script(s, "loop", [.Int(20)])
+    assert exhausted is .Err(e) && e.message.contains("step budget exhausted")
+    assert call_script(s, "loop", [.Int(0)])? is .Int(n) && n == 0
+    let large = try call_script(s, "total", [.Vector([.Int(1), .Int(2), .Int(3)])])
+    assert large is .Err(e) && e.message.contains("step budget exhausted")
+    assert call_script(s, "total", [.Vector([.Int(5)])])? is .Int(n) && n == 5
+    s.limits = Budget { depth: 2 }
+    let deep = try call_script(s, "loop", [.Int(3)])
+    assert deep is .Err(e) && e.message.contains("evaluation depth limit")
+    s.limits = Budget {}
+    assert call_script(s, "loop", [.Int(3)])? is .Int(n) && n == 0
+}
+
+test "a project shares its budget with preludes and local run-effect providers" {
+    let s = new_script()
+    let files: Map<str, str> = Map.new()
+    files.insert("/lib", "(define base 3)")
+    files.insert("/main", """
+        (service Store (: read (-> Int (Effect Int))))
+        (run-effect (provide {:Store.read (fn [x] (+ x 1))} (Store.read base)))
+        """)
+    let p = Project { sources: files, entry: "/main", preludes: ["/lib"] }
+    let cancel = Atomic.new<bool>(false)
+    let tiny = Budget { steps: 2 }
+    let early = try load_project_with_budget(mut s, p, mut tiny, cancel)
+    assert early is .Err(e) && e.message.contains("/main:1:1: execution step budget exhausted")
+    let denied = Budget { requests: 0 }
+    let late = try load_project_with_budget(mut s, p, mut denied, cancel)
+    assert late is .Err(e) && e.message.contains("service request budget exhausted")
+    let allowed = Budget { requests: 1 }
+    assert load_project_with_budget(mut s, p, mut allowed, cancel)? == "4"
+    assert allowed.requests == 0
+}
+
+priv fn stop_after_first(key: str, arguments: Vec<Data>, cancel: Atomic<bool>) -> Reply {
+    if key == "Lookup.read" && arguments.len() == 1 { cancel.store(true, std.sync.Ordering.Release) }
+    .Success(.Int(41))
+}
+
+test "service cancellation and exhaustion stop continuations and replay without poisoning the session" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (error Missing {:id Int})
+        (service Lookup (: read (-> Int (Effect Int [Missing]))))
+        (define fetch [id]
+          (catch (do! [n (Lookup.read id)] (Lookup.read n))
+                 (Missing err) (succeed 0)))
+        """)?
+    let grants: Vec<str> = ["Lookup.read"]
+    let cancel = Atomic.new<bool>(false)
+    let budget = Budget { requests: 2 }
+    let aborted = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Controlled(stop_after_first), mut budget, cancel)
+    assert aborted is .Err(e) && e.message.contains("lib:") && e.message.contains("execution cancelled")
+    assert cancel.load(std.sync.Ordering.Acquire) && budget.requests == 1
+    let ready = Atomic.new<bool>(false)
+    let denied = Budget { requests: 0 }
+    let blocked = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Controlled(stop_after_first), mut denied, ready)
+    assert blocked is .Err(e) && e.message.contains("service request budget exhausted")
+    assert !ready.load(std.sync.Ordering.Acquire)
+    let live = invoke_script(s, "fetch", [.Int(1)], grants, .Record(fixture_read))?
+    assert live.events.len() == 2
+    let short = Budget { requests: 1 }
+    let replay = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(live.events.clone()), mut short, ready)
+    assert replay is .Err(e) && e.message.contains("service request budget exhausted")
+    assert short.requests == 0
+    let exact = Budget { requests: 2 }
+    let good = invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(live.events.clone()), mut exact, ready)?
+    assert good.value is .Int(n) && n == 41 && exact.requests == 0
+    let one_less = Budget { steps: 1000000 - exact.steps - 1 }
+    let exhausted = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(live.events.clone()), mut one_less, ready)
+    assert exhausted is .Err(e) && e.message.contains("step budget exhausted")
+}

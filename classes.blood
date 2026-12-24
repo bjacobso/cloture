@@ -1,0 +1,635 @@
+namespace forma
+
+// Class parameters are selected by method arguments. Keep the bound on
+// the type variable through aliasing and generalization. Runtime dispatch
+// uses the same designated argument, including when passed higher-order.
+pub struct Method {
+    owner: str
+    key: str
+    arity: u64
+    index: u64
+    nested: bool
+    spec: u64
+    additional: Vec<u64> = []
+}
+
+pub struct ClassDef {
+    label: str
+    parameter: str
+    higher: bool
+    parents: Vec<str>
+    methods: Vec<Method>
+    instances: Set<str> = Set.new()
+    rules: Map<str, InstanceRule> = Map.new()
+    variable: u64 = 0
+    additional: Vec<str> = []
+    variables: Vec<u64> = []
+}
+
+// Variables are numbered by first occurrence across the entire head.
+// The outer targets alone are available to erased runtime dispatch.
+pub struct Prerequisite { label: str, indices: Vec<u64> }
+pub struct InstanceRule {
+    targets: Vec<str>
+    patterns: Vec<Ty>
+    predicates: Vec<Prerequisite>
+}
+pub struct Instance { owner: str, target: str, rule: InstanceRule, bodies: Map<str, u64> }
+
+namespace forma.checker
+
+pub fn parse_class(nodes: Vec<forma.Node>, id: u64) -> forma.ClassDef fails { forma.Problem } {
+    let xs = nodes[id].children
+    let at = nodes[id].at
+    if xs.len() < 3 || nodes[xs[1]].text != "(" || nodes[xs[1]].children.len() < 2 {
+        fail forma.problem_at(at, "expected class parameters", .General)
+    }
+    let header = nodes[xs[1]].children
+    let label = forma.name(nodes[header[0]])?
+    let param = nodes[header[1]]
+    let higher = param.text == "("
+    let parameter = if higher {
+        if param.children.len() != 3 || nodes[param.children[1]].text != ":" ||
+            forma.form_head(nodes, param.children[2]) != "->" {
+            fail forma.problem_at(param.at, "expected a unary type constructor", .General)
+        }
+        let kind = nodes[param.children[2]].children
+        if kind.len() != 3 || nodes[kind[1]].text != "*" || nodes[kind[2]].text != "*" {
+            fail forma.problem_at(param.at, "expected a unary type constructor", .General)
+        }
+        forma.name(nodes[param.children[0]])?
+    } else { forma.name(param)? }
+    let parents: Vec<str> = []
+    let additional: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let _ = seen.insert(parameter.clone())
+    for i in 2..header.len() {
+        let p = forma.name(nodes[header[i]])?
+        if higher || !seen.insert(p.clone()) || p.byte(0) < 'a' || p.byte(0) > 'z' {
+            fail forma.problem_at(at, "expected distinct value parameters", .General)
+        }
+        additional.push(p)
+    }
+    let start: u64 = 2
+    if nodes[xs[2]].text == ":extends" {
+        if additional.len() > 0 { fail forma.problem_at(at, "multi-parameter superclass unsupported", .General) }
+        if xs.len() < 5 || nodes[xs[3]].text != "[" { fail forma.problem_at(at, "expected superclass list", .General) }
+        for parent in nodes[xs[3]].children {
+            let p = nodes[parent]
+            if p.text != "(" || p.children.len() != 2 || nodes[p.children[1]].text != parameter {
+                fail forma.problem_at(p.at, "expected superclass on $parameter", .General)
+            }
+            parents.push(forma.name(nodes[p.children[0]])?)
+        }
+        start = 4
+    }
+    let methods: Vec<forma.Method> = []
+    for i in start..xs.len() {
+        let decl = nodes[xs[i]]
+        let parts = decl.children
+        if !forma.signature_head(forma.form_head(nodes, xs[i])) || parts.len() != 3 || forma.form_head(nodes, parts[2]) != "->" {
+            fail forma.problem_at(decl.at, "expected a method signature", .General)
+        }
+        let key = forma.name(nodes[parts[1]])?
+        let sig = nodes[parts[2]].children
+        if sig.len() < 3 { fail forma.problem_at(decl.at, "method needs a dispatch argument", .General) }
+        let index = sig.len()
+        let nested = false
+        for j in 1..sig.len() - 1 {
+            let arg = nodes[sig[j]]
+            if (!higher && arg.text == parameter) || (higher && forma.form_head(nodes, sig[j]) == parameter) {
+                index = j - 1
+                break
+            }
+            if !higher && additional.len() == 0 && arg.children.len() == 2 &&
+                (forma.form_head(nodes, sig[j]) == "Vector" || forma.form_head(nodes, sig[j]) == "List") &&
+                nodes[arg.children[1]].text == parameter {
+                index = j - 1
+                nested = true
+                break
+            }
+        }
+        if index == sig.len() { fail forma.problem_at(decl.at, "no dispatch argument for $parameter", .General) }
+        let indices: Vec<u64> = []
+        for p in additional {
+            let pos = sig.len()
+            for j in 1..sig.len() - 1 {
+                if nodes[sig[j]].text == p { pos = j - 1; break }
+            }
+            if pos == sig.len() || nested { fail forma.problem_at(decl.at, "expected direct dispatch arguments for all parameters", .General) }
+            indices.push(pos)
+        }
+        methods.push(forma.Method { owner: label.clone(), key, arity: sig.len() - 2, index, nested, spec: parts[2], additional: indices })
+    }
+    forma.ClassDef { label, parameter, higher, parents, methods, additional }
+}
+
+priv fn head_pattern(nodes: Vec<forma.Node>, id: u64, mut names: Map<str, u64>) -> forma.Ty fails { forma.Problem } {
+    let n = nodes[id]
+    let applied = n.text == "("
+    if applied && n.children.len() < 2 { fail forma.problem_at(n.at, "invalid instance pattern", .General) }
+    let raw = if applied { forma.name(nodes[n.children[0]])? } else { forma.name(n)? }
+    if raw.byte(0) >= 'a' && raw.byte(0) <= 'z' {
+        if applied { fail forma.problem_at(n.at, "invalid instance pattern", .General) }
+        let index = names.lookup(raw) ?? names.len()
+        names.insert(raw, index)
+        return forma.Ty.Instance(index)
+    }
+    let tag = if raw == "Str" { "String" } else if raw == "List" { "Vector" } else { raw.clone() }
+    let parts: Vec<forma.Ty> = []
+    if applied {
+        for i in 1..n.children.len() { parts.push(head_pattern(nodes, n.children[i], mut names)?) }
+    }
+    // Bare family names are constructor arguments; applied patterns must
+    // share the same structural head as the inferred argument type.
+    if applied { return type_from_name(tag, parts) }
+    atom(tag)
+}
+
+pub fn parse_instance(nodes: Vec<forma.Node>, id: u64) -> forma.Instance fails { forma.Problem } {
+    let xs = nodes[id].children
+    let at = nodes[id].at
+    if xs.len() < 3 || nodes[xs[1]].text != "(" || nodes[xs[1]].children.len() < 2 {
+        fail forma.problem_at(at, "expected (instance (Class Type) definitions ...)", .General)
+    }
+    let header = nodes[xs[1]].children
+    let owner = forma.name(nodes[header[0]])?
+    let targets: Vec<str> = []
+    let patterns: Vec<forma.Ty> = []
+    let names: Map<str, u64> = Map.new()
+    for i in 1..header.len() {
+        let pattern = head_pattern(nodes, header[i], mut names)?
+        targets.push(if pattern is .Instance(_) { "*" } else { pattern.tag().clone() })
+        patterns.push(pattern)
+    }
+    let target = std.text.join(targets, " ")
+    let start: u64 = 2
+    let predicates: Vec<forma.Prerequisite> = []
+    if nodes[xs[2]].text == ":where" {
+        if xs.len() < 5 || nodes[xs[3]].text != "[" { fail forma.problem_at(at, "expected instance constraints", .General) }
+        for constraint in nodes[xs[3]].children {
+            let clause = nodes[constraint]
+            if clause.text != "(" || clause.children.len() < 2 {
+                fail forma.problem_at(clause.at, "expected instance prerequisite", .General)
+            }
+            let indices: Vec<u64> = []
+            for j in 1..clause.children.len() {
+                let arg = nodes[clause.children[j]]
+                if arg.text == "(" {
+                    fail forma.problem_at(arg.at, "invalid instance prerequisite: expected a head variable", .General)
+                }
+                let .Some(pos) = names.lookup(arg.text) else {
+                    fail forma.problem_at(arg.at, "ambiguous instance variable ${arg.text}", .General)
+                }
+                indices.push(pos)
+            }
+            predicates.push(forma.Prerequisite { label: forma.name(nodes[clause.children[0]])?, indices })
+        }
+        start = 4
+    }
+    let bodies: Map<str, u64> = Map.new()
+    for i in start..xs.len() {
+        let decl = nodes[xs[i]]
+        if forma.form_head(nodes, xs[i]) != "define" || decl.children.len() != 3 {
+            fail forma.problem_at(decl.at, "expected a method definition", .General)
+        }
+        let key = forma.name(nodes[decl.children[1]])?
+        if bodies.contains(key) { fail forma.problem_at(decl.at, "duplicate method $key", .General) }
+        bodies.insert(key, decl.children[2])
+    }
+    forma.Instance { owner, target, rule: forma.InstanceRule { targets, patterns, predicates }, bodies }
+}
+
+priv fn evidence_key(p: forma.Prerequisite) -> str {
+    let key = p.label.clone()
+    for i in p.indices { key.push(" 'instance:$i") }
+    key
+}
+
+// A constructor test on an unknown element must wait for evidence. Making
+// up the missing structure here could grow recursive constraints forever.
+priv fn match_head(mut solver: forma.Solver, pattern: forma.Ty, arg: forma.Ty, mut bindings: Map<u64, forma.Ty>,
+                   label: str, at: str) -> Option<u64> needs { forma.Checkpoint } fails { forma.Problem } {
+    let actual = root(mut solver, arg, at)?
+    if pattern is .Instance(_) {
+        if bindings.lookup(pattern.index()) is .Some(other) { unify(mut solver, other, actual, at)? }
+        else {
+            forma.scratch(mut solver.temporary, 1, 48, at, "instance binding")?
+            bindings.insert(pattern.index(), actual)
+        }
+        return .None
+    }
+    if actual is .Variable(_) { return .Some(actual.index()) }
+    if actual.tag() != pattern.tag() || actual.arity() != pattern.arity() {
+        let got = signature(mut solver, actual, at)?
+        fail forma.problem_at(at, "no instance for $label: expected ${pattern.tag()}, got $got", .General)
+    }
+    let pending: Option<u64> = .None
+    for i in 0..pattern.arity() {
+        let waiting = match_head(mut solver, pattern.child(i), actual.child(i), mut bindings, label, at)?
+        if pending is .None { pending = waiting }
+    }
+    pending
+}
+
+priv fn defer_instance(mut solver: forma.Solver, id: u64, predicate: forma.Ty, at: str) fails { forma.Problem } {
+    let pending = solver.tuples.lookup(id) ?? []
+    forma.scratch(mut solver.temporary, predicate.arity(), 32, at, "class constraint")?
+    pending.push(predicate.clone())
+    solver.tuples.insert(id, pending)
+}
+
+priv fn solve_rule(mut solver: forma.Solver, rule: forma.InstanceRule, predicate: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let bindings: Map<u64, forma.Ty> = Map.new()
+    let pending: Option<u64> = .None
+    for i in 0..predicate.arity() {
+        let waiting = match_head(mut solver, rule.patterns[i], predicate.child(i), mut bindings, predicate.tag(), at)?
+        if pending is .None { pending = waiting }
+    }
+    if pending is .Some(id) {
+        // A repeated variable later in the head may have just resolved
+        // the blocked position. Never enqueue against a stale link.
+        if solver.links.contains(id) { require_tuple(mut solver, predicate, at)? }
+        else { defer_instance(mut solver, id, predicate, at)? }
+        return
+    }
+    for p in rule.predicates {
+        forma.scratch(mut solver.temporary, p.indices.len(), 32, at, "instance prerequisite")?
+        let parts: Vec<forma.Ty> = []
+        for index in p.indices {
+            let .Some(part) = bindings.lookup(index) else { fail forma.problem_at(at, "ambiguous instance variable", .General) }
+            parts.push(part)
+        }
+        require_tuple(mut solver, forma.Ty.Predicate(p.label.clone(), parts), at)?
+    }
+}
+
+// Keep the entire ordered constraint on the first unresolved argument.
+// Linking that variable rechecks the tuple, never its projections alone.
+priv fn require_tuple(mut solver: forma.Solver, predicate: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let args: Vec<str> = []
+    let rigid = false
+    for part in predicate.parts() {
+        let t = root(mut solver, part, at)?
+        if t is .Variable(_) {
+            defer_instance(mut solver, t.index(), predicate, at)?
+            return
+        }
+        if t is .Instance(_) { rigid = true }
+        args.push(t.tag().clone())
+    }
+    let target = std.text.join(args, " ")
+    if rigid && solver.evidence.contains("${predicate.tag()} $target") { return }
+    let .Some(c) = solver.classes.lookup(predicate.tag()) else { fail forma.problem_at(at, "unknown typeclass ${predicate.tag()}", .General) }
+    for key in c.rules.keys_view() {
+        solver_charge(mut solver, at)?
+        if c.rules.lookup(key) is .Some(rule) && forma.compatible_heads(rule.targets, args) {
+            solve_rule(mut solver, rule, predicate, at)?
+            return
+        }
+    }
+    if rigid { fail forma.problem_at(at, "missing instance constraint ${predicate.tag()}", .General) }
+    if c.instances.contains(target) { return }
+    fail forma.problem_at(at, "no instance for ${predicate.tag()} $target", .General)
+}
+
+// A constraint can remain open only when its variables are accessible to
+// the caller or have been quantified on a local or published scheme. In
+// particular, an empty vector cannot silently discharge a prerequisite.
+pub fn settle_instances(mut solver: forma.Solver, visible: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    if solver.tuples.len() > 0 {
+        let open: Set<u64> = Set.new()
+        let body = resolved(mut solver, visible, at)?
+        variables(mut solver, body, mut open, at)?
+        forma.scratch(mut solver.temporary, solver.tuples.len(), 8, at, "pending instances")?
+        let keys: Vec<u64> = []
+        for id in solver.tuples.keys_view() { keys.push(id) }
+        for id in keys {
+            if solver.tuples.remove(id) is .Some(pending) {
+                for p in pending {
+                    let normalized = resolved(mut solver, p, at)?
+                    let mentioned: Set<u64> = Set.new()
+                    variables(mut solver, normalized, mut mentioned, at)?
+                    for variable in mentioned.items_view() {
+                        if !open.contains(variable) && !solver.generalized.contains(variable) {
+                            fail forma.problem_at(at, "ambiguous instance constraint ${p.tag()}", .General)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    solver.generalized = Set.new()
+}
+
+priv fn constrain(mut solver: forma.Solver, label: str, t: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    if t is .Variable(_) {
+        let names = solver.bounds.lookup(t.index()) ?? []
+        for existing in names {
+            solver_charge(mut solver, at)?
+            if existing == label { return }
+        }
+        names.push(label.clone())
+        solver.bounds.insert(t.index(), names)
+        return
+    }
+    let .Some(def) = solver.classes.lookup(label) else { fail forma.problem_at(at, "unknown typeclass $label", .General) }
+    if t is .Instance(_) {
+        if solver.evidence.contains("$label ${t.tag()}") { return }
+        fail forma.problem_at(at, "missing instance constraint $label", .General)
+    }
+    if def.rules.lookup(t.tag()) is .Some(rule) {
+        solve_rule(mut solver, rule, forma.Ty.Predicate(label.clone(), [t.clone()]), at)?
+        return
+    }
+    // Like Forma v1, an interface with no implementations can be checked
+    // before linking. Executing an unresolved call always reports an error.
+    if def.instances.len() > 0 && !def.instances.contains(t.tag()) {
+        let text = signature(mut solver, t, at)?
+        fail forma.problem_at(at, "no instance for $label $text", .General)
+    }
+}
+
+priv fn register_class(mut checker: forma.Checker, nodes: Vec<forma.Node>, def: forma.ClassDef, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    if checker.solver.classes.contains(def.label) { fail forma.problem_at(at, "duplicate typeclass ${def.label}", .General) }
+    for parent in def.parents {
+        solver_charge(mut checker.solver, at)?
+        if !checker.solver.classes.contains(parent) { fail forma.problem_at(at, "unknown typeclass $parent", .General) }
+        if checker.solver.classes.get_view(parent) is .Some(c) && c.additional.len() > 0 {
+            fail forma.problem_at(at, "expected unary superclass $parent", .General)
+        }
+    }
+    let parameter = fresh(mut checker.solver)
+    let saved = def.clone()
+    saved.variable = parameter.index()
+    let params: Vec<forma.Ty> = [parameter.clone()]
+    for p in def.additional {
+        let v = fresh(mut checker.solver)
+        saved.variables.push(v.index())
+        params.push(v)
+    }
+    checker.solver.classes.insert(def.label.clone(), saved)
+    if def.additional.len() == 0 { constrain(mut checker.solver, def.label, parameter, at)? }
+    else { require_tuple(mut checker.solver, forma.Ty.Predicate(def.label.clone(), params.clone()), at)? }
+    for method in def.methods {
+        if checker.env.contains(method.key) { fail forma.problem_at(at, "duplicate method ${method.key}", .General) }
+        let names: Set<str> = Set.new()
+        type_parameters(mut checker.solver, nodes, method.spec, mut names)?
+        let vars: Map<str, forma.Ty> = Map.new()
+        for key in names.items_view() { vars.insert(key.clone(), fresh(mut checker.solver)) }
+        vars.insert(def.parameter.clone(), parameter.clone())
+        for i in 0..def.additional.len() { vars.insert(def.additional[i].clone(), params[i + 1].clone()) }
+        let t = read_type(mut checker.solver, nodes, method.spec, vars)?
+        let scheme = generalize(mut checker.solver, checker.env, t, nodes[method.spec].at)?
+        checker.env.insert(method.key.clone(), scheme)
+    }
+}
+
+priv fn validate_head(mut solver: forma.Solver, pattern: forma.Ty, higher: bool, mut occurrences: Map<u64, u64>,
+                      at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    let tag = pattern.tag()
+    if pattern is .Instance(_) {
+        let count = occurrences.lookup(pattern.index()) ?? 0
+        occurrences.insert(pattern.index(), count + 1)
+        return
+    }
+    if higher {
+        if pattern.arity() != 0 || !unary_family(solver, tag) {
+            fail forma.problem_at(at, "unsupported instance target $tag", .General)
+        }
+        return
+    }
+    let arity = pattern.arity()
+    let scalar = tag == "Int" || tag == "Bool" || tag == "Float" || tag == "String" || tag == "Unit"
+    let tagged = solver.definitions.get_view(tag) is .Some(d) && d.cases.len() > 0 && d.params.len() == arity
+    if !(scalar && arity == 0) && !(tag == "Vector" && arity == 1) && !tagged {
+        fail forma.problem_at(at, "unsupported instance target $tag", .General)
+    }
+    for child in pattern.parts() { validate_head(mut solver, child, false, mut occurrences, at)? }
+}
+
+priv fn register_instance(mut checker: forma.Checker, nodes: Vec<forma.Node>, instance: forma.Instance, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let .Some(def) = checker.solver.classes.lookup(instance.owner) else {
+        fail forma.problem_at(at, "unknown typeclass ${instance.owner}", .General)
+    }
+    let target = instance.target
+    let rule = instance.rule
+    let arity = rule.targets.len()
+    if arity != def.additional.len() + 1 { fail forma.problem_at(at, "wrong instance arity", .General) }
+    let heads = rule.patterns
+    let nominal = false
+    let generic = false
+    let occurrences: Map<u64, u64> = Map.new()
+    for i in 0..arity {
+        let part = rule.targets[i]
+        if part != "*" { nominal = true }
+        if part == "*" || heads[i].arity() > 0 { generic = true }
+        validate_head(mut checker.solver, heads[i], def.higher, mut occurrences, at)?
+    }
+    if !nominal { fail forma.problem_at(at, "ambiguous instance head ${def.label}", .General) }
+    // Runtime dispatch sees outer families only. Reject overlaps even if
+    // element constraints or equality of repeated variables differ.
+    for key in def.instances.items_view() {
+        solver_charge(mut checker.solver, at)?
+        if forma.compatible_heads(rule.targets, std.text.split(key, " ")) {
+            if !generic && key == target { fail forma.problem_at(at, "duplicate instance ${def.label} $target", .General) }
+            fail forma.problem_at(at, "ambiguous instance head ${def.label} $target overlaps $key", .General)
+        }
+    }
+    defer { checker.solver.evidence = Set.new() }
+    for predicate in rule.predicates {
+        solver_charge(mut checker.solver, at)?
+        let label = predicate.label
+        if !checker.solver.classes.get_view(label).is_some() || !checker.solver.evidence.insert(evidence_key(predicate)) {
+            fail forma.problem_at(at, "unknown or duplicate instance constraint $label", .General)
+        }
+        if checker.solver.classes.get_view(label) is .Some(c) && (c.higher || c.additional.len() + 1 != predicate.indices.len()) {
+            fail forma.problem_at(at, "invalid instance prerequisite $label", .General)
+        }
+        // Removing at least one nominal constructor and never duplicating
+        // a variable more often than the head makes resolution decreasing.
+        let used: Map<u64, u64> = Map.new()
+        for pos in predicate.indices {
+            let count = used.lookup(pos) ?? 0
+            if count >= (occurrences.lookup(pos) ?? 0) { fail forma.problem_at(at, "nondecreasing instance prerequisite $label", .General) }
+            used.insert(pos, count + 1)
+        }
+    }
+    for parent in def.parents {
+        solver_charge(mut checker.solver, at)?
+        if checker.solver.classes.lookup(parent) is .Some(base) && !base.instances.contains(target) {
+            fail forma.problem_at(at, "no instance for $parent $target", .General)
+        }
+        if checker.solver.classes.lookup(parent) is .Some(base) && base.rules.lookup(target) is .Some(required) {
+            solve_rule(mut checker.solver, required, forma.Ty.Predicate(parent.clone(), heads.clone()), at)?
+        }
+    }
+    if instance.bodies.len() != def.methods.len() { fail forma.problem_at(at, "wrong method count", .General) }
+    for method in def.methods {
+        let .Some(body) = instance.bodies.lookup(method.key) else { fail forma.problem_at(at, "missing method ${method.key}", .General) }
+        let .Some(scheme) = checker.env.lookup(method.key) else { fail forma.problem_at(at, "missing signature", .General) }
+        let replacements: Map<u64, forma.Ty> = Map.new()
+        for id in scheme.quantified.items_view() {
+            solver_charge(mut checker.solver, at)?
+            replacements.insert(id, atom("'rigid$id"))
+        }
+        replacements.insert(def.variable, heads[0].clone())
+        for i in 0..def.variables.len() { replacements.insert(def.variables[i], heads[i + 1].clone()) }
+        let expected = substitute(mut checker.solver, scheme.body, replacements, at)?
+        let actual = infer(mut checker.solver, nodes, checker.env, body)?
+        unify(mut checker.solver, expected, actual, nodes[body].at)?
+    }
+    let updated = def.clone()
+    if generic { updated.rules.insert(target.clone(), rule.clone()) }
+    let _ = updated.instances.insert(target.clone())
+    checker.solver.classes.insert(def.label.clone(), updated)
+}
+
+namespace forma
+
+test "nested patterns defer through published aliases and recover after overlap or failed host evidence" {
+    let s = new_script()
+    let _ = load_script(mut s, "nested", """
+        (typeclass (Read a) (signature read (-> a Int)))
+        (instance (Read (Vector (Vector Int))) (define read [xs] (first (first xs))))
+        (define row [x] (read [x]))
+        """)?
+    let overlap = try load_script(mut s, "bad", "(instance (Read (Vector Bool)) (define read [xs] 0))")
+    assert overlap is .Err(e) && e.message.contains("ambiguous instance head")
+    let missing = try call_script(s, "row", [.Vector([.Bool(true)])])
+    assert missing is .Err(e) && e.message.contains("no instance for Read")
+    let empty = try call_script(s, "row", [.Vector([])])
+    assert empty is .Err(e) && e.message.contains("ambiguous instance constraint")
+    assert call_script(s, "row", [.Vector([.Int(42)])])? is .Int(n) && n == 42
+}
+
+test "nested superclass requirements are checked on the full child head" {
+    let s = new_script()
+    let _ = load_script(mut s, "base", """
+        (typeclass (Base a) (signature base (-> a Int)))
+        (instance (Base (Vector (Vector Int))) (define base [xs] 1))
+        (typeclass (Child a) :extends [(Base a)] (signature child (-> a Int)))
+        """)?
+    let rejected = try load_script(mut s, "bad", "(instance (Child (Vector a)) (define child [xs] 2))")
+    assert rejected is .Err(e) && e.message.contains("no instance for Base")
+    assert load_script(mut s, "ok", "(instance (Child (Vector (Vector Int))) (define child [xs] 2)) (child [[0]])")? == "2"
+}
+
+test "generic tuples follow aliases across loads and reject ambiguous or missing host evidence" {
+    let s = new_script()
+    let _ = load_script(mut s, "interface", """
+        (typeclass (Pair a b) (signature pair (-> a b Int)))
+        (define use pair)
+        (instance (Pair Int Bool) (define pair [x y] x))
+        """)?
+    let _ = load_script(mut s, "lift", """
+        (instance (Pair (Vector a) b) :where [(Pair a b)]
+          (define pair [xs y] (pair (first xs) y)))
+        (define wrap [x y] (use [x] y))
+        """)?
+    let conflict = try load_script(mut s, "overlap", """
+        (instance (Pair (Vector a) Bool) (define pair [xs y] 0))
+        """)
+    assert conflict is .Err(e) && e.message.contains("ambiguous instance head")
+    let missing = try call_script(s, "wrap", [.Int(1), .Int(2)])
+    assert missing is .Err(e) && e.message.contains("host:wrap:argument 2: no instance for Pair Int Int")
+    let ambiguous = try call_script(s, "use", [.Vector([]), .Bool(true)])
+    assert ambiguous is .Err(e) && e.message.contains("ambiguous instance constraint Pair")
+    assert call_script(s, "use", [.Vector([.Vector([.Int(42)])]), .Bool(true)])? is .Int(n) && n == 42
+    assert call_script(s, "wrap", [.Int(7), .Bool(false)])? is .Int(n) && n == 7
+}
+
+test "each generic position requires its own unary evidence" {
+    let s = new_script()
+    let _ = load_script(mut s, "classes", """
+        (typeclass (Measure a) (signature measure (-> a Int)))
+        (instance (Measure Int) (define measure [n] n))
+        (typeclass (Total a b) (signature total (-> a b Int)))
+        """)?
+    let wrong = try load_script(mut s, "wrong", """
+        (instance (Total (Vector a) (Vector b)) :where [(Measure a)]
+          (define total [xs ys] (measure (first ys))))
+        """)
+    assert wrong is .Err(e) && e.message.contains("missing instance constraint Measure")
+    let _ = load_script(mut s, "right", """
+        (instance (Total (Vector a) (Vector b)) :where [(Measure a) (Measure b)]
+          (define total [xs ys] (+ (measure (first xs)) (measure (first ys)))))
+        """)?
+    let missing = try load_script(mut s, "missing", "(total [1] [false])")
+    assert missing is .Err(e) && e.message.contains("no instance for Measure Bool")
+    assert load_script(mut s, "retry", "(total [40] [2])")? == "42"
+}
+
+test "ordered instance constraints survive generalization, host calls and failed calls" {
+    let s = new_script()
+    let _ = load_script(mut s, "types", """
+        (typeclass (Pair a b) (signature pair (-> a b Int)))
+        (instance (Pair Int Bool) (define pair [n b] n))
+        (instance (Pair Bool Int) (define pair [b n] n))
+        (define use [x y] (pair x y))
+        (define fixed [x] (pair x true))
+        """)?
+    assert call_script(s, "use", [.Int(2), .Bool(true)])? is .Int(n) && n == 2
+    let wrong = try call_script(s, "use", [.Int(1), .Int(2)])
+    assert wrong is .Err(e) && e.message.contains("host:use:argument 2: no instance for Pair Int Int")
+    let fixed = try call_script(s, "fixed", [.Bool(false)])
+    assert fixed is .Err(e) && e.message.contains("host:fixed:argument 1: no instance for Pair Bool Bool")
+    assert call_script(s, "use", [.Bool(false), .Int(3)])? is .Int(n) && n == 3
+}
+
+test "method constraints survive polymorphic aliases and host calls" {
+    let checker = Checker {}
+    assert check_source(mut checker, "lib", "(typeclass (Eq a) (: eq (-> a a Bool))) eq")? ==
+        "(Eq a) => (-> a a Bool)"
+    let script = new_script()
+    let _ = load_script(mut script, "classes", """
+        (typeclass (Eq a) (: eq (-> a a Bool)))
+        (instance (Eq Int) (define eq [a b] (= a b)))
+        (instance (Eq String) (define eq [a b] (= a b)))
+        (define same eq)
+        (define compare [x y] (same x y))
+        """)?
+    assert load_script(mut script, "app", "[(compare 1 2) (same \"x\" \"x\")]")? == "[false true]"
+    let bad = try call_script(script, "compare", [.Bool(true), .Bool(false)])
+    assert bad is .Err(e) && e.message.contains("no instance for Eq Bool")
+    let duplicate = try load_script(mut script, "bad", "(instance (Eq Int) (define eq [a b] false))")
+    assert duplicate is .Err(problem) && problem.message.contains("duplicate instance")
+}
+
+test "nominal higher kind instances preserve element polymorphism and reject wrong kinds" {
+    let s = new_script()
+    let _ = load_script(mut s, "types", """
+        (type (Box a) (Tagged (Packed a) Empty))
+        (type Mode (Tagged On Off))
+        (typeclass (Functor (f : (-> * *))) (signature fmap (-> (-> a b) (f a) (f b))))
+        (typeclass (Enabled a) (signature enabled (-> a Bool)))
+        (instance (Enabled Mode) (define enabled [m] (match m On true Off false)))
+        """)?
+    let wrong = try load_script(mut s, "kind", "(instance (Functor Mode) (define fmap map))")
+    assert wrong is .Err(e) && e.message.contains("unsupported instance target")
+    let bad = try load_script(mut s, "bad", "(instance (Functor Box) (define fmap [f x] (Packed 1)))")
+    assert bad.is_err()
+    let _ = load_script(mut s, "instances", """
+        (instance (Functor Box)
+          (define fmap [f x] (match x (Packed y) (Packed (f y)) Empty (Empty))))
+        (instance (Functor Vector) (define fmap map))
+        (define transform fmap)
+        """)?
+    assert load_script(mut s, "use", """
+        (let [box (transform enabled (Packed (On)))]
+          (transform not [(match box (Packed x) x Empty false) (enabled (Off))]))
+        """)? == "[false true]"
+}
+
+test "higher kind dispatch checks the declared method for every element type" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (typeclass (Functor (f : (-> * *))) (: fmap (-> (-> a b) (f a) (f b))))
+        """)?
+    let invalid = try load_script(mut s, "bad", "(instance (Functor List) (define fmap [f xs] [1]))")
+    assert invalid.is_err()
+    let _ = load_script(mut s, "good", "(instance (Functor List) (define fmap map))")?
+    assert load_script(mut s, "app", "(fmap (fn [n] (+ n 1)) [1 2])")? == "[2 3]"
+}

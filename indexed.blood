@@ -1,0 +1,158 @@
+namespace forma.checker
+
+priv fn infer_definition(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, rhs: u64,
+                         annotation: Option<u64>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    if solver.indexed && annotation is .Some(id) && forma.form_head(nodes, rhs) == "fn" &&
+        nodes[rhs].children.len() == 3 && forma.form_head(nodes, nodes[rhs].children[2]) == "match" {
+        let spec = nodes[id].children[2]
+        if forma.form_head(nodes, spec) == "->" {
+            let names: Set<str> = Set.new()
+            type_parameters(mut solver, nodes, spec, mut names)?
+            let rigid: Map<str, forma.Ty> = Map.new()
+            for label in names.items_view() { rigid.insert(label.clone(), atom("'$label")) }
+            let t = read_type(mut solver, nodes, spec, rigid)?
+            return infer_with_hint(mut solver, nodes, env, rhs, .Indexed(t))?
+        }
+    }
+    infer(mut solver, nodes, env, rhs)?
+}
+
+priv struct Evidence { ctor: forma.Ty, equations: Map<str, forma.Ty>, hidden: Set<str> }
+
+// Give signature variables temporary unification variables only inside a
+// coverage probe. Repeated indices must satisfy the same equation.
+priv fn open_index(mut probe: forma.Solver, t: forma.Ty, mut names: Map<str, forma.Ty>, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut probe, at)?
+    if t.tag().starts_with("'") || t.tag().starts_with("#hidden:") {
+        if names.lookup(t.tag()) is .Some(v) { return v }
+        let v = fresh(mut probe)
+        names.insert(t.tag().clone(), v.clone())
+        return v
+    }
+    if t is .Variable(_) { fail forma.problem_at(at, "indexed match needs a known subject type", .General) }
+    let parts: Vec<forma.Ty> = []
+    for p in t.parts() { parts.push(open_index(mut probe, p, mut names, at)?) }
+    t.rebuild(parts)
+}
+
+priv fn match_indices(mut solver: forma.Solver, subject: forma.Ty, scheme: forma.Scheme, at: str) -> Option<Evidence> needs { forma.Checkpoint } fails { forma.Problem } {
+    let probe = forma.Solver { next: solver.next, remaining: solver.remaining, temporary: solver.temporary,
+                         work: solver.work, masked: solver.masked }
+    defer {
+        solver.remaining = probe.remaining
+        solver.temporary = probe.temporary
+        solver.work = probe.work
+        solver.next = probe.next
+    }
+    let names: Map<str, forma.Ty> = Map.new()
+    let input = open_index(mut probe, subject, mut names, at)?
+    let ctor = instantiate(mut probe, scheme, at)?
+    let attempt = try unify(mut probe, input, ctor.child(ctor.arity() - 1), at)
+    if attempt is .Err(e) {
+        if e.exhausted || (e.diagnostic is .Some(d) && d.view().kind is .Cancelled) { fail e.clone() }
+        return .None
+    }
+    let replacements: Map<u64, forma.Ty> = Map.new()
+    for name in names.keys_view() {
+        if names.lookup(name) is .Some(v) {
+            let r = root(mut probe, v, at)?
+            if r is .Variable(_) && !replacements.contains(r.index()) { replacements.insert(r.index(), atom(name)) }
+        }
+    }
+    // Variables with no name outside this pattern are fresh rigid witnesses.
+    let shape = resolved(mut probe, ctor, at)?
+    let free: Set<u64> = Set.new()
+    variables(mut probe, shape, mut free, at)?
+    let hidden: Set<str> = Set.new()
+    for id in free.items_view() {
+        if !replacements.contains(id) {
+            let token = "#hidden:$id"
+            let _ = hidden.insert(token.clone())
+            replacements.insert(id, atom(token))
+        }
+    }
+    let equations: Map<str, forma.Ty> = Map.new()
+    for name in names.keys_view() {
+        if names.lookup(name) is .Some(v) {
+            let t = resolved(mut probe, v, at)?
+            equations.insert(name.clone(), substitute(mut probe, t, replacements, at)?)
+        }
+    }
+    .Some(Evidence { ctor: substitute(mut probe, shape, replacements, at)?, equations, hidden })
+}
+
+priv fn reject_escape(mut solver: forma.Solver, t: forma.Ty, hidden: Set<str>, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    let r = root(mut solver, t, at)?
+    if hidden.contains(r.tag()) { fail forma.problem_at(at, "existential type escapes match arm", .General) }
+    for child in r.parts() { reject_escape(mut solver, child, hidden, at)? }
+}
+
+priv fn check_indexed_arm(mut solver: forma.Solver, nodes: Vec<forma.Node>, scope: Map<str, forma.Scheme>, body: u64,
+                          evidence: Evidence, result: forma.Ty) needs { forma.Checkpoint } fails { forma.Problem } {
+    let at = nodes[body].at
+    let outer = solver.next
+    let saved = solver.refinements.clone()
+    defer { solver.refinements = saved }
+    for name in evidence.equations.keys_view() {
+        if evidence.equations.lookup(name) is .Some(t) { solver.refinements.insert(name.clone(), t) }
+    }
+    let actual = infer(mut solver, nodes, scope, body)?
+    if evidence.hidden.len() > 0 && result is .Variable(_) { reject_escape(mut solver, actual, evidence.hidden, at)? }
+    let checked = try unify(mut solver, result, actual, at)
+    if checked is .Err(e) {
+        // A written result type must not turn an escaping witness into an
+        // ordinary mismatch that exposes internal skolem identifiers.
+        if evidence.hidden.len() > 0 && e.message.contains("#hidden:") {
+            reject_escape(mut solver, actual, evidence.hidden, at)?
+        }
+        fail e.clone()
+    }
+    if evidence.hidden.len() > 0 {
+        // An outer parameter can acquire a witness even when the return
+        // type is closed (e.g. passing the payload to a captured callback).
+        solver.refinements = saved.clone()
+        for id in 1..outer + 1 {
+            solver_charge(mut solver, at)?
+            if solver.links.lookup(id) is .Some(t) { reject_escape(mut solver, t, evidence.hidden, at)? }
+        }
+    }
+}
+
+priv fn indexed_match(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, xs: Vec<u64>,
+                      subject: forma.Ty, def: forma.TypeDef, hint: forma.HandlerHint) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let at = nodes[xs[0]].at
+    let input = resolved(mut solver, subject, at)?
+    let result = if hint is .Result(t) { t.clone() } else { fresh(mut solver) }
+    let possible: Map<str, Evidence> = Map.new()
+    forma.scratch(mut solver.temporary, def.cases.len(), 48, at, "indexed coverage")?
+    for key in def.cases {
+        solver_charge(mut solver, at)?
+        let .Some(c) = solver.constructors.lookup(key) else { fail forma.problem_at(at, "unknown constructor $key", .General) }
+        if match_indices(mut solver, input, c, at)? is .Some(e) { possible.insert(key.clone(), e.clone()) }
+    }
+    let i: u64 = 2
+    while i < xs.len() {
+        let arm = forma.pattern(nodes, xs[i])?
+        let site = nodes[xs[i]].at
+        if arm.key == "_" {
+            if i + 2 != xs.len() || possible.len() == 0 { fail forma.problem_at(site, "unreachable wildcard", .General) }
+            let actual = infer(mut solver, nodes, env, xs[i + 1])?
+            unify(mut solver, result, actual, nodes[xs[i + 1]].at)?
+            return result
+        }
+        let .Some(evidence) = possible.remove(arm.key) else { fail forma.problem_at(site, "impossible or duplicate indexed case ${arm.key}", .General) }
+        let ctor = evidence.ctor
+        if ctor.arity() != arm.bindings.len() + 1 { fail forma.problem_at(site, "wrong pattern arity", .General) }
+        forma.scratch(mut solver.temporary, env.len() + arm.bindings.len(), 48, site, "match scope")?
+        let scope = env.clone()
+        for j in 0..arm.bindings.len() {
+            scope.insert(arm.bindings[j].clone(), forma.Scheme { body: ctor.child(j).to_owned() })
+        }
+        check_indexed_arm(mut solver, nodes, scope, xs[i + 1], evidence, result)?
+        i += 2
+    }
+    for key in def.cases {
+        if possible.contains(key) { fail forma.problem_at(at, "missing case $key", .General) }
+    }
+    result
+}

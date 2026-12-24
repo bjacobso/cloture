@@ -1,0 +1,13 @@
+Package {
+    name: "forma"
+    version: "0.1.0"
+    entry: "forma.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["forma_eval", "forma_api", "forma_eval_limited", "forma_api_limited",
+                         "forma_eval_budget", "forma_api_budget", "forma_eval_limits", "forma_api_limits",
+                         "forma_eval_work", "forma_api_work", "forma_api_solver", "forma_test_rollback",
+                         "forma_eval_temporary", "forma_api_temporary"] }
+}

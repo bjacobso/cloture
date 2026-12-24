@@ -1,0 +1,6 @@
+namespace forma
+
+// scripts/build-app replaces this entry point with a trusted Blood host.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    cli_main()?
+}

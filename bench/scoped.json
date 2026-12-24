@@ -1,0 +1,8 @@
+{
+  "format": "forma-app/v1",
+  "program": "scoped.lisp",
+  "preludes": [],
+  "entries": [
+    {"name":"scoped","grants":["Pool.open","Pool.use","Pool.close"]}
+  ]
+}

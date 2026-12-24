@@ -1,0 +1,118 @@
+namespace forma
+
+// Lowered do! and catch already contain lexical continuations. Construct
+// those closures now, but invoke them only when the action is performed.
+priv fn emit_action(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+                    level: u64, site: str) -> str fails { Problem } {
+    let xs = nodes[id].children
+    let op = nodes[xs[0]].text
+    let end = if op == "F#catch" { 3 } else { xs.len() }
+    let src = "{ scratch(mut budget, $site, ${(end - 1) * 32}, \"effect arguments\")?\n"
+    let args: Vec<str> = []
+    for i in 1..end {
+        let code = emit_expr(nodes, xs[i], mut globals, locals, level + 1)?
+        let label = "effect${id}_$i"
+        src.push("let $label = $code\n")
+        args.push(label)
+    }
+    if op == "run-effect" {
+        globals.runs_effects = true
+        src.push("let outcome$id = perform(${args[0]}, [], false, depth + ${level + 1}, $site, ${global_argument(globals)}mut budget)?\n")
+        src.push("if !outcome$id.error.is_empty() { fail Problem { message: diagnostic($site, \"unhandled $${outcome$id.error}\") } }\n")
+        return "${src}outcome$id.value }"
+    }
+    let key = if op == "F#catch" { nodes[xs[3]].text.clone() } else { "" }
+    "${src}action(${location(op)}, ${location(key)}, [${std.text.join(args, ", ")}], $site) }"
+}
+
+// Only the outer host invocation may fall back to the granted dispatcher.
+// Keep effect failures separate from non-recoverable runtime diagnostics.
+priv fn effect_runtime(globals: Target) -> str {
+    let params = if globals.constants.len() > 0 { "values: Map<u64, Item>, " } else { "" }
+    let values = global_argument(globals)
+    let masked = if globals.constants.len() > 0 { "values, Atomic.new<bool>(false), " } else { "Atomic.new<bool>(false), " }
+    let fallback = if globals.linked { "if external { return request(a, mut budget, cancel)? }" } else { "" }
+    """
+    priv struct Outcome { value: Item, error: str = "" }
+    priv struct HandlerFrame { fields: Map<str, Item>, effectful: bool }
+
+    priv fn outer_frames(providers: Vec<HandlerFrame>, count: u64, at: str, mut budget: Budget) -> Vec<HandlerFrame> fails { Problem } {
+        scratch(mut budget, at, count * 32, "handler frames")?
+        for i in 0..count { frame_cost(mut budget, at, providers[i].fields)? }
+        providers.slice(0, count)
+    }
+
+    priv fn resource_clause(handler: Item, resource: Item, providers: Vec<HandlerFrame>, external: bool,
+                            depth: u64, at: str, ${params}cancel: Atomic<bool>, mut budget: Budget) -> Outcome fails { Problem } {
+        copy_cost(mut budget, at, resource)?
+        let next = invoke_item(handler, [resource.clone()], false, at, depth, ${values}mut budget)?
+        perform(next, providers, external, depth, at, ${values}mut budget)?
+    }
+
+    priv fn perform(value: Item, providers: Vec<HandlerFrame>, external: bool, depth: u64, site: str,
+                    ${params}cancel: Atomic<bool>, mut budget: Budget) -> Outcome fails { Problem } {
+        if depth > 128 || depth > budget.limits.depth { fail Problem { message: "$$site: effect depth limit" } }
+        let .Action(a) = value else { fail Problem { message: "$$site: expected an Effect" } }
+        let at = a.at
+        tick(mut budget, cancel, at, depth, 32, "effect execution")?
+        let args = a.args
+        if a.kind == "succeed" || a.kind == "fail" {
+            copy_cost(mut budget, at, args[0])?
+            if a.kind == "succeed" { return Outcome { value: args[0].clone() } }
+            let .Tagged(tag) = args[0] else { fail Problem { message: "$$at: expected a declared error" } }
+            return Outcome { value: args[0].clone(), error: tag.key.clone() }
+        }
+        if a.kind == "F#scope" {
+            let acquired = perform(args[0], providers, external, depth + 1, at, ${masked}mut budget)?
+            if !acquired.error.is_empty() {
+                if cancel.load(std.sync.Ordering.Acquire) { fail Problem { message: "$$at: execution cancelled" } }
+                return acquired
+            }
+            let used = try resource_clause(args[1], acquired.value, providers, external, depth + 1, at, ${values}mut budget)
+            let closed = resource_clause(args[2], acquired.value, providers, external, depth + 1, at, ${masked}mut budget)?
+            if cancel.load(std.sync.Ordering.Acquire) { fail Problem { message: "$$at: execution cancelled" } }
+            let done = match used { .Ok(v) => v, .Err(e) => fail e }
+            if !done.error.is_empty() { return done }
+            if !closed.error.is_empty() { return closed }
+            return done
+        }
+        if a.kind == "provide" || a.kind == "handle" {
+            let .Record(fields) = materialize(budget.versions, args[0]) else { fail Problem { message: "$$at: expected provider record" } }
+            let scope = outer_frames(providers, providers.len(), at, mut budget)?
+            frame_cost(mut budget, at, fields)?
+            let effectful = a.kind == "handle"
+            scope.push(HandlerFrame { fields: fields.clone(), effectful })
+            let done = perform(args[1], scope, external, depth + 1, at, ${values}mut budget)?
+            if !effectful || done.error.is_empty() { return done }
+            let .Some(recover) = fields.get_view(":$${done.error}") else { return done }
+            copy_cost(mut budget, at, done.value)?
+            let next = invoke_item(recover, [done.value.clone()], false, at, depth + 1, ${values}mut budget)?
+            return perform(next, providers, external, depth + 1, at, ${values}mut budget)?
+        }
+        if a.kind == "request" {
+            if budget.limits.requests == 0 { fail Problem { message: "$$at: service request budget exhausted", exhausted: true } }
+            budget.limits.requests -= 1
+            let key = ":$${a.key}"
+            let i = providers.len()
+            while i > 0 {
+                i -= 1
+                let frame = providers[i]
+                let .Some(handler) = frame.fields.get_view(key) else { continue }
+                let result = invoke_item(handler, args, false, at, depth + 1, ${values}mut budget)?
+                if !frame.effectful { return Outcome { value: result } }
+                let outer = outer_frames(providers, i, at, mut budget)?
+                return perform(result, outer, external, depth + 1, at, ${values}mut budget)?
+            }
+            $fallback
+            fail Problem { message: "$$at: missing provider $${a.key}" }
+        }
+        let previous = perform(args[0], providers, external, depth + 1, at, ${values}mut budget)?
+        if a.kind == "F#bind" && !previous.error.is_empty() { return previous }
+        if a.kind == "F#catch" && previous.error != a.key { return previous }
+        copy_cost(mut budget, at, previous.value)?
+        let next = invoke_item(args[1], [previous.value.clone()], false, at, depth + 1, ${values}mut budget)?
+        perform(next, providers, external, depth + 1, at, ${values}mut budget)?
+    }
+
+    """
+}

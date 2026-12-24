@@ -1,0 +1,210 @@
+namespace forma
+
+// Runtime definitions never enter this environment. A staged session owns
+// its helper types and closures together, including on rollback.
+pub struct SyntaxPhase {
+    checker: Checker = Checker {}
+    globals: Map<str, Binding> = Map.new()
+}
+
+namespace forma.expander
+
+priv fn pure_helper(nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    forma.visit(mut walk, n.at)?
+    let op = forma.form_head(nodes, id)
+    if forma.action_form(op) { fail forma.problem_at(n.at, "forbidden computation $op", .General) }
+    for child in n.children { pure_helper(nodes, child, mut walk)? }
+}
+
+// Specialize expansion at the entry point so the dynamic-only Wasm artifact
+// can discard the static solver. Both paths enforce purity and resource limits.
+namespace forma
+
+pub service PhaseCheck {
+    fn verify(mut nodes: Vec<Node>, id: u64, mut phase: SyntaxPhase, mut walk: Walk) fails { Problem };
+}
+
+priv layer DynamicPhase: PhaseCheck {
+    fn verify(mut nodes: Vec<Node>, id: u64, mut phase: SyntaxPhase, mut walk: Walk) fails { Problem } {}
+}
+
+priv layer CheckedPhase: PhaseCheck needs { Checkpoint } {
+    fn verify(mut nodes: Vec<Node>, id: u64, mut phase: SyntaxPhase, mut walk: Walk) fails { Problem } {
+        let fuel = walk.remaining / 2
+        let limits = Budget { check_steps: fuel, solver_steps: fuel, temporary_bytes: walk.temporary }
+        let checked = try forma.checker.check_interruptible(mut phase.checker, mut nodes, [id], mut limits)
+        walk.remaining -= (fuel - limits.check_steps) + (fuel - limits.solver_steps)
+        walk.temporary = limits.temporary_bytes
+        if checked is .Err(e) { fail e.clone() }
+    }
+}
+
+namespace forma.expander
+
+priv fn register_helper(mut nodes: Vec<forma.Node>, id: u64, mut phase: forma.SyntaxPhase,
+                        mut walk: forma.Walk) needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let n = nodes[id].clone()
+    if n.children.len() != 3 || forma.form_head(nodes, n.children[2]) != "fn" || nodes[n.children[2]].children.len() != 3 {
+        fail forma.problem_at(n.at, "expected (define-for-syntax name [args] body)", .General)
+    }
+    let key = forma.name(nodes[n.children[1]])?
+    if forma.builtin(key) || key == "if" || forma.action_form(key) || phase.globals.contains(key) {
+        fail forma.problem_at(n.at, "reserved or duplicate computation name $key", .General)
+    }
+    let rhs = forma.stage_syntax(mut nodes, n.children[2], 0, mut walk)?
+    pure_helper(nodes, rhs, mut walk)?
+    let define = forma.node(mut nodes, "define", n.at, [])
+    let decl = forma.node(mut nodes, "(", n.at, [define, n.children[1], rhs])
+    forma.PhaseCheck.verify(mut nodes, decl, mut phase, mut walk)?
+    let lambda = nodes[rhs].children
+    let value = forma.evaluator.closure(nodes, lambda[1], lambda[2], Map.new(), decl)?
+    phase.globals.insert(key, forma.Binding { id: decl, value })
+}
+
+// Only template-authored calls can run during expansion. An explicit
+// syntax slot borrows an inert node; other slot arguments must be data.
+priv fn computation(mut nodes: Vec<forma.Node>, id: u64, slots: Map<str, u64>, literal: bool,
+                    phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id].clone()
+    forma.visit(mut walk, n.at)?
+    forma.syntax_space(mut walk, n)?
+    let token = n.text
+    if token == "(" {
+        let op = forma.form_head(nodes, id)
+        if literal { fail forma.problem_at(n.at, "compute expects literal data", .General) }
+        if op == "syntax" {
+            if n.children.len() != 2 {
+                fail forma.problem_at(n.at, "syntax expects a fixed macro parameter", .General)
+            }
+            let .Some(arg) = slots.lookup(nodes[n.children[1]].text) else {
+                fail forma.problem_at(n.at, "syntax expects a fixed macro parameter", .General)
+            }
+            let key = forma.node(mut nodes, "F#input", n.at, [])
+            let at = nodes[arg].at.clone()
+            return forma.node(mut nodes, "(", at, [key, arg])
+        }
+        if !forma.builtin(op) && op != "if" && !phase.globals.contains(op) {
+            fail forma.problem_at(n.at, "forbidden computation $op", .General)
+        }
+    } else if token != "[" && token != "{" {
+        if !literal && slots.lookup(token) is .Some(arg) {
+            return computation(mut nodes, arg, slots, true, phase, mut walk)?
+        }
+        if forma.number(token) || token.starts_with("\"") || token.starts_with(":") ||
+            token == "true" || token == "false" || token == "nil" { return id }
+        fail forma.problem_at(n.at, "compute expects literal data", .General)
+    }
+    let children: Vec<u64> = []
+    for i in 0..n.children.len() {
+        if token == "(" && i == 0 { children.push(n.children[i]) }
+        else { children.push(computation(mut nodes, n.children[i], slots, literal, phase, mut walk)?) }
+    }
+    forma.node(mut nodes, token, n.at, children)
+}
+
+// Reify data directly into the arena. In particular, strings cannot inject
+// syntax and generated values have the location of the macro invocation.
+priv fn computed_literal(mut nodes: Vec<forma.Node>, v: forma.Value, site: str, depth: u64,
+                         mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.visit(mut walk, site)?
+    if depth > 128 { fail forma.problem_at(site, "computed literal nesting limit", .General) }
+    if v is .Tree(t) {
+        if !t.generated { return t.id }
+        let original = nodes[t.id].clone()
+        forma.syntax_space(mut walk, original)?
+        forma.scratch(mut walk.temporary, t.items.len(), 8, site, walk.phase)?
+        let parts: Vec<u64> = []
+        for child in t.items { parts.push(computed_literal(mut nodes, child, site, depth + 1, mut walk)?) }
+        let output = forma.node(mut nodes, original.text, site, parts)
+        nodes[output].origin = walk.origin
+        nodes[output].authored = t.id + 1
+        return output
+    }
+    forma.scratch(mut walk.temporary, 1, 64, site, walk.phase)?
+    let children: Vec<u64> = []
+    let token = match v {
+        .Vector(items) => {
+            forma.scratch(mut walk.temporary, items.len(), 8, site, walk.phase)?
+            for x in items { children.push(computed_literal(mut nodes, x, site, depth + 1, mut walk)?) }
+            "["
+        },
+        .Record(fields) => {
+            forma.scratch(mut walk.temporary, fields.len(), 16, site, walk.phase)?
+            for key in fields.keys_view() {
+                children.push(computed_literal(mut nodes, .Keyword(key.clone()), site, depth + 1, mut walk)?)
+                if fields.get_view(key) is .Some(x) {
+                    children.push(computed_literal(mut nodes, x, site, depth + 1, mut walk)?)
+                }
+            }
+            "{"
+        },
+        .Text(s) => "\"$s",
+        .Keyword(k) => k.clone(),
+        .Int(i) => std.text.show(i),
+        .Bool(b) => std.text.show(b),
+        .Unit => "nil",
+        _ => fail forma.problem_at(site, "unsupported computed literal", .General)
+    }
+    forma.scratch(mut walk.temporary, token.len(), 1, site, walk.phase)?
+    let output = forma.node(mut nodes, token, site, children)
+    nodes[output].origin = walk.origin
+    output
+}
+
+priv fn compute_template(mut nodes: Vec<forma.Node>, id: u64, slots: Map<str, u64>, site: str,
+                         mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let expr = computation(mut nodes, id, slots, false, phase, mut walk)?
+    if phase.globals.len() > 0 { forma.PhaseCheck.verify(mut nodes, expr, mut phase, mut walk)? }
+    let bytes = walk.temporary / 2
+    // Expansion already occupies the compiler stack. Leave headroom for
+    // diagnostics on the freestanding Wasm target, including recursive calls.
+    let budget = forma.syntax_budget(walk.remaining, bytes, site)
+    let attempt = try forma.evaluator.eval(nodes, expr, phase.globals, Map.new(), nodes.len(), 0, mut budget, Atomic.new<bool>(false))
+    walk.remaining = budget.steps
+    walk.temporary -= (bytes - budget.memory_bytes) + (bytes - budget.temporary_bytes)
+    let result = match attempt {
+        .Ok(v) => forma.finish_version(mut budget, v),
+        .Err(e) => {
+            if e.syntax_site { fail e.clone() }
+            fail forma.problem_at(site, "computation failed: ${e.message}", .General)
+        }
+    }
+    computed_literal(mut nodes, result, site, 0, mut walk)?
+}
+
+namespace forma
+
+test "syntax helpers survive failed expansion without exposing staged helpers" {
+    let s = new_script()
+    let _ = load_script(mut s, "helpers", """
+        (define-for-syntax sum [n] (if (= n 0) 0 (+ n (sum (- n 1)))))
+        (macro (total n) `~(compute (sum n)))
+        """)?
+    let exhausted = try load_script(mut s, "too-deep", "(define-for-syntax next [x] x) (total 999)")
+    assert exhausted is .Err(e) && e.message.contains("depth limit")
+    assert !s.session.phase.globals.contains("next")
+    let short = Budget { expand_steps: 90 }
+    let bad = try load_script_with_budget(mut s, "small", "(total 14)", mut short, Atomic.new<bool>(false))
+    assert bad is .Err(e) && e.message.contains("budget exhausted")
+    assert load_script(mut s, "retry", "(total 5)")? == "15"
+}
+
+test "computed data is inert, bounded, and independent of application globals" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (define secret 123)
+        (macro (copy x) `~(compute (conj [x] x)))
+        (macro (leak) `~(compute secret))
+        (macro (danger x) `~(compute (if true x (run-effect x))))
+        """)?
+    assert load_script(mut s, "text", "(copy \"(secret)\")")? == "[\"(secret)\" \"(secret)\"]"
+    let hidden = try load_script(mut s, "bad", "(leak)")
+    assert hidden is .Err(e) && e.message.contains("literal data")
+    let denied = try load_script(mut s, "bad", "(danger 1)")
+    assert denied is .Err(e) && e.message.contains("forbidden computation")
+    let budget = Budget { expand_steps: 12 }
+    let stopped = try load_script_with_budget(mut s, "short", "(copy [1 2 3 4 5 6 7 8 9])", mut budget, Atomic.new<bool>(false))
+    assert stopped.is_err() && budget.expand_steps == 0
+    assert load_script(mut s, "retry", "(copy 42)")? == "[42 42]"
+}

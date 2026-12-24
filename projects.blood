@@ -1,0 +1,94 @@
+namespace forma
+
+@derive(std.Json)
+priv struct SourceFile { path: str, source: str }
+
+@derive(std.Json)
+priv struct Bundle {
+    format: str
+    entry: str
+    preludes: Vec<str>
+    files: Vec<SourceFile>
+}
+
+// Portable source bundles are always linked and checked afresh. No types,
+// grants or compiled instructions are accepted from a bundle.
+pub fn decode_project(text: str) -> Project fails { Problem } {
+    let parsed = try std.json.decode<Bundle>(text)
+    let .Ok(bundle) = parsed else { fail Problem { message: "invalid Forma source bundle" } }
+    if bundle.format != "forma-source/v1" { fail Problem { message: "unsupported source format ${bundle.format}" } }
+    let sources: Map<str, str> = Map.new()
+    for file in bundle.files {
+        let path = project_path(file.path)?
+        if sources.contains(path) { fail problem_at(path, "duplicate project file", .General) }
+        sources.insert(path, file.source.clone())
+    }
+    Project { sources, entry: bundle.entry.clone(), preludes: bundle.preludes.clone() }
+}
+
+priv fn project_command(text: str, args: Vec<str>, mut budget: Budget) -> str fails { Problem } {
+    let project = decode_project(text)?
+    let script = new_script()
+    script.limits = budget.clone()
+    if args[1] == "check" { return check_project(script, project)? }
+    if args[1] == "inspect" { return inspect_project(project, mut budget)? }
+    if args[1] == "call" {
+        let checked = check_project_into(mut script, project, mut budget)?
+        let _ = execute_plan(mut script.session, checked.steps, mut budget, Atomic.new<bool>(false))?
+        return call_loaded(mut script, args, 3, mut budget)?
+    }
+    if args[1] == "emit-json" {
+        let checked = check_project_into(mut script, project, mut budget)?
+        return execute_artifact(mut script.session, script.checker, checked.steps, mut budget)?
+    }
+    load_project(mut script, project)?
+}
+
+// Keep editor queries on the checked plan. No evaluation or service dispatch.
+@derive(std.Json)
+priv struct TypeSite { at: str, typeText: str, definition: str, target: str }
+
+pub fn inspect_project(project: Project, mut budget: Budget) -> str fails { Problem } {
+    let script = new_script()
+    let checked = check_project_into(mut script, project, mut budget)?
+    inspect_sites(script.checker, script.session.nodes, script.session.nodes, checked, mut budget)?
+}
+
+priv fn inspect_sites(checker: Checker, nodes: Vec<Node>, original: Vec<Node>, checked: Checked, mut budget: Budget) -> str fails { Problem } {
+    let names: Map<u64, u64> = Map.new()
+    let targets: Map<str, str> = Map.new()
+    for step in checked.steps {
+        if step.item is .Define(key) {
+            let name = nodes[step.id].children[1]
+            targets.insert(key.clone(), nodes[name].at.clone())
+            if !key.starts_with("M#") && !key.starts_with("F#") { names.insert(step.id, name) }
+        }
+    }
+    let w = Writer {}
+    put(mut w, mut budget, "inspect", "[")?
+    let solver = checker.solver.clone()
+    forma.checker.begin_solver(mut solver, budget)
+    provide { LocalCheckpoint } {
+        for i in 0..nodes.len() {
+            let .Some(t) = checked.types.get_view(i) else { continue }
+            let site = names.lookup(i) ?? i
+            let at = nodes[site].at
+            let definition = if site == i { "" } else { nodes[site].text.clone() }
+            let key = nodes[site].text
+            let target = targets.lookup(key) ?? ""
+            if key.starts_with("L#") {
+                let parts = std.text.splitn(key, "/", 2)
+                let local: Option<u64> = try std.num.parse_u64(parts[0][2..parts[0].len()])
+                if local is .Some(index) && index < original.len() { target = original[index].at.clone() }
+            }
+            let typeText = if !definition.is_empty() && checker.env.get_view(key) is .Some(scheme) {
+                forma.checker.constrained_signature(mut solver, t, scheme.obligations, at)?
+            } else { forma.checker.signature(mut solver, t, at)? }
+            if w.text.len() > 1 { put(mut w, mut budget, "inspect", ",")? }
+            put(mut w, mut budget, "inspect", std.json.encode(TypeSite { at: at.clone(), typeText, definition, target }))?
+        }
+    }
+    forma.checker.finish_solver(mut solver, mut budget)
+    put(mut w, mut budget, "inspect", "]")?
+    w.text
+}

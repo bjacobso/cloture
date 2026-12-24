@@ -1,0 +1,12 @@
+{
+  "format": "forma-app/v1",
+  "preludes": ["aot-host.lisp", "users-app.lisp"],
+  "program": "http-app.lisp",
+  "entries": [
+    {"name": "lookup", "grants": ["Users.find"]},
+    {"name": "update", "grants": ["Users.find", "Users.save"]},
+    {"name": "adjust", "grants": ["Users.find", "Users.save"]},
+    {"name": "echo", "grants": []}
+  ],
+  "descriptor": {"source": "users-api.lisp", "binding": "UsersAPI"}
+}

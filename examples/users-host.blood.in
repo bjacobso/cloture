@@ -1,0 +1,30 @@
+namespace forma
+
+priv fn users(operation: str, args: Vec<Data>) -> Reply {
+    if operation == "Users.save" { return .Success(args[0].clone()) }
+    let row: Map<str, Data> = Map.new()
+    if operation == "Users.find" && args[0] is .Int(id) && id == 1 {
+        row.insert(":score", .Int(41))
+        return .Success(.Record(row))
+    }
+    row.insert(":id", args[0].clone())
+    .Failure(ServiceFailure { name: "Missing", payload: .Record(row) })
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let startup = Budget {}
+    let loaded = try forma.app.load(mut startup)
+    if loaded is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    let .Ok(app) = loaded else { return 1 }
+    let grants: Vec<str> = ["Users.find", "Users.save"]
+    let ids: Vec<i64> = [1, 2]
+    for id in ids {
+        let limits = Budget { requests: 2 }
+        let result = try forma.app.invoke(app, [.Int(id)], grants, .Handle(users), mut limits)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(invocation) && invocation.value is .Int(n) {
+            std.sys.Stdio.write_out("$n\n")?
+        }
+    }
+    0
+}

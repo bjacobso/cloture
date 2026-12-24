@@ -1,0 +1,158 @@
+namespace forma
+
+pub enum Value {
+    Unit, Int(i64), Float(f64), Bool(bool), Text(str), Keyword(str), Syntax(str), Schema(Schema),
+    Vector(Vec<Value>), Record(Map<str, Value>), Snapshot(Snapshot), Tree(Tree),
+    Function(Closure), Primitive(str), Constructor(Constructor), Tagged(Tagged),
+    Operation(Operation), Action(Action), Method(Method)
+}
+
+pub struct Constructor { key: str, arity: u64, family: str = "" }
+pub struct Tagged { key: str, values: Vec<Value>, family: str = "" }
+pub struct Schema { id: u64, text: str }
+
+pub fn render(v: Value) -> str {
+    match v {
+        .Snapshot(_) => "<internal snapshot>",
+        .Unit => "nil",
+        .Method(m) => m.key.clone(),
+        .Operation(op) => op.key.clone(),
+        .Action(_) => "#<effect>",
+        .Syntax(s) => s.clone(),
+        .Tree(_) => "#<syntax>",
+        .Schema(s) => s.text.clone(),
+        .Constructor(c) => c.key.clone(),
+        .Tagged(tag) => {
+            let parts: Vec<str> = [tag.key.clone()]
+            for item in tag.values { parts.push(render(item)) }
+            let body = std.text.join(parts, " ")
+            "($body)"
+        },
+        .Function(_) => "#<function>",
+        .Primitive(k) => k.clone(),
+        .Int(i) => "$i",
+        .Float(x) => {
+            let s = ""
+            std.text.push_f64_shortest(mut s, x)
+            s
+        },
+        .Bool(b) => if b { "true" } else { "false" },
+        .Keyword(k) => k.clone(),
+        .Text(s) => {
+            let escaped = s.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+            "\"$escaped\""
+        },
+        .Vector(items) => {
+            let parts: Vec<str> = []
+            for item in items { parts.push(render(item)) }
+            let body = std.text.join(parts, " ")
+            "[$body]"
+        },
+        .Record(fields) => {
+            let parts: Vec<str> = []
+            for key in fields.keys_view() {
+                if fields.lookup(key) is .Some(item) {
+                    parts.push(key.clone())
+                    parts.push(render(item))
+                }
+            }
+            let body = std.text.join(parts, " ")
+            "{$body}"
+        }
+    }
+}
+
+pub fn equal(a: Value, b: Value, at: str, mut budget: Budget, cancel: Atomic<bool>) -> bool needs { Checkpoint } fails { Problem } {
+    if b is .Snapshot(s) {
+        let flat = flatten(budget.versions, s)
+        return equal(a, flat, at, mut budget, cancel)?
+    }
+    match a {
+        .Snapshot(s) => {
+            let flat = flatten(budget.versions, s)
+            equal(flat, b, at, mut budget, cancel)?
+        },
+        .Unit => b is .Unit,
+        .Method(_) => false,
+        .Operation(_) => false,
+        .Action(_) => false,
+        .Syntax(x) => b is .Syntax(y) && x == y,
+        .Tree(x) => b is .Tree(y) && !x.generated && !y.generated && x.id == y.id,
+        .Schema(x) => b is .Schema(y) && x.text == y.text,
+        .Constructor(c) => b is .Constructor(d) && c.key == d.key,
+        .Tagged(x) => {
+            let .Tagged(y) = b else { return false }
+            if x.key != y.key || x.values.len() != y.values.len() { return false }
+            for i in 0..x.values.len() {
+                charge(mut budget, cancel, at)?
+                if !equal(x.values[i], y.values[i], at, mut budget, cancel)? { return false }
+            }
+            true
+        },
+        .Function(_) => false,
+        .Primitive(x) => b is .Primitive(y) && x == y,
+        .Int(x) => b is .Int(y) && x == y,
+        .Float(x) => b is .Float(y) && x == y,
+        .Bool(x) => b is .Bool(y) && x == y,
+        .Text(x) => b is .Text(y) && x == y,
+        .Keyword(x) => b is .Keyword(y) && x == y,
+        .Vector(xs) => {
+            let .Vector(ys) = b else { return false }
+            if xs.len() != ys.len() { return false }
+            for i in 0..xs.len() {
+                charge(mut budget, cancel, at)?
+                if !equal(xs[i], ys[i], at, mut budget, cancel)? { return false }
+            }
+            true
+        },
+        .Record(xs) => {
+            let .Record(ys) = b else { return false }
+            if xs.len() != ys.len() { return false }
+            for key in xs.keys_view() {
+                charge(mut budget, cancel, at)?
+                let .Some(x) = xs.lookup(key) else { return false }
+                let .Some(y) = ys.lookup(key) else { return false }
+                if !equal(x, y, at, mut budget, cancel)? { return false }
+            }
+            true
+        }
+    }
+}
+
+test "nested data round trips through the reader and printer" {
+    let s = Session {}
+    let source = "[\"雪;[] \\\"\\\\\\n\\r\\t\" :ok {:items [1 true \"\"]} {} []]"
+    let printed = run(mut s, "data", source)?
+    assert printed == source
+    assert run(mut s, "again", printed)? == source
+}
+
+test "structural equality respects vector order and ignores field order" {
+    let s = Session {}
+    assert run(mut s, "equal", "(= {:x [1 :y] :z false} {:z false :x [1 :y]})")? == "true"
+    assert run(mut s, "order", "(= [1 2] [2 1])")? == "false"
+    assert run(mut s, "key", "(= :name \":name\")")? == "false"
+}
+
+test "changing a record preserves the original" {
+    let s = Session {}
+    assert run(mut s, "records", """
+        (define ana {:name "Ana" :active false})
+        (define active-ana (assoc ana :active true))
+        (define display-name [user] (get user :name))
+        [(get ana :active) (get active-ana :active) (display-name active-ana)]
+        """)? == "[false true \"Ana\"]"
+    assert run(mut s, "extend", "(get (assoc ana :new 3) :new)")? == "3"
+}
+
+test "bad literals and missing keys have source locations" {
+    assert diagnostic("{:x 1 :x 2}") == "input:1:7: duplicate field :x"
+    assert diagnostic("{:x}") == "input:1:2: missing field value"
+    assert diagnostic("{x 1}").contains("expected keyword")
+    assert diagnostic(":").contains("empty keyword")
+    assert diagnostic("\"unfinished").contains("unclosed string")
+    assert diagnostic("\"\\q\"").contains("invalid string escape")
+    assert diagnostic("(get {} :x)") == "input:1:1: missing field :x"
+    assert diagnostic("(assoc {} 1 2)").contains("expects a keyword")
+}

@@ -1,0 +1,86 @@
+namespace forma
+
+@derive(std.Json)
+priv struct ToolBinding { name: str, description: str, entry: str, args: Vec<str> }
+
+pub struct McpTool {
+    priv name: str
+    priv entry: str
+    priv args: Vec<str>
+    priv schema: str
+    priv signature: Ty
+}
+
+priv fn tool_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 128 { return false }
+    for b in std.bytes.of_str(name) {
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) { continue }
+        if b != 45 && b != 46 && b != 95 { return false }
+    }
+    true
+}
+
+// Bind by position once, then accept arguments in any JSON object order.
+// Every output variant is an object, even when the result is a scalar.
+priv fn tool_schema(binding: ToolBinding, t: Ty, checker: Checker, mut budget: Budget) -> str fails { Problem } {
+    let w = Writer {}
+    let at = binding.name
+    put(mut w, mut budget, at, "{\"name\":")?
+    json_string(mut w, mut budget, at)?
+    put(mut w, mut budget, at, ",\"description\":")?
+    json_string(mut w, mut budget, binding.description)?
+    put(mut w, mut budget, at, ",\"inputSchema\":{\"type\":\"object\",\"properties\":{")?
+    for i in 0..binding.args.len() {
+        if i > 0 { put(mut w, mut budget, at, ",")? }
+        json_string(mut w, mut budget, binding.args[i])?
+        put(mut w, mut budget, at, ":")?
+        json_schema(mut w, mut budget, t.child(i))?
+    }
+    let output = t.child(binding.args.len())
+    put(mut w, mut budget, at, "},\"required\":${std.json.encode(binding.args)},\"additionalProperties\":false},")?
+    put(mut w, mut budget, at, "\"outputSchema\":{\"type\":\"object\",\"oneOf\":[{\"type\":\"object\",\"properties\":{\"success\":")?
+    json_schema(mut w, mut budget, output.child(0))?
+    put(mut w, mut budget, at, "},\"required\":[\"success\"],\"additionalProperties\":false}")?
+    for err in output.child(1).parts() {
+        let .Some(ctor) = checker.solver.constructors.lookup(err.tag()) else { fail problem_at(at, "unknown failure ${err.tag()}", .General) }
+        if ctor.body.arity() != 2 { fail problem_at(at, "expected one failure payload", .General) }
+        linked_data(ctor.body.child(0), at)?
+        put(mut w, mut budget, at, ",{\"type\":\"object\",\"properties\":{\"failure\":{\"type\":\"object\",\"properties\":{\"name\":{\"const\":")?
+        json_string(mut w, mut budget, err.tag())?
+        put(mut w, mut budget, at, "},\"payload\":")?
+        json_schema(mut w, mut budget, ctor.body.child(0))?
+        put(mut w, mut budget, at, "},\"required\":[\"name\",\"payload\"],\"additionalProperties\":false}},\"required\":[\"failure\"],\"additionalProperties\":false}")?
+    }
+    put(mut w, mut budget, at, "]}}")?
+    w.text
+}
+
+priv fn emit_tools(app: AppPlan, checker: Checker) -> str fails { Problem } {
+    let src = ""
+    let seen: Set<str> = Set.new()
+    let budget = Budget {}
+    for i in 0..app.mcp.len() {
+        let tool = app.mcp[i]
+        let origin = app.origins.lookup(tool.entry) ?? ""
+        if !tool_name(tool.name) || std.text.trim(tool.description).is_empty() {
+            fail Problem { message: "${origin}invalid MCP tool name or description" }
+        }
+        if !seen.insert(tool.name.clone()) { fail Problem { message: "${origin}duplicate MCP tool ${tool.name}" } }
+        let exported = false
+        for entry in app.entries { if entry.name == tool.entry { exported = true } }
+        if !exported { fail Problem { message: "unknown MCP entry ${tool.entry}" } }
+        let .Some(scheme) = checker.env.lookup(tool.entry) else { fail Problem { message: "missing MCP signature" } }
+        if tool.args.len() + 1 != scheme.body.arity() { fail Problem { message: "$origin${tool.name}: wrong MCP argument count" } }
+        let names: Set<str> = Set.new()
+        let args: Vec<str> = []
+        for arg in tool.args {
+            if !tool_name(arg) || !names.insert(arg.clone()) { fail Problem { message: "$origin${tool.name}: invalid or duplicate MCP argument" } }
+            args.push(location(arg))
+        }
+        let schema = tool_schema(tool, scheme.body, checker, mut budget)?
+        let entry = location(tool.entry)
+        src.push("let .Some(tool$i) = entries.get_view($entry) else { fail Problem { message: \"missing MCP entry\" } }\n")
+        src.push("tools.push(forma.mcp_tool(${location(tool.name)}, $entry, [${std.text.join(args, ", ")}], ${location(schema)}, tool$i.signature))\n")
+    }
+    src
+}

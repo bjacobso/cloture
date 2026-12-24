@@ -1,0 +1,36 @@
+
+// Positional arguments follow the checked Forma function. Return the raw
+// Response so callers can inspect typed failures and choose their JSON codec.
+export function createClient(origin, send = globalThis.fetch) {
+  const url = new URL(origin);
+  if (!["https:","http:"].includes(url.protocol) || url.pathname !== "/" ||
+      url.username || url.password || url.search || url.hash) throw TypeError("expected HTTP origin");
+  return Object.fromEntries(routes.map(([id,{method,path,bindings}]) => [id, (...args) => {
+    if (args.length !== bindings.length) throw TypeError(`${id}: expected ${bindings.length} arguments`);
+    const query = new URLSearchParams();
+    const captures = new Map();
+    const init = {method,redirect:"error"};
+    for (const {in:location,name,index} of bindings) {
+      const value = args[index];
+      if (location === "body") {
+        init.headers = {"Content-Type":"application/json"};
+        init.body = JSON.stringify(value, (_,x) => {
+          if (typeof x === "number" && !Number.isSafeInteger(x)) throw TypeError("expected safe JSON integer");
+          return x;
+        });
+        if (init.body === undefined) throw TypeError("expected JSON body");
+      } else {
+        if (!["string","boolean","bigint"].includes(typeof value) && !Number.isSafeInteger(value))
+          throw TypeError(`invalid ${name}`);
+        const text = String(value);
+        if (location === "query") query.set(name,text);
+        else {
+          if (!text || text === "." || text === ".." || /[\/\\]/.test(text)) throw TypeError(`invalid ${name}`);
+          captures.set(name,encodeURIComponent(text));
+        }
+      }
+    }
+    const target = path.replace(/\{([^{}]+)\}/g, (_,name) => captures.get(name));
+    return send(url.origin + target + (query.size ? `?${query}` : ""),init);
+  }]));
+}

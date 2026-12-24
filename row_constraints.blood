@@ -1,0 +1,223 @@
+namespace forma
+
+// A single label must occur somewhere in the union. The obligation belongs
+// to the binding, even when its body discards the result of the handler.
+pub struct RowObligation { row: Ty, key: str, at: str }
+
+namespace forma.checker
+
+priv fn defer_row(mut solver: forma.Solver, row_type: forma.Ty, key: str, at: str) fails { forma.Problem } {
+    forma.scratch(mut solver.temporary, row_type.arity() + 1, 64, at, "effect constraints")?
+    solver.pending_rows.push(forma.RowObligation { row: row_type.clone(), key: key.clone(), at: at.clone() })
+}
+
+priv fn pending_rows(mut solver: forma.Solver, mark: u64) -> Vec<forma.RowObligation> needs { forma.Checkpoint } fails { forma.Problem } {
+    let open: Vec<forma.RowObligation> = []
+    while solver.pending_rows.len() > mark {
+        let .Some(item) = solver.pending_rows.try_remove(solver.pending_rows.len() - 1) else { break }
+        let row_type = resolved(mut solver, item.row, item.at)?
+        let found = false
+        let tails: Vec<forma.Ty> = []
+        for part in row_type.parts() {
+            solver_charge(mut solver, item.at)?
+            if part.tag() == item.key { found = true; break }
+            if part is .Variable(_) || part.tag().starts_with("#row:") { tails.push(part.clone()) }
+            if part is .Omit(_) {
+                let excluded = false
+                for i in 1..part.arity() {
+                    if part.child(i).tag() == item.key { excluded = true }
+                }
+                if !excluded { tails.push(part.child(0).to_owned()) }
+            }
+        }
+        if found { continue }
+        if tails.len() == 0 {
+            fail forma.problem_at(item.at, "no callback supplies ${item.key}", .General)
+        }
+        open.push(forma.RowObligation { row: row_type.rebuild(tails), key: item.key.clone(), at: item.at.clone() })
+    }
+    open
+}
+
+priv fn require_solved_rows(mut solver: forma.Solver) needs { forma.Checkpoint } fails { forma.Problem } {
+    let open = pending_rows(mut solver, 0)?
+    if open.len() > 0 { fail forma.problem_at(open[0].at, "unresolved callback constraint for ${open[0].key}", .General) }
+}
+
+priv fn capture_rows(mut solver: forma.Solver, mut scheme: forma.Scheme, mark: u64, local: bool) needs { forma.Checkpoint } fails { forma.Problem } {
+    let open = pending_rows(mut solver, mark)?
+    attach_rows(mut solver, mut scheme, open, local)?
+}
+
+priv fn attach_rows(mut solver: forma.Solver, mut scheme: forma.Scheme, open: Vec<forma.RowObligation>, local: bool) needs { forma.Checkpoint } fails { forma.Problem } {
+    for item in open {
+        let captured = false
+        for tail in item.row.parts() {
+            solver_charge(mut solver, item.at)?
+            if scheme.quantified.contains(tail.index()) { captured = true }
+            else if !local { fail forma.problem_at(item.at, "ambiguous callback constraint for ${item.key}", .General) }
+        }
+        if !captured { solver.pending_rows.push(item.clone()); continue }
+        // Two handlers in the same cycle may require the same union in
+        // different argument orders. Publish the predicate only once.
+        let duplicate = for prior in scheme.obligations {
+            solver_charge(mut solver, item.at)?
+            if prior.key == item.key && prior.row.tag() == item.row.tag() &&
+                includes_tails(mut solver, prior.row.parts(), item.row.parts(), item.at)? &&
+                includes_tails(mut solver, item.row.parts(), prior.row.parts(), item.at)? { break true }
+        } else { false }
+        if !duplicate {
+            forma.scratch(mut solver.temporary, item.row.arity() + 1, 64, item.at, "generalized effect constraints")?
+            scheme.obligations.push(item.clone())
+        }
+    }
+}
+
+// Row kinds live in a separate namespace from value type parameters. Only
+// signatures introduce them; service declarations and aliases stay closed.
+priv fn row_parameters(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, mut kinds: Map<str, str>) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    solver_charge(mut solver, n.at)?
+    if forma.form_head(nodes, id) == "Effect" && n.children.len() >= 2 {
+        row_parameters(mut solver, nodes, n.children[1], mut kinds)?
+        for i in 2..n.children.len() {
+            let kind = if i == 2 { "Errors" } else { "Needs" }
+            let group = nodes[n.children[i]]
+            for j in 0..group.children.len() {
+                if nodes[group.children[j]].text != "&" { continue }
+                if j + 1 == group.children.len() { fail forma.problem_at(group.at, "missing effect row variable", .General) }
+                let tail = nodes[group.children[j + 1]]
+                let key = if forma.form_head(nodes, group.children[j + 1]) == "without" && tail.children.len() >= 3 {
+                    nodes[tail.children[1]].text.clone()
+                } else { tail.text.clone() }
+                if key.byte(0) < 'a' || key.byte(0) > 'z' { fail forma.problem_at(tail.at, "expected lowercase effect row variable", .General) }
+                if kinds.lookup(key) is .Some(old) && old != kind { fail forma.problem_at(tail.at, "conflicting row kinds for $key", .General) }
+                kinds.insert(key, kind.clone())
+            }
+        }
+        return
+    }
+    for child in n.children { row_parameters(mut solver, nodes, child, mut kinds)? }
+}
+
+priv fn read_row_tail(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, kind: str, params: Map<str, forma.Ty>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let masked = forma.form_head(nodes, id) == "without" && n.children.len() >= 3
+    let key = if masked { nodes[n.children[1]].text.clone() } else { n.text.clone() }
+    let .Some(t) = params.lookup("$kind:$key") else { fail forma.problem_at(n.at, "undeclared effect row $key", .General) }
+    if !masked { return t }
+    let parts: Vec<forma.Ty> = [t]
+    for i in 2..n.children.len() {
+        solver_charge(mut solver, n.at)?
+        let label = nodes[n.children[i]].text
+        if (kind == "Errors" && !solver.constructors.contains(label)) || (kind == "Needs" && !solver.operations.contains(label)) {
+            fail forma.problem_at(n.at, "unknown $kind label $label", .General)
+        }
+        parts.push(atom(label))
+    }
+    forma.Ty.Omit(parts)
+}
+
+priv fn check_row_constraints(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, kinds: Map<str, str>,
+                              flexible: Map<str, forma.Ty>, mark: u64) needs { forma.Checkpoint } fails { forma.Problem } {
+    let open = pending_rows(mut solver, mark)?
+    let clauses: Vec<forma.RowObligation> = []
+    let n = nodes[id]
+    if forma.form_head(nodes, id) == "where" {
+        for i in 1..n.children.len() - 1 {
+            let clause = nodes[n.children[i]]
+            solver_charge(mut solver, clause.at)?
+            if forma.form_head(nodes, n.children[i]) != "has" || clause.children.len() < 3 {
+                fail forma.problem_at(clause.at, "expected (has label row ...)", .General)
+            }
+            let key = nodes[clause.children[1]].text
+            let kind = if solver.operations.contains(key) { "Needs" } else { "Errors" }
+            if kind == "Errors" && !solver.constructors.contains(key) { fail forma.problem_at(clause.at, "unknown error $key", .General) }
+            let parts: Vec<forma.Ty> = []
+            for j in 2..clause.children.len() {
+                solver_charge(mut solver, clause.at)?
+                let name = nodes[clause.children[j]].text
+                if kinds.lookup(name) is .Some(k) && k == kind {
+                    parts.push(atom("#row:$name"))
+                } else { fail forma.problem_at(clause.at, "expected $kind row $name", .General) }
+            }
+            clauses.push(forma.RowObligation { row: type_from_name(kind, parts), key: key.clone(), at: clause.at.clone() })
+        }
+    }
+    for item in open {
+        let proved = false
+        let names: Set<str> = Set.new()
+        for t in item.row.parts() { let _ = names.insert(t.tag().clone()) }
+        for clause in clauses {
+            solver_charge(mut solver, n.at)?
+            if clause.key != item.key || clause.row.tag() != item.row.tag() { continue }
+            let subset = true
+            for t in clause.row.parts() {
+                solver_charge(mut solver, n.at)?
+                if !names.contains(t.tag()) { subset = false }
+            }
+            if subset { proved = true; break }
+        }
+        if !proved { fail forma.problem_at(n.at, "missing has constraint for ${item.key}", .General) }
+    }
+    for clause in clauses {
+        let parts: Vec<forma.Ty> = []
+        for t in clause.row.parts() {
+            let key = t.tag()[5..t.tag().len()]
+            if flexible.lookup("${clause.row.tag()}:$key") is .Some(v) { parts.push(v) }
+        }
+        let group = clause.row.rebuild(parts)
+        defer_row(mut solver, group, clause.key, clause.at)?
+    }
+}
+
+namespace forma
+
+test "explicit row variables are rigid and cannot change kinds or hide operations" {
+    let checker = Checker {}
+    let mixed = try check_source(mut checker, "mixed", """
+        (: wrong (-> (Effect Int [& x] [& x]) Int))
+        (define wrong [a] 1)
+        """)
+    assert mixed is .Err(e) && e.message.contains("conflicting row kinds for x")
+    let malformed = try check_source(mut checker, "malformed", """
+        (: wrong (-> (Effect Int [&]) Int))
+        (define wrong [a] 1)
+        """)
+    assert malformed is .Err(e) && e.message.contains("missing effect row variable")
+    let hidden = try check_source(mut checker, "hidden", """
+        (: hidden (-> (-> Int (Effect Int [& e] [& r])) (Effect Int [& e] [])))
+        (define hidden [f] (do! [x (f 1)] (succeed x)))
+        """)
+    assert hidden is .Err(e) && e.message.contains("expected [], got [& r]")
+}
+
+test "written unions may reorder callback rows and share a failure variable" {
+    let checker = Checker {}
+    let text = check_source(mut checker, "order", """
+        (: chain (-> (-> Int (Effect Int [& e] [& r]))
+                     (-> Int (Effect Int [& e] [& s]))
+                     (Effect Int [& e] [& s & r])))
+        (define chain [f g] (do! [x (f 1)] (g x)))
+        (service Db (: read (-> Int (Effect Int))) (: put (-> Int (Effect Int))))
+        (chain Db.read Db.put)
+        """)?
+    assert text.contains("(Effect Int [] [Db.put Db.read])")
+}
+
+test "generalized has constraints survive aliases and keep other effects" {
+    let checker = Checker {}
+    let signatures = check_source(mut checker, "chain", """
+        (error Absent Int)
+        (error Invalid Int)
+        (service Db (: read (-> Int (Effect Int [Absent]))) (: put (-> Int (Effect Int [Invalid]))))
+        (define recover [f g] (catch (do! [x (f 1)] (g x)) (Absent e) (succeed 0)))
+        (define forward [a b] (let [h recover] (h a b)))
+        (forward Db.read Db.put)
+        (forward Db.put Db.read)
+        """)?
+    assert signatures.contains("forward : (has Absent")
+    assert signatures.contains("(Effect Int [Invalid] [Db.put Db.read])\n(Effect Int [Invalid] [Db.put Db.read])")
+    let denied = try check_source(mut checker, "denied", "(forward Db.put Db.put)")
+    assert denied is .Err(e) && e.message.contains("denied:1:2: no callback supplies Absent")
+}

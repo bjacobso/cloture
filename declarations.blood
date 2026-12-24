@@ -1,0 +1,330 @@
+namespace forma
+
+pub struct TypeDef {
+    params: Vec<u64>
+    body: Ty
+    cases: Vec<str> = []
+    indexed: bool = false
+}
+
+pub fn form_head(nodes: Vec<Node>, id: u64) -> str {
+    let n = nodes[id]
+    if n.text != "(" || n.children.len() == 0 { return "" }
+    nodes[n.children[0]].text.clone()
+}
+
+namespace forma.checker
+
+priv fn scalar_type(s: str) -> bool {
+    s == "Int" || s == "Float" || s == "String" || s == "Bool" || s == "Unit" || s == "Symbol" || s == "Type" || s == "Syntax" || s == "EntryRef"
+}
+
+priv fn type_parameters(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, mut names: Set<str>) needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    solver_charge(mut solver, n.at)?
+    if n.text.byte(0) >= 'a' && n.text.byte(0) <= 'z' {
+        let _ = names.insert(n.text.clone())
+    }
+    for child in n.children { type_parameters(mut solver, nodes, child, mut names)? }
+}
+
+// Check with rigid names first: a body returning Int cannot satisfy
+// (-> a a) just because unification could choose a = Int. Publish a
+// fresh polymorphic scheme only after the obligation succeeds.
+priv fn ascribed(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, rhs: u64, inferred: forma.Ty) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    annotation_type(mut solver, nodes, id, rhs, .Some(inferred.clone()))?
+}
+
+// With no body yet, build the recursive hypothesis. When the body is
+// available, check it against rigid parameters before publishing its type.
+priv fn annotation_type(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, rhs: u64, inferred: Option<forma.Ty>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let spec = id
+    if forma.form_head(nodes, id) == "where" {
+        let xs = nodes[id].children
+        if xs.len() < 3 { fail forma.problem_at(nodes[id].at, "expected constraints and type", .General) }
+        spec = xs[xs.len() - 1]
+    }
+    let names: Set<str> = Set.new()
+    type_parameters(mut solver, nodes, spec, mut names)?
+    let kinds: Map<str, str> = Map.new()
+    row_parameters(mut solver, nodes, spec, mut kinds)?
+    let rigid: Map<str, forma.Ty> = Map.new()
+    let flexible: Map<str, forma.Ty> = Map.new()
+    for key in names.items_view() {
+        if kinds.lookup(key) is .Some(kind) {
+            rigid.insert("$kind:$key", atom("#row:$key"))
+            flexible.insert("$kind:$key", fresh(mut solver))
+            continue
+        }
+        rigid.insert(key.clone(), atom("'$key"))
+        flexible.insert(key.clone(), fresh(mut solver))
+    }
+    let mark = solver.pending_rows.len()
+    if inferred is .Some(actual) {
+        let declared = read_type(mut solver, nodes, spec, rigid)?
+        check_expected(mut solver, nodes, rhs, declared, actual)?
+        mark = 0
+    }
+    check_row_constraints(mut solver, nodes, id, kinds, flexible, mark)?
+    read_type(mut solver, nodes, spec, flexible)?
+}
+
+// Type constructors are resolved in declaration order. A tagged definition
+// registers its nominal result before reading its (possibly recursive) cases.
+priv fn read_type(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64,
+                  params: Map<str, forma.Ty>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    check_charge(mut solver, n.at)?
+    forma.scratch(mut solver.temporary, 1, 32, n.at, "type syntax")?
+    let xs = n.children
+    if n.text == "{" {
+        let items: Vec<forma.Ty> = []
+        let seen: Set<str> = Set.new()
+        if xs.len() % 2 != 0 { fail forma.problem_at(n.at, "expected field types", .General) }
+        let i: u64 = 0
+        while i < xs.len() {
+            let key = nodes[xs[i]]
+            if !key.text.starts_with(":") || key.text.len() == 1 || !seen.insert(key.text.clone()) {
+                fail forma.problem_at(key.at, "expected distinct keyword field", .General)
+            }
+            items.push(field_ty(atom(key.text), read_type(mut solver, nodes, xs[i + 1], params)?))
+            i += 2
+        }
+        return row(items, .None)
+    }
+    let tag = if n.text == "(" { forma.form_head(nodes, id) } else { n.text.clone() }
+    if tag == "Union" {
+        if xs.len() < 3 { fail forma.problem_at(n.at, "Union needs at least two literals", .General) }
+        let members: Set<str> = Set.new()
+        for i in 1..xs.len() {
+            let member = nodes[xs[i]]
+            solver_charge(mut solver, member.at)?
+            if !member.text.starts_with("\"") || !members.insert(member.text.clone()) {
+                fail forma.problem_at(member.at, "expected distinct string literals", .General)
+            }
+        }
+        return labels("Union", members)
+    }
+    if tag == "Effect" { return read_effect(mut solver, nodes, id, params)? }
+    let args: Vec<forma.Ty> = []
+    if n.text == "(" {
+        if xs.len() == 0 { fail forma.problem_at(n.at, "empty type expression", .General) }
+        for i in 1..xs.len() { args.push(read_type(mut solver, nodes, xs[i], params)?) }
+    }
+    if tag == "->" {
+        if args.len() == 0 { fail forma.problem_at(n.at, "invalid function type", .General) }
+        return forma.Ty.Arrow(args)
+    }
+    if tag == "Vector" || tag == "List" {
+        if args.len() != 1 { fail forma.problem_at(n.at, "wrong type arity for $tag", .General) }
+        return forma.Ty.Vector(args)
+    }
+    if tag == "Optional" {
+        if args.len() != 1 { fail forma.problem_at(n.at, "wrong type arity for Optional", .General) }
+        return forma.Ty.Optional(args)
+    }
+    if tag == "Nullable" {
+        if args.len() != 1 || (args[0].tag() != "Int" && args[0].tag() != "Bool" && args[0].tag() != "String") {
+            fail forma.problem_at(n.at, "Nullable expects Int, Bool or String", .General)
+        }
+        return forma.Ty.Nullable(args)
+    }
+    if args.len() == 1 && params.lookup(tag) is .Some(f) {
+        return forma.Ty.Apply([f, args[0].clone()])
+    }
+    if args.len() == 0 {
+        if tag == "Str" { return atom("String") }
+        if scalar_type(tag) { return atom(tag) }
+        if params.lookup(tag) is .Some(t) { return t }
+    }
+    let .Some(def) = solver.definitions.lookup(tag) else {
+        fail forma.problem_at(n.at, "unknown type $tag", .General)
+    }
+    if def.params.len() != args.len() { fail forma.problem_at(n.at, "wrong type arity for $tag", .General) }
+    let replacements: Map<u64, forma.Ty> = Map.new()
+    for i in 0..args.len() { replacements.insert(def.params[i], args[i].clone()) }
+    expand_alias(mut solver, def.body, replacements, n.at)?
+}
+
+priv fn expand_alias(mut solver: forma.Solver, t: forma.Ty, replacements: Map<u64, forma.Ty>, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    check_charge(mut solver, at)?
+    forma.scratch(mut solver.temporary, 1, 32, at, "alias expansion")?
+    if t is .Variable(_) && replacements.lookup(t.index()) is .Some(value) {
+        check_type_size(mut solver, value, at)?
+        return value
+    }
+    if t.arity() == 0 { return t.clone() }
+    let parts: Vec<forma.Ty> = []
+    for part in t.parts() { parts.push(expand_alias(mut solver, part, replacements, at)?) }
+    t.rebuild(parts)
+}
+
+priv fn declare_type(mut checker: forma.Checker, nodes: Vec<forma.Node>, id: u64) -> str needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let xs = n.children
+    if xs.len() != 3 { fail forma.problem_at(n.at, "type expects a name and definition", .General) }
+    let header = nodes[xs[1]]
+    let label = if header.text == "(" { forma.form_head(nodes, xs[1]) } else { header.text.clone() }
+    if label.is_empty() || label.byte(0) < 'A' || label.byte(0) > 'Z' ||
+        scalar_type(label) || label == "List" || label == "Vector" || label == "Tagged" || label == "Union" || label == "Str" ||
+        label == "Field" || label == "Record" || label == "Effect" || label == "Needs" ||
+        label == "Optional" || label == "Nullable" || label == "Variadic" || label == "Apply" || label == "Errors" || checker.solver.definitions.contains(label) {
+        fail forma.problem_at(header.at, "invalid or duplicate type $label", .General)
+    }
+    let params: Map<str, forma.Ty> = Map.new()
+    let ids: Vec<u64> = []
+    let args: Vec<forma.Ty> = []
+    if header.text == "(" {
+        for i in 1..header.children.len() {
+            let p = nodes[header.children[i]]
+            solver_charge(mut checker.solver, p.at)?
+            let key = forma.name(p)?
+            if key.byte(0) < 'a' || key.byte(0) > 'z' || params.contains(key) {
+                fail forma.problem_at(p.at, "invalid type parameter $key", .General)
+            }
+            let t = fresh(mut checker.solver)
+            params.insert(key, t.clone())
+            ids.push(t.index())
+            args.push(t)
+        }
+    }
+    if forma.form_head(nodes, xs[2]) != "Tagged" {
+        let body = read_type(mut checker.solver, nodes, xs[2], params)?
+        checker.solver.definitions.insert(label.clone(), forma.TypeDef { params: ids, body })
+        return "type $label"
+    }
+    let result = forma.Ty.Named(label.clone(), args)
+    let variants = nodes[xs[2]].children
+    if variants.len() < 2 { fail forma.problem_at(n.at, "empty tagged type", .General) }
+    let def = forma.TypeDef { params: ids, body: result.clone() }
+    checker.solver.definitions.insert(label.clone(), def.clone())
+    for i in 1..variants.len() {
+        let variant = nodes[variants[i]]
+        let key = if variant.text == "(" { forma.form_head(nodes, variants[i]) } else { forma.name(variant)? }
+        if key.is_empty() || key.byte(0) < 'A' || key.byte(0) > 'Z' || checker.env.contains(key) {
+            fail forma.problem_at(variant.at, "invalid or duplicate constructor $key", .General)
+        }
+        let fields: Vec<forma.Ty> = []
+        let output = result.clone()
+        if variant.text == "(" {
+            let end = variant.children.len()
+            let local = params.clone()
+            if end >= 3 && nodes[variant.children[end - 2]].text == ":returns" {
+                end -= 2
+                let names: Set<str> = Set.new()
+                for j in 1..variant.children.len() {
+                    type_parameters(mut checker.solver, nodes, variant.children[j], mut names)?
+                }
+                for p in names.items_view() {
+                    if !local.contains(p) { local.insert(p.clone(), fresh(mut checker.solver)) }
+                }
+                output = read_type(mut checker.solver, nodes, variant.children[end + 1], local)?
+                if output.tag() != label || output.arity() != def.params.len() {
+                    fail forma.problem_at(variant.at, "expected constructor result of $label", .General)
+                }
+                def.indexed = true
+                checker.solver.indexed = true
+            }
+            for j in 1..end {
+                fields.push(read_type(mut checker.solver, nodes, variant.children[j], local)?)
+            }
+        }
+        let t = arrow(fields, output)
+        let scheme = generalize(mut checker.solver, checker.env, t, n.at)?
+        checker.solver.constructors.insert(key.clone(), scheme.clone())
+        checker.env.insert(key.clone(), scheme)
+        def.cases.push(key)
+    }
+    checker.solver.definitions.insert(label.clone(), def)
+    "type $label"
+}
+
+namespace forma
+
+pub struct Arm { key: str, bindings: Vec<str> }
+
+namespace forma.checker
+
+// Only the selected arm runs, but a caller must handle every possible
+// failure and requirement, just as for an effectful if expression.
+priv fn match_result(mut solver: forma.Solver, result: forma.Ty, arm: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let left = root(mut solver, result, at)?
+    let right = root(mut solver, arm, at)?
+    if left is .Effect(_) && right is .Effect(_) {
+        unify(mut solver, left.child(0), right.child(0), at)?
+        return join_actions(mut solver, left.child(1).to_owned(), left.child(2).to_owned(), right, at)?
+    }
+    unify(mut solver, result, arm, at)?
+    result.clone()
+}
+
+priv fn infer_match(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>,
+                    xs: Vec<u64>, hint: forma.HandlerHint) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let at = nodes[xs[0]].at
+    if xs.len() < 4 || xs.len() % 2 != 0 { fail forma.problem_at(at, "expected pattern and body pairs", .General) }
+    let subject = infer(mut solver, nodes, env, xs[1])?
+    let initial = root(mut solver, subject, at)?
+    if initial is .Variable(_) && solver.indexed {
+        let first = forma.pattern(nodes, xs[2])?
+        if solver.constructors.lookup(first.key) is .Some(scheme) {
+            let family = scheme.body.child(scheme.body.arity() - 1)
+            if family.arity() == 0 && solver.definitions.get_view(family.tag()) is .Some(d) && d.indexed {
+                unify(mut solver, initial, family, at)?
+                initial = family.to_owned()
+            }
+        }
+    }
+    if solver.definitions.lookup(initial.tag()) is .Some(d) && d.indexed {
+        return indexed_match(mut solver, nodes, env, xs, initial, d, hint)?
+    }
+    let result = fresh(mut solver)
+    let seen: Set<str> = Set.new()
+    let i: u64 = 2
+    while i < xs.len() {
+        let arm = forma.pattern(nodes, xs[i])?
+        let site = nodes[xs[i]].at
+        if arm.key == "_" {
+            if i + 2 != xs.len() { fail forma.problem_at(nodes[xs[i + 2]].at, "unreachable case after wildcard", .General) }
+            let family = root(mut solver, subject, site)?
+            let count: u64 = if family is .Optional(_) { 2 }
+                else if solver.definitions.lookup(family.tag()) is .Some(def) { def.cases.len() }
+                else { 0 }
+            if count == 0 { fail forma.problem_at(site, "wildcard requires a known tagged type", .General) }
+            if seen.len() == count { fail forma.problem_at(site, "unreachable wildcard", .General) }
+            let body = infer(mut solver, nodes, env, xs[i + 1])?
+            return match_result(mut solver, result, body, nodes[xs[i + 1]].at)?
+        }
+        if !seen.insert(arm.key.clone()) { fail forma.problem_at(site, "duplicate case ${arm.key}", .General) }
+        let ctor = if solver.constructors.lookup(arm.key) is .Some(scheme) {
+            instantiate(mut solver, scheme, site)?
+        } else if arm.key == "Some" || arm.key == "None" {
+            optional_constructor(mut solver, arm.key)
+        } else { fail forma.problem_at(site, "unknown constructor ${arm.key}", .General) }
+        if ctor.arity() != arm.bindings.len() + 1 { fail forma.problem_at(site, "wrong pattern arity", .General) }
+        if solver.definitions.get_view(ctor.child(arm.bindings.len()).tag()) is .Some(d) && d.indexed {
+            fail forma.problem_at(site, "indexed match needs a known subject type", .General)
+        }
+        unify(mut solver, subject, ctor.child(arm.bindings.len()), site)?
+        forma.scratch(mut solver.temporary, env.len(), 48, site, "match scope")?
+        forma.scratch(mut solver.temporary, arm.bindings.len(), 48, site, "match scope")?
+        let scope = env.clone()
+        for j in 0..arm.bindings.len() {
+            scope.insert(arm.bindings[j].clone(), forma.Scheme { body: ctor.child(j).to_owned() })
+        }
+        let body = infer(mut solver, nodes, scope, xs[i + 1])?
+        result = match_result(mut solver, result, body, nodes[xs[i + 1]].at)?
+        i += 2
+    }
+    let family = root(mut solver, subject, at)?
+    if family is .Optional(_) {
+        if !seen.contains("Some") { fail forma.problem_at(at, "missing case Some", .General) }
+        if !seen.contains("None") { fail forma.problem_at(at, "missing case None", .General) }
+    }
+    if solver.definitions.lookup(family.tag()) is .Some(def) {
+        for k in def.cases {
+            solver_charge(mut solver, at)?
+            if !seen.contains(k) { fail forma.problem_at(at, "missing case $k", .General) }
+        }
+    }
+    result
+}

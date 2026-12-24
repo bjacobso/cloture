@@ -1,0 +1,420 @@
+namespace forma
+
+pub struct Binding {
+    id: u64
+    value: Value
+    heads: Vec<Vec<str>> = []
+}
+
+pub fn builtin(s: str) -> bool {
+    primitive_arity(s) > 0
+}
+
+pub fn primitive_arity(s: str) -> u64 {
+    if s == "assoc" || s == "reduce" { return 3 }
+    if s == "not" || s == "count" || s == "first" || s == "reverse" || s == "sqrt" { return 1 }
+    if s == "+" || s == "-" || s == "*" || s == "=" || s == "<" || s == "get" ||
+        s == "map" || s == "filter" || s == "nullable-or" || s == "<=" || s == ">" || s == ">=" ||
+        s == "str" || s == "nth" || s == "concat" || s == "conj" || s == "quot" { return 2 }
+    0
+}
+
+pub fn number(s: str) -> bool {
+    let i: u64 = if s.starts_with("-") && s.len() > 1 { 1 } else { 0 }
+    s.byte(i) >= '0' && s.byte(i) <= '9'
+}
+
+pub fn numeric_literal(s: str, at: str) -> Value fails { Problem } {
+    if s.contains(".") || s.contains("e") || s.contains("E") {
+        let parsed: Option<f64> = try std.num.parse_f64(s)
+        if parsed is .Some(x) && x.is_finite() { return .Float(x) }
+        fail problem_at(at, "invalid Float $s", .General)
+    }
+    let parsed: Option<i64> = try std.num.parse_i64(s)
+    let .Some(v) = parsed else { fail problem_at(at, "invalid integer $s", .General) }
+    .Int(v)
+}
+
+namespace forma.evaluator
+
+priv fn as_float(v: forma.Value, at: str) -> f64 fails { forma.Problem } {
+    if v is .Int(i) { return i.to_f64() }
+    if v is .Float(x) { return x }
+    fail forma.problem_at(at, "expected a number", .General)
+}
+
+// Ordinary library primitives may be shadowed. Keep operators with special
+// checking or evaluation rules reserved until they use resolved bindings.
+namespace forma
+
+priv fn reserved_primitive(s: str) -> bool {
+    s == "+" || s == "-" || s == "*" || s == "quot" || s == "=" || s == "<" ||
+        s == "<=" || s == ">" || s == ">=" || s == "get" || s == "assoc" || s == "not" || s == "nth"
+}
+
+pub fn name(n: Node) -> str fails { Problem } {
+    let s = n.text
+    if number(s) || reserved_primitive(s) || action_form(s) || s == "effect" || s == "await" || s == "with-resource" || s == "true" || s == "false" || s == "if" || s == "nil" ||
+        s == "fn" || s == "let" || s == "define" || s == "signature" || s == "match" || s == "type" || s == "macro" ||
+        s == "quote" || s == "form" || s == "(" || s == "[" ||
+        s == "{" || s.starts_with(":") || s.starts_with("\"") {
+        fail problem_at(n.at, "expected a binding name", .General)
+    }
+    s.clone()
+}
+
+namespace forma.evaluator
+
+priv fn calculate(at: str, key: str, left: forma.Value, right: forma.Value) -> forma.Value fails { forma.Problem } {
+    if key != "quot" && (left is .Float(_) || right is .Float(_)) {
+        let x = as_float(left, at)?
+        let y = as_float(right, at)?
+        if key == "<" { return .Bool(x < y) }
+        if key == "<=" { return .Bool(x <= y) }
+        if key == ">" { return .Bool(x > y) }
+        if key == ">=" { return .Bool(x >= y) }
+        let value = if key == "+" { x + y } else if key == "-" { x - y } else { x * y }
+        if !value.is_finite() { fail forma.problem_at(at, "Float overflow", .General) }
+        return .Float(value)
+    }
+    let bad = forma.problem_at(at, "$key expects integers", .General)
+    let .Int(a) = left else { fail bad }
+    let .Int(b) = right else { fail bad }
+    if key == "<" { return .Bool(a < b) }
+    if key == "<=" { return .Bool(a <= b) }
+    if key == ">" { return .Bool(a > b) }
+    if key == ">=" { return .Bool(a >= b) }
+    if key == "quot" {
+        if b == 0 { fail forma.problem_at(at, "division by zero", .General) }
+        let quotient: Option<i64> = try a.checked_div(b)
+        let .Some(q) = quotient else { fail forma.problem_at(at, "integer overflow", .General) }
+        return .Int(q)
+    }
+    let result = try {
+        if key == "+" { a.checked_add(b)? }
+        else if key == "-" { a.checked_sub(b)? }
+        else { a.checked_mul(b)? }
+    }
+    let .Ok(v) = result else { fail forma.problem_at(at, "integer overflow", .General) }
+    .Int(v)
+}
+
+pub fn eval(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
+             locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    if nodes[id].origin == 0 { return eval_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)? }
+    let result = try eval_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)
+    match result {
+        .Ok(value) => value,
+        .Err(e) => {
+            if e.exhausted { fail e.clone() }
+            fail forma.node_problem(nodes, id, e)
+        }
+    }
+}
+
+priv fn eval_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
+                  locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let at = n.at
+    forma.charge(mut budget, cancel, at)?
+    forma.scratch(mut budget.temporary_bytes, 1, 32, at, "evaluation")?
+    forma.reserve(mut budget, 32, at)?
+    if depth > 128 || depth > budget.depth { fail forma.problem_at(at, "evaluation depth limit", .General) }
+    let s = n.text
+    // Keep the call evaluator's locals off the Wasm stack while traversing
+    // nested data literals, which may reach the full parser depth.
+    if s == "(" { return eval_call_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)? }
+    return eval_data_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)?
+}
+
+priv fn eval_data_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
+                       locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let at = n.at
+    let s = n.text
+    if n.core is .Unit { return .Unit }
+    if n.core is .Boolean(value) { return .Bool(value) }
+    if n.core is .Number { return forma.numeric_literal(s, at)? }
+    if n.core is .Text {
+        forma.reserve(mut budget, s.len() - 1, at)?
+        return .Text(s[1..s.len()].clone())
+    }
+    if n.core is .Invalid(reason) { fail forma.problem_at(at, "$reason", .General) }
+    if n.core is .Keyword { forma.reserve(mut budget, s.len(), at)?; return .Keyword(s.clone()) }
+    if n.core is .Vector {
+        forma.scratch(mut budget.temporary_bytes, n.children.len(), 32, at, "vector construction")?
+        let values: Vec<forma.Value> = []
+        for child in n.children {
+            values.push(eval(nodes, child, globals, locals, limit, depth + 1, mut budget, cancel)?)
+        }
+        return .Vector(values)
+    }
+    if n.core is .Record {
+        forma.scratch(mut budget.temporary_bytes, n.children.len() / 2, 48, at, "record construction")?
+        forma.scratch(mut budget.temporary_bytes, n.optional.len(), 48, at, "optional fields")?
+        let fields: Map<str, forma.Value> = Map.new()
+        let i: u64 = 0
+        while i < n.children.len() {
+            let field = nodes[n.children[i]]
+            if !field.text.starts_with(":") || field.text == ":" {
+                fail forma.problem_at(field.at, "expected keyword field", .General)
+            }
+            if fields.contains(field.text) { fail forma.problem_at(field.at, "duplicate field ${field.text}", .General) }
+            if i + 1 == n.children.len() { fail forma.problem_at(field.at, "missing field value", .General) }
+            forma.reserve(mut budget, field.text.len(), at)?
+            fields.insert(field.text.clone(), eval(nodes, n.children[i + 1], globals, locals, limit, depth + 1, mut budget, cancel)?)
+            i += 2
+        }
+        for key in n.optional {
+            forma.reserve(mut budget, 32, at)?
+            if fields.lookup(key) is .Some(v) {
+                fields.insert(key.clone(), .Tagged(forma.Tagged { key: "Some", values: [v] }))
+            } else { fields.insert(key.clone(), .Tagged(forma.Tagged { key: "None", values: [] })) }
+        }
+        return .Record(fields)
+    }
+    if locals.get_view(s) is .Some(v) {
+        forma.reserve_value(mut budget, v, at)?
+        return v.to_owned()
+    }
+    if globals.get_view(s) is .Some(g) && g.id <= limit {
+        forma.reserve_value(mut budget, g.value, at)?
+        return g.value.clone()
+    }
+    if forma.builtin(s) { return .Primitive(s.clone()) }
+    if s == "Some" { return .Constructor(forma.Constructor { key: "Some", arity: 1 }) }
+    if s == "None" { return .Tagged(forma.Tagged { key: "None", values: [] }) }
+    fail forma.problem_at(at, "unknown value $s", .General)
+}
+
+priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
+                       locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let at = n.at
+    let xs = n.children
+    if n.core is .Invalid(reason) { fail forma.problem_at(at, "$reason", .General) }
+    let op = nodes[xs[0]]
+    let key = op.text
+    if n.core is .SyntaxOp { return forma.eval_tree(nodes, xs, globals, locals, limit, depth, mut budget, cancel)? }
+    if n.core is .Ascribe(_, _) {
+        let value = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
+        if nodes[xs[2]].text == "Float" && value is .Int(i) { return .Float(i.to_f64()) }
+        return value
+    }
+    if n.core is .Action {
+        return eval_action(nodes, globals, locals, limit, depth, id, mut budget, cancel)?
+    }
+    if n.core is .Quote || n.core is .Reference || n.core is .Symbol || n.core is .Schema || n.core is .Entry {
+        if n.core is .Quote && xs.len() != 2 { fail forma.problem_at(at, "quote expects one expression", .General) }
+        if key != "F#ref" && xs.len() != 2 { fail forma.problem_at(at, "invalid syntax literal", .General) }
+        let text = forma.syntax_text(nodes, xs[1], mut budget.temporary_bytes)?
+        forma.reserve(mut budget, text.len(), at)?
+        if n.core is .Schema { return .Schema(forma.Schema { id, text }) }
+        return .Syntax(text)
+    }
+    if n.core is .Match {
+        if xs.len() < 4 || xs.len() % 2 != 0 { fail forma.problem_at(at, "expected pattern and body pairs", .General) }
+        let subject = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
+        let .Tagged(tag) = subject else { fail forma.problem_at(at, "expected tagged value", .General) }
+        let i: u64 = 2
+        while i < xs.len() {
+            let arm = forma.pattern(nodes, xs[i])?
+            if arm.key == "_" { return eval(nodes, xs[i + 1], globals, locals, limit, depth + 1, mut budget, cancel)? }
+            if arm.key == tag.key {
+                if arm.bindings.len() != tag.values.len() { fail forma.problem_at(at, "wrong pattern arity", .General) }
+                forma.reserve_frame(mut budget, locals, at)?
+                forma.scratch(mut budget.temporary_bytes, arm.bindings.len(), 48, at, "pattern bindings")?
+                forma.reserve_values(mut budget, tag.values, at)?
+                let frame = locals.clone()
+                for j in 0..arm.bindings.len() { frame.insert(arm.bindings[j].clone(), tag.values[j].clone()) }
+                return eval(nodes, xs[i + 1], globals, frame, limit, depth + 1, mut budget, cancel)?
+            }
+            i += 2
+        }
+        fail forma.problem_at(at, "missing case ${tag.key}", .General)
+    }
+    if n.core is .If(test_id, yes_id, no_id) {
+        let condition = eval(nodes, test_id, globals, locals, limit, depth + 1, mut budget, cancel)?
+        let .Bool(ok) = condition else { fail forma.problem_at(at, "if expects a Boolean", .General) }
+        let branch = if ok { yes_id } else { no_id }
+        return eval(nodes, branch, globals, locals, limit, depth + 1, mut budget, cancel)?
+    }
+    if n.core is .Lambda(params_id, body_id) {
+        forma.reserve_frame(mut budget, locals, at)?
+        return closure(nodes, params_id, body_id, locals, limit)?
+    }
+    if n.core is .Let(bindings_id, body_id) {
+        let pairs = nodes[bindings_id].children
+        if pairs.len() % 2 != 0 { fail forma.problem_at(at, "missing binding value", .General) }
+        forma.scratch(mut budget.temporary_bytes, pairs.len() / 2, 48, at, "let bindings")?
+        forma.reserve_frame(mut budget, locals, at)?
+        let frame = locals.clone()
+        let i: u64 = 0
+        while i < pairs.len() {
+            let label = forma.name(nodes[pairs[i]])?
+            let value = eval(nodes, pairs[i + 1], globals, frame, limit, depth + 1, mut budget, cancel)?
+            frame.insert(label, forma.retain_local(mut budget, value, at)?)
+            i += 2
+        }
+        return eval(nodes, body_id, globals, frame, limit, depth + 1, mut budget, cancel)?
+    }
+    // Direct scalar calls have fixed operands. Keep first-class primitives
+    // on the general apply path but avoid allocating a vector per operation.
+    if xs.len() == 3 && (key == "+" || key == "-" || key == "*" || key == "quot" ||
+        key == "<" || key == "<=" || key == ">" || key == ">=" || key == "=") {
+        let left = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
+        let right = eval(nodes, xs[2], globals, locals, limit, depth + 1, mut budget, cancel)?
+        if key == "=" { return .Bool(forma.equal(left, right, at, mut budget, cancel)?) }
+        return calculate(at, key, left, right)?
+    }
+    // Borrow a named closure and fill its frame directly. Evaluate each
+    // argument in the caller's environment, including recursive calls.
+    if !locals.contains(key) && globals.get_view(key) is .Some(binding) && binding.id <= limit &&
+        binding.value is .Function(c) && c.rest.is_empty() && c.params.len() + 1 == xs.len() {
+        forma.reserve_frame(mut budget, c.captured, at)?
+        forma.scratch(mut budget.temporary_bytes, c.params.len(), 48, at, "call frame")?
+        let frame = c.captured.clone()
+        for i in 0..c.params.len() {
+            let argument = eval(nodes, xs[i + 1], globals, locals, limit, depth + 1, mut budget, cancel)?
+            frame.insert(c.params[i].clone(), argument)
+        }
+        return eval(nodes, c.body, globals, frame, c.limit, depth + 1, mut budget, cancel)?
+    }
+    if !forma.builtin(key) && key != "(" && key != "Some" && !locals.contains(key) && !globals.contains(key) {
+        fail forma.problem_at(op.at, "unknown function $key", .General)
+    }
+    let f = eval(nodes, xs[0], globals, locals, limit, depth + 1, mut budget, cancel)?
+    forma.scratch(mut budget.temporary_bytes, xs.len() - 1, 32, at, "arguments")?
+    let args: Vec<forma.Value> = []
+    for i in 1..xs.len() {
+        args.push(eval(nodes, xs[i], globals, locals, limit, depth + 1, mut budget, cancel)?)
+    }
+    apply(nodes, globals, at, f, args, depth + 1, mut budget, cancel)?
+}
+
+namespace forma
+
+pub struct Session {
+    nodes: Vec<Node> = []
+    globals: Map<str, Binding> = Map.new()
+    forms: Set<str> = Set.new()
+    macros: Map<str, Macro> = Map.new()
+    phase: SyntaxPhase = SyntaxPhase {}
+    last: Option<Value> = .None
+}
+
+priv fn run(mut session: Session, path: str, source: str) -> str fails { Problem } {
+    let budget = Budget {}
+    run_with_budget(mut session, path, source, mut budget, Atomic.new<bool>(false))?
+}
+
+// Dynamic execution is isolated. Only the checked loader commits definitions
+// to a persistent host Script.
+pub fn evaluate_with_budget(path: str, source: str, mut budget: Budget, cancel: Atomic<bool>) -> str fails { Problem } {
+    let session = Session {}
+    run_with_budget(mut session, path, source, mut budget, cancel)?
+}
+
+priv fn run_with_budget(mut session: Session, path: str, source: str, mut budget: Budget,
+                        cancel: Atomic<bool>) -> str fails { Problem } {
+    poll_cancel(cancel, path)?
+    reserve(mut budget, source.len(), path)?
+    provide { FlagCheckpoint(cancel), DynamicPhase } {
+        let roots = read_script(mut session.nodes, path, source, mut budget)?
+        let program = forma.expander.expand_phase(mut session, roots, mut budget)?
+        let steps = plan(session.nodes, program, mut budget.temporary_bytes)?
+        let output = execute_checked(mut session, steps, mut budget, cancel)?
+        poll_cancel(cancel, path)?
+        return output
+    }
+}
+
+priv fn execute(mut session: Session, steps: Vec<Step>) -> str fails { Problem } {
+    let budget = Budget {}
+    execute_with_budget(mut session, steps, mut budget, Atomic.new<bool>(false))?
+}
+
+priv fn execute_with_budget(mut session: Session, steps: Vec<Step>, mut budget: Budget,
+                            cancel: Atomic<bool>) -> str fails { Problem } {
+    provide { LocalCheckpoint } { return execute_checked(mut session, steps, mut budget, cancel)? }
+}
+
+priv fn execute_checked(mut session: Session, steps: Vec<Step>, mut budget: Budget,
+                        cancel: Atomic<bool>) -> str needs { Checkpoint } fails { Problem } {
+    let at = forma.evaluator.execute_steps(mut session, steps, mut budget, cancel)?
+    if session.last is .Some(value) { return print_result(mut budget, at, value)? }
+    ""
+}
+
+priv fn execute_plan(mut session: Session, steps: Vec<Step>, mut budget: Budget,
+                     cancel: Atomic<bool>) -> str fails { Problem } {
+    provide { LocalCheckpoint } { return forma.evaluator.execute_steps(mut session, steps, mut budget, cancel)? }
+}
+
+namespace forma.evaluator
+
+pub fn execute_steps(mut session: forma.Session, steps: Vec<forma.Step>, mut budget: forma.Budget,
+                      cancel: Atomic<bool>) -> str needs { forma.Checkpoint } fails { forma.Problem } {
+    defer { forma.clear_versions(mut budget) }
+    let last_at = ""
+    session.last = .None
+    for step in steps {
+        let id = step.id
+        let nodes = session.nodes
+        let n = nodes[id]
+        let xs = n.children
+        if !(step.item is .Expression) {
+            forma.charge(mut budget, cancel, n.at)?
+            forma.scratch(mut budget.temporary_bytes, 1, 48, n.at, "declaration")?
+            forma.reserve(mut budget, 32, n.at)?
+        }
+        if step.item is .Signature { continue }
+        if step.item is .TypeDecl(constructors) {
+            for c in constructors {
+                if session.globals.contains(c.key) {
+                    fail forma.problem_at(n.at, "duplicate constructor ${c.key}", .General)
+                }
+                session.globals.insert(c.key.clone(), forma.Binding { id, value: .Constructor(c.clone()) })
+            }
+        } else if step.item is .Class(def) {
+            for method in def.methods {
+                if session.globals.contains(method.key) { fail forma.problem_at(n.at, "duplicate method ${method.key}", .General) }
+                session.globals.insert(method.key.clone(), forma.Binding { id, value: .Method(method.clone()) })
+            }
+        } else if step.item is .Instance(instance) {
+            for key in instance.bodies.keys_view() {
+                if instance.bodies.lookup(key) is .Some(body) {
+                    let label = forma.instance_key(instance.owner, instance.target, key)
+                    if session.globals.contains(label) { fail forma.problem_at(n.at, "duplicate instance", .General) }
+                    if instance.rule.targets.len() > 1 && session.globals.lookup(key) is .Some(binding) {
+                        let method = binding.clone()
+                        for head in method.heads {
+                            if forma.compatible_heads(head, instance.rule.targets) {
+                                fail forma.problem_at(n.at, "ambiguous instance head ${instance.owner}", .General)
+                            }
+                        }
+                        method.heads.push(instance.rule.targets.clone())
+                        session.globals.insert(key.clone(), method)
+                    }
+                    let value = eval(nodes, body, session.globals, Map.new(), id, 0, mut budget, cancel)?
+                    session.globals.insert(label, forma.Binding { id, value: forma.finish_version(mut budget, value) })
+                }
+            }
+        } else if step.item is .Service(ops) {
+            for op in ops {
+                if session.globals.contains(op.key) { fail forma.problem_at(n.at, "duplicate operation ${op.key}", .General) }
+                session.globals.insert(op.key.clone(), forma.Binding { id, value: .Operation(op.clone()) })
+            }
+        } else if step.item is .Define(key) {
+            if session.globals.contains(key) { fail forma.problem_at(n.at, "duplicate definition $key", .General) }
+            let limit = if step.group_end > 0 { steps[step.group_end].id } else { id }
+            let value = eval(nodes, xs[2], session.globals, Map.new(), limit, 0, mut budget, cancel)?
+            session.globals.insert(key.clone(), forma.Binding { id, value: forma.finish_version(mut budget, value) })
+        } else {
+            let v = eval(nodes, id, session.globals, Map.new(), id, 0, mut budget, cancel)?
+            last_at = n.at.clone()
+            session.last = .Some(forma.finish_version(mut budget, v))
+        }
+    }
+    last_at
+}

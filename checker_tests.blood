@@ -1,0 +1,432 @@
+namespace forma
+
+test "scoped actions infer acquisition, use and release contracts and distinguish their results" {
+    let text = checked("""
+        (error Open Int) (error Read Int) (error Close Int)
+        (service Files
+          (: open (-> Int (Effect Int [Open])))
+          (: read (-> Int (Effect Bool [Read])))
+          (: close (-> Int (Effect Unit [Close]))))
+        (define use [id] (with-resource [file (Files.open id) (Files.close file)] (Files.read file)))
+        """)
+    assert text.ends_with("use : (-> Int (Effect Bool [Close Open Read] [Files.close Files.open Files.read]))")
+    assert checked("(with-resource [x (succeed 1) (succeed x)] (succeed x))").contains("expected Unit, got Int")
+    assert checked("(with-resource [x (succeed 1) (succeed nil)] (succeed x)) x").contains("unbound symbol x")
+}
+
+test "direct effects infer open rows like explicit sequencing" {
+    let direct = checked("(define chain [f g] (effect (await (g (await (f 40))))))")
+    let explicit = checked("(define chain [f g] (do! [x (f 40)] (g x)))")
+    assert direct == explicit && direct.contains("(Effect d [& b & e] [& c & f])")
+    let result = checked("""
+        (error Missing Int)
+        (service Db (: read (-> Int (Effect Int [Missing]))) (: write (-> Int (Effect Int))))
+        (define select [v] (effect (match v (Some n) (await (Db.read n)) None (await (Db.write 0)))))
+        """)
+    assert result.ends_with("(Effect Int [Missing] [Db.read Db.write]))")
+}
+
+test "await is local to an effect body and preserves the offending source site" {
+    assert checked("(await (succeed 1))") == "input:1:1: await requires an enclosing effect body"
+    assert checked("(effect (fn [] (await (succeed 1))))").contains("await requires an enclosing effect body")
+    assert checked("(effect (await 1))") == "input:1:9: expected an Effect"
+    assert checked("(effect (succeed 1))") == "(Effect (Effect Int [] []) [] [])"
+    assert checked("(effect (if true 42 (await false)))").contains("expected an Effect")
+}
+
+test "direct bodies defer pure computations, short circuit and capture lexical bindings" {
+    let script = new_script()
+    let _ = load_script(mut script, "lib", """
+        (error Missing Int)
+        (define pending (effect (+ 9223372036854775807 1)))
+        (define skipped (effect (do (await (fail (Missing 42))) (await pending))))
+        (define later [x] (effect (let [x (await (succeed (+ x 1)))] (+ x 1))))
+        """)?
+    let bad = try load_script(mut script, "bad", "(run-effect pending)")
+    assert bad is .Err(e) && e.message.contains("integer overflow")
+    assert load_script(mut script, "ok", """
+        [(run-effect (catch skipped (Missing e) (match e (Missing n) (succeed n))))
+         (run-effect (later 40))]
+        """)? == "[42 42]"
+}
+
+test "lexical bindings shadow library functions without changing earlier closures" {
+    let s = new_script()
+    assert load_script(mut s, "lib", "(define head [xs] (first xs))")? == ""
+    assert load_script(mut s, "app", "(define first 9) [(head [2]) first (let [first 3] first)]")? == "[2 9 3]"
+}
+
+test "a final wildcard covers only remaining alternatives" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(type Flag (Tagged On Off))")?
+    assert load_script(mut s, "app", "(match (Off) On 1 _ 2)")? == "2"
+    assert load_script(mut s, "app", "(match (On) _ 3)")? == "3"
+    let bad = try load_script(mut s, "bad", "(match (On) On 1 Off 2 _ 3)")
+    assert bad is .Err(e) && e.message.contains("unreachable wildcard")
+    let wrong = try load_script(mut s, "bad", "(match (On) On 1 _ false)")
+    assert wrong is .Err(err) && err.message.contains("expected Int, got Bool")
+    assert checked("(match 1 _ true)").contains("known tagged type")
+}
+
+test "optional fields distinguish omitted, explicit, and raw values" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (type Details {:vendor (Optional String) :id Int})
+        (: vendor (-> Details String))
+        (define vendor [d] (match d.vendor (Some x) x None "missing"))
+        """)?
+    assert load_script(mut s, "app", """
+        [(vendor {:id 1}) (vendor {:id 2 :vendor None})
+         (vendor {:id 3 :vendor "A"}) (vendor {:id 4 :vendor (Some "B")})]
+        """)? == "[\"missing\" \"missing\" \"A\" \"B\"]"
+    let missing = try load_script(mut s, "app", "(vendor {})")
+    assert missing is .Err(e) && e.message.contains("missing field :id")
+    let wrong = try load_script(mut s, "app", "(vendor {:id 1 :vendor false})")
+    assert wrong is .Err(err) && err.message.contains("expected String, got Bool")
+}
+
+test "mutual recursion shares assumptions only within a function group" {
+    let s = new_script()
+    assert load_script(mut s, "app", """
+        (define even? [n] (if (= n 0) true (odd? (- n 1))))
+        (define odd? [n] (if (= n 0) false (even? (- n 1))))
+        [(even? 10) (odd? 10)]
+        """)? == "[true false]"
+    assert checked("(define f [x] (g x)) (define g [x] (if x (f 1) false))").contains("expected")
+    assert checked("(define f [] (g)) (define x 1) (define g [] x)").contains("unbound symbol g")
+    assert checked("(define id [x] x) (define f [] (id 1)) (id true)").contains("\nBool")
+}
+
+test "recursive signatures specialize siblings and keep quantified names local" {
+    let source = """
+        (: left (-> a Int a))
+        (define left [x n] (if (= n 0) x (right x (id (- n 1)))))
+        (: id (-> t t))
+        (define id [x] x)
+        (: right (-> b Int b))
+        (define right [x n] (left x n))
+        """
+    assert checked("$source\n(left true 2)\n(right 42 1)\n(id \"ok\")") ==
+        "left : (-> a Int a)\nid : (-> a a)\nright : (-> a Int a)\nBool\nInt\nString"
+    assert checked("""
+        (: left (-> a Int a))
+        (define left [x n] (if (= n 0) x (right x (- n 1))))
+        (: right (-> Int Int Int))
+        (define right [x n] (left x n))
+        """).contains("expected 'a, got Int")
+    assert checked("""
+        (define left [x] (right x))
+        (: right (-> Bool Bool))
+        (define right [x] (if x (left false) x))
+        """) == "left : (-> Bool Bool)\nright : (-> Bool Bool)"
+    assert checked("(define a [x] (b x)) (define v 1) (: b (-> Int Int)) (define b [x] (a x))").contains("unbound symbol b")
+}
+
+test "an explicit predicate propagates through unsigned recursive callers" {
+    let source = """
+        (error Missing Int)
+        (define entry [f n] (loop f n))
+        (: loop (where (has Missing e) (-> (-> Int (Effect Int [& e] [])) Int (Effect Int [& e] []))))
+        (define loop [f n] (if (= n 0) (f n) (entry f (- n 1))))
+        """
+    assert checked(source).contains("entry : (has Missing")
+    assert checked("$source\n(entry (fn [x] (succeed x)) 0)").contains("no callback supplies Missing")
+}
+
+test "a cycle shares callback obligations without constraining independent definitions" {
+    let source = """
+        (error Missing Int)
+        (service Store (: read (-> Int (Effect Int))))
+        (define left [f g n]
+          (if (= n 0) (catch (do! [x (f 40)] (g x)) (Missing e) (succeed 42))
+              (middle g f (id (- n 1)))))
+        (define id [x] x)
+        (define middle [g f n] (right f g n))
+        (define right [f g n]
+          (if (= n 0) (provide {:Store.read (fn [x] x)} (do! [x (f 40)] (g x)))
+              (left f g (- n 1))))
+        (define missing [x] (fail (Missing x)))
+        """
+    let text = checked(source)
+    assert text.contains("left : (has Missing") && text.contains("middle : (has Missing") && text.contains("right : (has Missing")
+    assert text.contains("id : (-> a a)")
+    let script = new_script()
+    let _ = load_script(mut script, "cycle", source)?
+    for key in ["left", "middle", "right"] {
+        let bad = try load_script(mut script, "bad", "($key missing missing 1)")
+        assert bad is .Err(e) && e.message.contains("bad:1:2: no callback supplies Store.read")
+        let absent = try load_script(mut script, "bad", "($key Store.read Store.read 1)")
+        assert absent is .Err(e) && e.message.contains("bad:1:2: no callback supplies Missing")
+    }
+    assert load_script(mut script, "ok", "(id true)")? == "true"
+    let calls = checked("$source\n(left missing Store.read 1)\n(middle missing Store.read 1)")
+    assert calls.contains("(Effect Int [Missing] [Store.read])\n(Effect Int [Missing] [Store.read])")
+}
+
+test "duplicate recursive obligations collapse and specialize afresh at either entry" {
+    let source = """
+        (error Missing Int)
+        (define left [f g n]
+          (if (= n 0) (catch (do! [x (f 1)] (g x)) (Missing e) (succeed 42))
+              (right g f (- n 1))))
+        (define right [g f n]
+          (if (= n 0) (catch (do! [x (f 1)] (g x)) (Missing e) (succeed 42))
+              (left f g (- n 1))))
+        (define fail-int [x] (fail (Missing x)))
+        (define text [x] (succeed (str "n" x)))
+        (define fail-text [x] (fail (Missing 0)))
+        """
+    let result = checked(source)
+    let script = new_script()
+    let _ = load_script(mut script, "cycle", source)?
+    for key in ["left", "right"] {
+        let .Some(scheme) = script.checker.env.get_view(key) else { fail Problem { message: result } }
+        assert scheme.obligations.len() == 1
+    }
+    assert load_script(mut script, "ok", """
+        [(run-effect (left fail-int (fn [n] (succeed (+ n 1))) 1))
+         (run-effect (right fail-text text 2))]
+        """)? == "[42 42]"
+}
+
+test "recursive constraints survive a discarded action and fail before execution" {
+    let s = new_script()
+    let _ = load_script(mut s, "cycle", """
+        (error Missing Int)
+        (define first-step [f g n] (second-step f g n))
+        (define second-step [f g n]
+          (if (= n 0)
+              (let [unused (catch (do! [x (f 1)] (g x)) (Missing e) (succeed 0))] 42)
+              (first-step f g (- n 1))))
+        (define pure [n] (succeed n))
+        (define missing [n] (fail (Missing n)))
+        """)?
+    let bad = try load_script(mut s, "bad", "(first-step pure pure (quot 1 0))")
+    assert bad is .Err(e) && e.message.contains("bad:1:2: no callback supplies Missing")
+    assert load_script(mut s, "retry", "(first-step pure missing 1)")? == "42"
+}
+
+test "a forward span generalizes independent helpers before checking a cycle" {
+    let script = new_script()
+    let source = """
+        (define left [n] (if (= n 0) (id true) (right (id (- n 1)))))
+        (define id [x] x)
+        (define right [n] (if (= n 0) false (left (- n 1))))
+        [(left 4) (right 4)]
+        """
+    assert checked(source).contains("left : (-> Int Bool)\nid : (-> a a)\nright : (-> Int Bool)")
+    assert load_script(mut script, "group", source)? == "[true false]"
+}
+
+test "homogeneous rest arguments work in scripts and across the host boundary" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(define sum [base & xs] (reduce + base xs))")?
+    assert load_script(mut s, "app", "[(sum 1) (sum 1 2 3)]")? == "[1 6]"
+    assert call_script(s, "sum", [.Int(2), .Int(4)])? is .Int(total) && total == 6
+    assert checked("((fn [& xs] (count xs)) 1 false)").contains("expected Int, got Bool")
+    assert checked("(fn [x & x] x)").contains("duplicate parameter")
+    assert checked("(fn [& x y] x)").contains("final rest parameter")
+}
+
+test "contextual string unions distinguish literals from unconstrained strings" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (type Role (Union "admin" "user"))
+        (: roles (-> Bool (Vector Role)))
+        (define roles [all] (if all ["admin" "user"] ["user"]))
+        (define same [x y] (= x y))
+        """)?
+    assert load_script(mut s, "app", "(same [\"user\"] (roles false))")? == "true"
+    let bad = try load_script(mut s, "bad", "(same (roles true) [\"guest\"])")
+    assert bad is .Err(e) && e.message.contains("bad:1:21: expected (Union")
+    let broad = try load_script(mut s, "bad", "(let [x \"user\"] (same [x] (roles false)))")
+    assert broad.is_err()
+    assert checked("(type Bad (Union \"x\" \"x\"))").contains("distinct string literals")
+}
+
+test "expression annotations lower patterns and promote integer results explicitly" {
+    let s = new_script()
+    assert load_script(mut s, "app", "(: ((fn [[x y]] y) [1 2]) Float)")? == "2.0"
+    assert checked("(: ((fn [{:name n}] n) {:name \"Ada\"}) String)") == "String"
+    assert checked("(: 1 Bool)").contains("expected Bool, got Int")
+}
+
+test "finite Float arithmetic and host values" {
+    let script = new_script()
+    assert load_script(mut script, "app", "[(sqrt 9.0) (+ 1 2.25) (* 3.0 5e-1)]")? == "[3.0 3.25 1.5]"
+    assert checked("1e999").contains("invalid Float")
+    let overflow = try load_script(mut script, "app", "(* 1e308 10)")
+    assert overflow is .Err(e) && e.message.contains("Float overflow")
+    let _ = load_script(mut script, "app", "(define root [x] (sqrt x))")?
+    assert call_script(script, "root", [.Float(4.0)])? is .Float(x) && x == 2.0
+}
+
+priv fn checked(source: str) -> str {
+    let c = Checker {}
+    let result = try check_source(mut c, "input", source)
+    match result {
+        .Ok(text) => text.clone(),
+        .Err(e) => e.message.clone()
+    }
+}
+
+test "v1 surface observations: arithmetic, keyword-map and unbound-symbol" {
+    let s = Session {}
+    assert checked("(+ 1 2)") == "Int"
+    assert run(mut s, "input", "(+ 1 2)")? == "3"
+    assert checked("(get {:name \"Ada\"} :name)") == "String"
+    assert run(mut s, "input", "(get {:name \"Ada\"} :name)")? == "\"Ada\""
+    assert checked("unknownVar") == "input:1:1: unbound symbol unknownVar"
+}
+
+test "global and local identity instantiate independently" {
+    assert checked("(define id [x] x) (id 1) (id true)") == "id : (-> a a)\nInt\nBool"
+    assert checked("(let [id (fn [x] x) n (id 1)] (id false))") == "Bool"
+    assert checked("(fn [x] (let [y x] (if y (+ x 1) 0)))").contains("expected Int, got Bool")
+    assert checked("(fn [x] (x x))").contains("infinite type")
+}
+
+test "explicit polymorphic recursion instantiates each call and checks the promised result" {
+    let body = "(define wrap [x n] (if (= n 0) 42 (wrap [x] (- n 1))))"
+    assert checked(body).contains("infinite type")
+    assert checked("(: wrap (-> a Int Int))\n$body\n(wrap true 2)\n(wrap 1 3)") ==
+        "wrap : (-> a Int Int)\nInt\nInt"
+    assert checked("(: wrap (-> a Int a))\n$body").contains("expected Int, got (Vector a)")
+    assert checked("(: wrap (-> a Int b))\n$body").contains("expected 'b, got Int")
+    assert checked("""
+        (: visit (-> a Int Int))
+        (define visit [x n]
+          (if (= n 0) 1 (+ (visit [x] (- n 1)) (visit true (- n 1)))))
+        (visit 3 2)
+        """) == "visit : (-> a Int Int)\nInt"
+}
+
+test "a rejected polymorphic group leaves no provisional signatures" {
+    let checker = Checker {}
+    let _ = check_source(mut checker, "lib", "(define previous 42)")?
+    let bad = try check_source(mut checker, "bad", """
+        (: wrap (-> a Int Bool))
+        (define wrap [x n] (if (= n 0) previous (back [x] (- n 1))))
+        (define back [x n] (wrap [x] n))
+        """)
+    assert bad.is_err()
+    assert !checker.env.contains("wrap") && !checker.env.contains("back")
+    assert check_source(mut checker, "retry", "previous")? == "Int"
+}
+
+test "a signed recursive edge breaks the inference cycle without generalizing unsigned self calls" {
+    let source = """
+        (: wrap (-> a Int Int))
+        (define wrap [x n] (if (= n 0) 42 (back [x] (- n 1))))
+        (define back [x n] (wrap [x] n))
+        """
+    assert checked(source) == "wrap : (-> a Int Int)\nback : (-> a Int Int)"
+    assert checked("""
+        (: wrap (-> a Int Int))
+        (define wrap [x n] (back [x] n))
+        (define back [x n] (if (= n 0) (wrap x n) (back [x] (- n 1))))
+        """).contains("infinite type")
+}
+
+test "recursive callback obligations are checked against the actual arguments at each call" {
+    let source = """
+        (error Missing Int)
+        (: visit (where (has Missing e f)
+          (-> a (-> Int (Effect Int [& e] [])) (-> Int (Effect Int [& f] [])) Int)))
+        """
+    let invalid = checked("$source\n(define visit [x f g] (visit [x] f f))")
+    assert invalid.contains("missing has constraint for Missing")
+    let valid = checked("$source\n(define visit [x f g] (visit [x] g f))")
+    assert valid.contains("visit : (has Missing")
+}
+
+test "unsigned recursive assumptions stay monomorphic until the definition is complete" {
+    assert checked("(define f [n] (if (= n 0) 1 (* n (f (- n 1)))))") == "f : (-> Int Int)"
+    assert checked("(define f [x] (if x (f 0) false))").contains("expected Int, got Bool")
+    assert checked("(define x x)").contains("unbound symbol x")
+}
+
+test "checking never executes and visits unreachable expressions" {
+    assert checked("(+ 9223372036854775807 1)") == "Int"
+    assert checked("(if true 1 unknown)") == "input:1:12: unbound symbol unknown"
+    assert checked("(define unused [x] (+ true x))") == "input:1:23: expected Int, got Bool"
+    assert checked("(if false 1 true)").contains("expected Int, got Bool")
+    assert checked("((fn [x] x) 1 2)").contains("expected (->")
+}
+
+test "open row constraints admit extra fields and preserve field types" {
+    let c = Checker {}
+    assert check_source(mut c, "lib", "(define display-name [u] (get u :name))")? ==
+        "display-name : (-> {:name a & b} a)"
+    assert check_source(mut c, "app", "(display-name {:team 1 :name \"Bo\"}) (display-name {:name 2})")? ==
+        "String\nInt"
+    let result = try check_source(mut c, "bad", "(display-name {:team 1})")
+    let .Err(e) = result else { assert false; return }
+    assert e.message == "bad:1:15: missing field :name"
+}
+
+test "multiple projections, higher-order functions and record updates" {
+    assert checked("((fn [p] (+ (get p :x) (get p :y))) {:y 2 :x 1})") == "Int"
+    assert checked("((fn [p] (+ (get p :x) (get p :y))) {:x 1})").contains("missing field :y")
+    assert checked("(get (assoc {:x false} :x 42) :x)") == "Int"
+    assert checked("(map (fn [x] (get x :name)) [{:name \"Ada\"}])") == "(Vector String)"
+    assert checked("(reduce + 0 [1 2 3])") == "Int"
+    assert checked("(filter (fn [x] x) [1])").contains("expected Bool, got Int")
+    assert checked("[1 false]").contains("expected Int, got Bool")
+}
+
+test "signatures constrain user functions and transparent aliases" {
+    assert checked("(type Count Int) (: id (-> Count Count)) (define id [x] x) (id false)").contains("expected Int, got Bool")
+    assert checked("(: n Int) (define n false)").contains("expected Int, got Bool")
+    assert checked("(: n String)").contains("signature without definition")
+    assert checked("(type User {:id Missing})").contains("unknown type Missing")
+    assert checked("(type (Pair a) {:x a :y a}) (: p (Pair Int)) (define p {:y 2 :x 3})").contains("p : {:x Int :y Int}")
+    assert checked("(: id (-> a a)) (define id [x] x) (id true) (id 2)") == "id : (-> a a)\nBool\nInt"
+    assert checked("(: bad (-> a a)) (define bad [x] 1)").contains("expected 'a, got Int")
+}
+
+test "v1 adt-constructor-success and exhaustive generic matches" {
+    assert checked("(type (Color) (Tagged Red Blue)) (Red)") == "type Color\nColor"
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (type (Maybe a) (Tagged (Some a) None))
+        (define fallback [v default]
+          (match v (Some item) item None default))
+        """)?
+    assert load_script(mut s, "int", "(fallback (Some 7) 0)")? == "7"
+    assert load_script(mut s, "bool", "(fallback (None) false)")? == "false"
+    let missing = try load_script(mut s, "bad", "(match (Some 1) (Some v) v)")
+    let .Err(e) = missing else { assert false; return }
+    assert e.message.contains("missing case None")
+}
+
+test "matches reject wrong constructors, binders and arm results" {
+    let prefix = "(type A (Tagged (One Int) Two)) (type B (Tagged Three)) "
+    assert checked("${prefix}(match (Two) Two 1 Three 2)").contains("expected A, got B")
+    assert checked("${prefix}(match (Two) (One) 1 Two 2)").contains("wrong pattern arity")
+    assert checked("${prefix}(match (Two) (One x) x Two false)").contains("expected Int, got Bool")
+    assert checked("${prefix}(match (Two) Two 1 Two 2)").contains("duplicate case")
+    assert checked("${prefix}(One true)").contains("expected Int, got Bool")
+}
+
+test "shared lowering keeps bindings hygienic and evaluates only selected branches" {
+    let app = new_script()
+    assert load_script(mut app, "patterns", """
+        (define pick [{:items [x y]}] y)
+        (let [__forma_8 9 {:n n} {:n 1}]
+          (do (not false)
+              (cond (< n 0) (first []) :else (+ __forma_8 (pick {:items [3 4]})))))
+        """)? == "13"
+    assert load_script(mut app, "more", "(let [[a b] [1 2]] (+ a b))")? == "3"
+    assert checked("(let [{:name n} {:age 1}] n)").contains("missing field :name")
+}
+
+test "collection primitives and comparisons agree with their schemes" {
+    let app = new_script()
+    assert load_script(mut app, "collections", """
+        (define xs [1 2])
+        [(count xs) (first (reverse xs)) (nth (concat xs (conj [] 4)) 2) (quot -7 3)]
+        """)? == "[2 2 4 -2]"
+    assert load_script(mut app, "more", "(if (>= 2 1) (str \"n=\" 3) \"\")")? == "\"n=3\""
+    assert diagnostic("(nth [] -1)").contains("out of bounds")
+}

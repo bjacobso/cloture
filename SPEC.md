@@ -1,0 +1,254 @@
+# Forma v2 language specification
+
+**Draft identifier:** `forma/2-draft.1` · **Scope:** portable checked programs, one UTF-8 source, empty prelude, no host grants.
+
+This is the language contract for implementers. [GOAL.md](GOAL.md) tracks delivery and [MIGRATION.md](MIGRATION.md) records implementation evidence. The examples in [conformance/cases.json](conformance/cases.json) have stable IDs prefixed by the rules below. The rules define behavior beyond those examples.
+
+**Must** means required for this draft. **May** means an implementation choice. An implementation may interpret, compile, cache or otherwise transform the program if its observable results are preserved. Extensions must be disabled when they change the meaning of a portable case.
+
+## 1. Program model
+
+A program is a sequence of declarations and expressions. Each test starts with a fresh environment. A checked implementation must read the complete source, check every declaration and expression, and only then evaluate. On success the observation is the type and value of the last expression. No conformance program depends on printing a declaration or starts with an implicit import.
+
+The portable subset has three layers:
+
+| Rules | Responsibility |
+| --- | --- |
+| R1, B1–2, N1, D1–2 | Source, bindings, evaluation and immutable data |
+| T1–11, L1–7 | Static checking, domain declarations, expansion and traces |
+| E1–2 | Inert actions, requirements, typed failures and local execution |
+
+Unchecked evaluation, packages, persistence, resource budgets, host interfaces and tooling have separate compatibility obligations. This draft leaves them outside its conformance claim. Domain-specific resource kinds and decision rules belong to libraries.
+
+## 2. Source and grammar
+
+### R1 · Reading and locations
+
+Input is UTF-8. Space, tab, CR and LF separate tokens. `;` starts a comment ending at LF or end of input. These separators have no special meaning inside strings. LF advances the line. Locations are one-based lines and one-based **UTF-8 byte columns**, measured from the previous LF. A tab occupies one byte. A compound form starts at its opening delimiter. An unmatched opener at end of input produces `read/unclosed` at that opener.
+
+```ebnf
+program    = { datum } ;
+datum      = atom | string | list | vector | record
+           | "'" datum | "`" datum | "~" datum | "~@" datum ;
+list       = "(" { datum } ")" ;
+vector     = "[" { datum } "]" ;
+record     = "{" { keyword datum } "}" ;
+keyword    = ":" name ;
+```
+
+An atom is a nonempty maximal run excluding whitespace, delimiters `()[]{}`, double quote, apostrophe, backtick, tilde and semicolon. Names are case sensitive. Portable binding names exclude literals, keywords, special forms and internal prefixes `F#`, `L#`, `M#`. Strings are double quoted and support `\"`, `\\`, `\n`, `\r`, `\t`; raw CR and LF are excluded. Booleans are `true` and `false`; `nil` has type `Unit`. A bare `:` is an annotation operator in the positions described below.
+
+`'datum` denotes `(quote datum)`. A backtick starts a quasiquotation, `~` an unquote and `~@` an unquote-splicing; L2–L6 define where they are valid. Quotation preserves syntax without resolving or evaluating the quoted names. The result has type `Syntax`. Spacing and comments are not part of the observation. For example `(quote (signature f (-> Int Int)))` preserves a three-element list whose last element is another list.
+
+## 3. Evaluation
+
+### B1 · Bindings and functions
+
+```lisp
+(define name expression)
+(define name [parameters ...] body)
+(fn [parameters ...] body)
+(let [name expression ...] body)
+(callee argument ...)
+```
+
+The second definition is shorthand for a definition of an `fn`. A binding has lexical scope. A closure retains its definition environment. `let` evaluates bindings sequentially; a later binding may shadow an earlier one. A right-hand side sees earlier bindings, including a shadowed name's previous value. Global definitions have unique names. Adjacent function definitions may refer to each other. An eager value definition ends a recursive group.
+
+Fixed parameters are distinct names and require exact arity. A final `& rest` binds the remaining arguments as a homogeneous vector, including the empty vector. Evaluate the callee and then arguments from left to right, once each. The first failure stops the call.
+
+A second global definition of the same name produces `check/duplicate-definition` at the start of the second definition. Calling a fixed-arity function with the wrong number of arguments produces `check/mismatch` at the callee.
+
+The reserved primitive names are `+`, `-`, `*`, `quot`, `=`, `<`, `<=`, `>`, `>=`, `get`, `assoc`, `not` and `nth`. Binding one produces `check/invalid-binding` at the name. Other primitive names such as `count` can be shadowed.
+
+### B2 · Control and checking
+
+`(if test yes no)` requires `Bool` and compatible branch types. Evaluate only the selected branch. Both branches and all unused function bodies must still check. An unresolved identifier produces `check/unbound` at its use. A checker must not execute a program to decide which branches to check.
+
+### N1 · Integers
+
+Decimal `Int` values are signed 64-bit integers. Preserve exact values across the entire range. Binary `+`, `-`, `*` and `quot` operate on integers. Division truncates toward zero. Zero divisors produce `run/division-by-zero`. Results outside the range produce `run/overflow`. Report either at the call. `<`, `<=`, `>` and `>=` return booleans. Portable programs exclude `Float` and floating-point literals. Implementations may accept them as extensions. For example, Blood evaluates `(+ 1.5 2)` to `3.5`; this draft requires neither that result nor rejection.
+
+### D1 · Records and equality
+
+Record keys are distinct literal keywords. Evaluate field values in source order. `(get r :key)` projects a field; `r.key` on a local binding is equivalent. `(assoc r :key v)` returns a new record with that field added or replaced. Reads of a statically missing field produce `check/missing-field` at the record argument. A function requiring a field through projection accepts records with additional fields.
+
+`=` compares same-typed data structurally. Vector order matters; record field order does not. `nil`, `false`, `0` and `""` are distinct values. Data operations preserve the original values, including nested collections. Updates may share storage internally. Earlier versions and independent updates from the same version must remain observable unchanged.
+
+Comparing user-defined functions returns `false`, even for two references to the same closure. This rule applies recursively inside collections. Primitive functions and tagged constructors compare by name.
+
+### D2 · Vectors
+
+`(conj xs x)` returns a vector with `x` appended after the existing elements of `xs`. Its element type must unify with the type of `x`. The original vector remains available for further reads and independent updates.
+
+All elements of `[e ...]` must unify with a single element type. An empty vector has a fresh element type. `nth` uses a zero-based index and produces `run/bounds` at the call for an invalid index. `count` returns an `Int`. `map` applies a function to each element in order. `filter` retains elements for which its callback returns `true`. `(reduce f seed xs)` calls `f` with accumulator then element, left to right, and returns `seed` for an empty vector.
+
+## 4. Types and declarations
+
+### T1 · Inference and function types
+
+```ebnf
+type       = "Int" | "Bool" | "String" | "Unit" | "Syntax" | name
+           | "{" { keyword type } "}"
+           | "(" "->" { type } type ")"
+           | "(" ("Vector" | "Optional" | "Nullable") type ")"
+           | "(" name type { type } ")"
+           | "(" "Effect" type [ labels [ labels ] ] ")" ;
+labels     = "[" { name } "]" ;
+```
+
+Use lowercase names for type parameters in scope. `(Name T ...)` applies a declared alias or tagged family to exactly its declared number of arguments. A unary constructor parameter also accepts one argument (T5). `(Tagged ...)` appears as the body of a `type` declaration (T4, T7). `Symbol` names the type of a captured identifier in `form` and `macro` declarations (L1, L2); it can also occur in ordinary type expressions, including descriptor fields.
+
+When the record type is open, `(assoc r :k value)` requires a field `:k` in the input. The output replaces its type with the type of `value` and preserves the rest of the row. Each use of a generalized updater may supply different extra fields and a different original field type. A missing required field produces `check/missing-field` at the argument. Closed records also support adding a new key.
+
+Infer a principal type for the ordinary polymorphic subset. Generalize variables free in a binding's type but absent from its environment. Instantiate quantified variables freshly at each use. Unsigned recursive cycles share monomorphic assumptions until the group checks. A type variable cannot unify with a type containing itself (`check/infinite-type`). Incompatible types produce `check/mismatch`.
+
+The last type in an arrow is its result. `(-> Int)` takes no arguments; `(-> Int Int Int)` takes two. `(-> Int (-> Int Int))` takes one argument and returns a function. These three types are distinct.
+
+### T2 · Signatures and annotations
+
+`(signature name type)` immediately precedes the corresponding definition. `(: name type)` is the compatible declaration spelling. The definition must check against the entire declared type. Lowercase type variables in signatures are universally quantified within that signature. Recursive calls to a signed function instantiate its declared scheme. `(: expression type)` checks a literal or compound expression against an expected type and preserves its value subject to T3. `(type Name type)` introduces a transparent alias.
+
+### T3 · Absence and null
+
+For a record literal checked against a declared record type, an omitted `(Optional T)` field becomes `None`; a supplied `T` becomes `(Some value)`. An already optional value retains its constructor. Other fields must be present. `(Nullable T)` for `Int`, `Bool` or `String` permits `nil` or a value of `T`. Nullability does not imply omission. A nullable value cannot be used as a bare `T`. `(nullable-or value default)` evaluates both arguments and returns `default` only when `value` is `nil`.
+
+### T4 · Tagged choices
+
+`(type Name (Tagged (Case T ...) Other ...))` defines a family of constructors. A nullary constructor is applied as `(Other)`. In `(match subject pattern body ...)` evaluate the subject once, bind constructor payloads in the selected arm and evaluate that arm. A bare constructor pattern matches a nullary case. `_` matches any remaining case. Arms must have compatible results. Missing cases produce `check/missing-case` at the `match` keyword (T4.exhaustive). Repeated cases produce `check/duplicate-case` at the repeated pattern. Reject an unreachable wildcard and any arm after a wildcard.
+
+### T5 · Nominal typeclass dispatch
+
+`(typeclass (C a) (signature method (-> a T)))` declares a method selected by the argument's type. `(instance (C Name) (define method [x] body))` supplies its implementation for a nullary tagged family. All constructors of the family select the same instance. A unary parameter `(f : (-> * *))` accepts `Vector` or a tagged family with exactly one type parameter. Dispatch uses the outer constructor of the first argument typed `(f a)`. Instance methods must satisfy the declared signature for every remaining type variable. A method returning a fixed element where a universally quantified one is required produces `check/mismatch` at its definition.
+
+### T6 · Generic instances
+
+`(instance (C (Box a)) :where [(D a)] definitions ...)` supplies `C` for a unary tagged family or vector. The constraint vector can be omitted with `:where` when empty. Check the methods with a rigid element type, admitting only the declared class assumptions on that element. A missing assumption produces `check/missing-constraint` at the method definition. Allow one instance per class and outer family. Resolve each prerequisite on the element, descending through nested applications. A missing concrete instance during resolution produces `check/missing-instance` at the argument. Aliasing a method preserves its constraints.
+
+### T7 · Indexed tagged types
+
+In `(type (Value a) (Tagged (I Int :returns (Value Int)) (B Bool :returns (Value Bool))))`, `:returns` specifies a constructor's result type. It contributes no runtime argument. The result must belong to the declared family, with its declared arity.
+
+For a signed function whose body matches a `Value a`, check each arm under its own index equation: `a = Int` in `I`, `a = Bool` in `B`. Use that equation when checking the arm against the declared result. A mismatched arm produces `check/mismatch` at the arm body. Outside the arm the original type variable remains abstract. For a concrete index, require only reachable constructors and reject a contradictory pattern with `check/impossible-case` at the pattern.
+
+### T8 · Structural indices and existential payloads
+
+For a known subject type, compare each constructor result with the entire subject, including nested type applications and repeated variables. Each comparison starts with fresh variables. For example, `(Vec Zero a)` cannot match `(Vec (Succ n) a)`. In a signature-directed match, the equations refine the subject, other parameters and expected result only inside the corresponding arm. `(Equal x x)` matching `(Equal a b)` implies `a = b` there.
+
+Lowercase variables local to an explicitly indexed constructor may occur in several payloads. At construction their types must agree. When opening a pattern, each type variable whose identity cannot be recovered from the subject introduces a fresh abstract type. Within `(Pack a (-> a Int) :returns Packed)` the second argument can consume the first. A witness may be repackaged. It must not escape as an arm result, inside a returned function type or through a type variable from the surrounding environment. Report `check/existential-escape` at the arm body.
+
+### T9 · Multi-parameter instances
+
+`(typeclass (Pair a b) (signature pair (-> a b Int)))` associates one ordered tuple of type arguments with each instance. Every class parameter must occur directly as a method input. Select each parameter's first such position and order the resulting types by the class header. Concrete heads use scalar types or nullary tagged families. An instance for `(Pair Int Bool)` supplies no evidence for `(Pair Bool Int)` or `(Pair Int Int)`. Generalization preserves the complete constraint. Report `check/missing-instance` when the argument that completes a concrete tuple has no matching instance.
+
+### T10 · Generic multi-parameter instances
+
+```lisp
+(instance (Pair (Box a) b) :where [(Pair a b)]
+  (define pair [box y] (match box (Pack x) (pair x y))))
+```
+
+Each position can be concrete, a unary tagged family or vector applied to a variable, or a bare variable. At least one position must have a fixed outer type. A repeated variable requires equal argument types at its occurrences. For example, `(Pair (Vector a) a)` accepts a vector and one element of its element type. Incompatible occurrences produce `check/mismatch`.
+
+Select by the ordered outer types. A bare variable matches any type. Reject a second head with `check/ambiguous-instance` at the declaration if both heads could match the same outer tuple. Element types, equality constraints and prerequisites cannot disambiguate overlapping heads. This rule applies in either declaration order.
+
+Each `:where` predicate names a value class and supplies its declared number of arguments in order. Each argument must be a variable in the head, and each variable may appear at most as often in a single predicate as it appears in the head. Together with the fixed outer type requirement, this ensures each prerequisite is structurally smaller. Report `check/invalid-prerequisite` for wrong arity or excess occurrences, and `check/ambiguous-instance` at an unbound variable.
+
+Check methods with a distinct rigid type for each head variable. `(Pair a b)` does not supply `(Pair b a)` when `a` and `b` are distinct. Missing evidence produces `check/missing-constraint` at the method definition. Resolve prerequisites recursively after substituting actual types. Preserve open constraints through generalization. A constraint with a variable that cannot be determined from the exposed type, such as an unconstrained empty vector's element type, produces `check/ambiguous-instance` at the enclosing declaration or expression.
+
+### T11 · Nested instance heads
+
+Each value position in T10 can also contain a pattern built recursively from variables, scalars, vectors and tagged families applied to their declared number of arguments. For example, `(Score (Batch (Vector a) a) b)` requires the first `Batch` parameter to be a vector of the second parameter. Variables bind across the entire ordered head. Check the method against this full pattern, with a distinct rigid type for each distinct variable. Reject unknown families and incorrect constructor arities with `check/invalid-instance-pattern` at the instance.
+
+First select by T10's outer tuple. For example, `(C (Vector Int))` and `(C (Vector Bool))` overlap even though their elements differ. Then compare corresponding constructors and recursively match their arguments. A constructor mismatch produces `check/missing-instance`; inconsistent bindings of one variable produce `check/mismatch`. When a constructor test needs an unknown type, retain the whole constraint through generalization and retry when the type becomes known. Apply T10's ambiguity rule if it remains undetermined.
+
+Count variable occurrences at every depth when checking prerequisites. Each prerequisite may use only variables from the head, within the T10 occurrence bound. Reject a constructed prerequisite argument with `check/invalid-prerequisite` at that argument. Every substitution therefore removes at least one fixed constructor and never increases the number of copies of any substituted type.
+
+### L1 · Typed domain declarations
+
+```lisp
+(form (flag name enabled)
+  :types {:name Symbol :enabled Bool}
+  :ir Bool
+  enabled)
+(flag Mode true)
+Mode
+```
+
+`form` defines a top-level declaration with ordered slots, one declared type per slot, a result type and a builder expression. Check the builder against the slot and result types. Check applications at their authored arguments. A leading `Symbol` slot receives an unevaluated name and binds the result under that name. The example binds `Mode` to `true`. A malformed argument must fail even when the resulting binding is unused. Implementations may lower forms to typed functions.
+
+### L2 · Expression macros and declaration groups
+
+`(macro (name slots ...) :types {...} :ir T body)` uses L1's slot and result checks. Its invocation is an expression. A leading `Symbol` captures a name without creating a binding. Evaluate ordinary arguments once in source order. Check the body even when the macro is unused.
+
+A template macro ``(macro (name slots ...) `template)`` substitutes `~slot` with the caller's syntax. A final `name ...` collects zero or more remaining arguments, which `~@name` splices into a containing form; this differs from the `& rest` spelling of function parameters in B1. A template call with too few fixed arguments, or extra arguments without a rest parameter, produces `check/macro-arity` at the opening parenthesis of the call. For a generated call the primary location is the generating invocation; L7 retains the call as written. At top level `(declarations item ...)` expands one or more items in source order, including generated definitions and nested groups. A substituted argument retains its original location for diagnostics. Check all expanded items before evaluation.
+
+### L3 · Computed literals
+
+In a template `~(compute expression)` evaluates the template author's pure primitive calls and `if` during expansion. Fixed macro slots referenced in the expression must contain literal data: integers, strings, keywords, booleans, `nil`, vectors or records of these values. An authored call in a slot produces `check/literal-required` at that argument. Validate all branches before evaluating the selected one. Application globals, effect operations and service calls are unavailable. A forbidden operation produces `check/forbidden-computation` at the operation's enclosing call. Insert the result as literal data at the invocation location; never parse returned strings as source.
+
+### L4 · Expansion-time functions
+
+`(define-for-syntax name [parameters ...] body)` defines a function only in the expansion environment. In checked programs check its body before use, allowing recursion and references to earlier expansion functions. Reject effect forms even in unselected branches with `check/forbidden-computation`. Looking up a runtime binding from a helper, or a helper from runtime code, produces `check/unbound`.
+
+`~(compute (name slot ...))` checks literal arguments at their authored locations and evaluates the helper under expansion work and temporary storage limits, with zero service requests. Results may be L3 data or explicit syntax as defined in L5. A nonterminating recursive helper must be interrupted; the depth guard reports `check/computation-depth` at the macro invocation. Failed submissions must not expose their helper definitions.
+
+### L5 · Structured expansion
+
+In a `compute` expression, `(syntax slot)` passes the syntax of a fixed macro argument to a helper without evaluating it. An unknown slot produces `check/syntax-slot` at the `syntax` form. Ordinary slot references retain the literal-only rule. An expansion function can:
+
+- Inspect `(syntax-kind x)` for `"list"`, `"vector"`, `"record"` or `"atom"`.
+- Obtain `(syntax-children x)` in source order, including a list's operator and alternating keys and values for records. Atoms have no children.
+- Read an atom with `(syntax-token x)`. A local identifier retains its spelling and a string includes its quotation marks. A compound argument produces `check/syntax-atom` at that argument.
+- Reject a domain construct with `(syntax-error x "message")`, producing `check/syntax-error` at the selected node.
+
+Returning syntax inserts the selected expression into the program for normal expansion and checking. Unselected input remains inert. Reused nodes keep the caller's positions; newly constructed nodes receive the macro invocation position. Keep introduced local bindings distinct from the caller's bindings. Strings remain literal data. The same expansion limits apply to inspection, construction and splicing.
+
+### L6 · Nested quasiquotation
+
+Each quasiquote increases quotation depth by one. Each unquote or unquote-splicing decreases it by one. At depth one, a helper evaluates the unquoted expression and inserts its syntax, or splices a vector of syntax into a containing form. A macro template substitutes its slot or splices its rest parameter at this depth. Deeper escapes remain in the output with their operands processed at the decreased depth. This lets a macro generate another macro in `declarations`. For example, `` `(declarations (macro (bump ~p) `(+ ~~p 2))) `` with `p` holding the identifier `n` produces a macro whose parameter and inner unquote both refer to `n`.
+
+Report `check/unquote-outside` for a helper escape at depth zero, `check/splice-context` for a splice without a containing form, and `check/quote-arity` for a quotation operator without exactly one operand. A non-vector splice in a checked helper is a type mismatch.
+
+### L7 · Macro expansion traces
+
+When a case requests `trace: true`, include a `trace` array in its observation. Each frame records `name` (the source name), `definition` (the start of the macro or form declaration), `invocation` (the start of the call as written), and `arguments` (the start of each supplied operand, in order). Positions use the same one-based line and UTF-8 byte column as `at`. A generated call or declaration points into the template or helper quotation that wrote it. Forwarded syntax keeps its original position, including each element of a rest splice. A synthesized value with no source token uses the invocation site.
+
+Success reports calls in expansion order, including repeated calls. Enter a call before expanding its result or its value slots. Process declaration groups in source order. Inert quotations, helper function calls and captured syntax do not themselves produce frames.
+
+On failure keep the primary location and category. Report only the failing expansion's ancestry, outermost first, including the failing call even for `check/macro-arity`. For a generated definition, prepend its generating ancestry to the invocation ancestry, counting shared calls once. Exclude unrelated siblings, including earlier successful definitions for `check/duplicate-definition`. A rejected substituted expression points at the caller's offending token; a failure in newly generated code points at its invocation. An empty trace is `[]`.
+
+## 5. Actions
+
+### E1 · Requirements
+
+`(Effect A [E ...] [R ...])` describes success `A`, possible typed failures and required operations. Omitted rows are empty in closed annotations. Labels have set semantics. `(service S (signature op (-> ... (Effect A [E ...]))))` introduces `S.op` whose action requires `S.op`. Constructing an action performs no service request.
+
+`(provide {:S.op handler} action)` supplies a local pure handler whose parameters and success type match the operation. Discharge that requirement. `run-effect` executes an action only if no requirement or failure can escape; otherwise reject with `check/unresolved-effects`. A portable program has no ambient authority.
+
+### E2 · Sequencing and recovery
+
+`succeed` constructs a successful action. `effect` defers its body; `await` inside it executes an action, binds the successful result and continues in evaluation order. Returning an action without `await` preserves the nesting. A typed failure skips subsequent work. `(error E T)` declares a failure carrying `T`. `(fail (E payload))` constructs it. `(catch action (E problem) recovery)` handles only `E`, binding the tagged failure. Recovery returns an action with the same success type.
+
+`(with-resource [name acquire release] body)` acquires once, binds the resource for body and release, and runs release once after success or typed failure. Failed acquisition skips both. Release succeeds with `Unit`; a body failure takes precedence over a release failure. Nested releases run in reverse acquisition order.
+
+## 6. Conformance interface
+
+`node conformance/run.mjs` runs both bundled adapters. `node conformance/run.mjs COMMAND [ARGS...]` invokes any compatible executable once, with a UTF-8 JSON request on stdin. The executable must return one JSON response on stdout and exit zero for a completed batch, including rejected programs. Infrastructure failures exit nonzero. Diagnostics for humans belong on stderr.
+
+```json
+{"version":"forma/2-draft.1","cases":[{"id":"example","source":"(+ 20 22)"}]}
+```
+
+```json
+{"version":"forma/2-draft.1","implementation":"example","results":[{"id":"example","actual":{"type":"Int","value":"42"}}]}
+```
+
+Return exactly one result for each ID, in any order. Each `actual` is either `{type,value}` or `{phase,code,at}`. Values and types are **strings** to preserve exact integers and syntax. Use the S-expression spellings in this document, single spaces between elements, quoted strings with escaped control characters, `#<function>` for a closure and `#<effect>` for an action. Show both effect rows, sorting labels within each. An error such as `{"phase":"check","code":"unbound","at":[1,11]}` names a rule's phase and category plus its line and byte column. Fixtures with several potential failures specify the first required observation. Human wording, paths, stack traces and timing are excluded.
+
+The optional request field `trace: true` adds the L7 `trace` array to either result shape. Omit this array for ordinary cases. The [runner](conformance/run.mjs) sends no expected answers. The [Blood adapter](conformance/blood.mjs) translates local diagnostics to portable categories. A tested implementation must report its draft identifier, target and passing case count. Two builds of the same engine provide target coverage. Independent implementations must be tracked separately.
+
+`node conformance/run.mjs python3 conformance/reference.py` runs the entire draft against the independent Python interpreter. `node bench/independent.mjs` runs it from a temporary directory with only the interpreter file, reversed inputs, new case IDs and a line offset. The harness checks the shifted locations, including expansion traces. For a partial implementation, select complete rule groups with `--rules R1,B1` before the command. Report the selected fraction and excluded rules as subset coverage. An unfiltered run remains the gate for the whole draft.
+
+## 7. Evolution
+
+Every new rule needs positive cases and a rejection or boundary case where applicable. Preserve fixture IDs. Version incompatible semantics, protocol changes and changed expectations together. Optional additive fields may keep the current identifier if omitting them preserves the existing request and response shapes and meaning. For example, draft.1 adds `trace` only for cases explicitly requesting it. An adapter without this extension can still run ordinary cases; it cannot claim the L7 cases unless it supplies the requested traces. Record intentional v1 differences in [PORTING.md](PORTING.md). If a fixture conflicts with a rule, resolve the discrepancy explicitly before claiming conformance. The next profiles and evidence required to advance this draft are in [GOAL.md](GOAL.md).

@@ -1,0 +1,215 @@
+namespace forma
+
+// A scalar function declaration alone does not require a boxed program.
+// Function references, function-valued expressions and nested arrows do.
+priv fn needs_items(nodes: Vec<Node>, checked: Checked) -> bool {
+    let direct: Set<u64> = Set.new()
+    for step in checked.steps {
+        if step.item is .Define(_) {
+            let rhs = nodes[step.id].children[2]
+            if form_head(nodes, rhs) != "fn" { return true }
+            let _ = direct.insert(step.id)
+            let _ = direct.insert(rhs)
+        }
+    }
+    for id in checked.types.keys_view() {
+        let n = nodes[id]
+        if n.text == "(" && n.children.len() > 0 && nodes[n.children[0]].text != "(" {
+            let _ = direct.insert(n.children[0])
+        }
+    }
+    for id in checked.types.keys_view() {
+        if checked.types.get_view(id) is .Some(t) {
+            if t.tag() == "String" || t is .Effect(_) || t.tag() == "Unit" || form_head(nodes, id) == "run-effect" { return true }
+            if t is .Record(_) || t is .Vector(_) || t is .Variadic(_) || t is .Optional(_) || t is .Nullable(_) { return true }
+            if t is .Arrow(_) {
+                if !direct.contains(id) { return true }
+                for part in t.parts() {
+                    if part.tag() != "Int" && part.tag() != "Bool" { return true }
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn global_argument(globals: Target) -> str {
+    if globals.constants.len() > 0 { "values, cancel, " } else { "cancel, " }
+}
+
+// Save the whole lexical frame, matching the interpreter's copy costs.
+// Only numeric slots and key lengths survive in generated environments.
+priv fn emit_lambda(nodes: Vec<Node>, id: u64, mut globals: Target,
+                    locals: Map<str, str>, site: str) -> str fails { Problem } {
+    let xs = nodes[id].children
+    let params = nodes[xs[1]].children
+    let scope: Map<str, str> = Map.new()
+    let src = emit_frame(locals, site, true)
+    src.push("let saved$id: Vec<Saved> = []\n")
+    let slot: u64 = 0
+    for key in locals.keys_view() {
+        if locals.lookup(key) is .Some(value) {
+            src.push("saved$id.push(Saved { width: ${key.len()}, value: $value.clone() })\n")
+            scope.insert(key.clone(), "fun.captured[$slot].value")
+            slot += 1
+        }
+    }
+    let rest = rest_parameter(nodes, nodes[xs[1]])?
+    let variadic = !rest.is_empty()
+    let fixed = if variadic { params.len() - 2 } else { params.len() }
+    for i in 0..fixed {
+        scope.insert(nodes[params[i]].text.clone(), "args[$i]")
+    }
+    if variadic { scope.insert(rest, "tail$id") }
+    let code = emit_expr(nodes, xs[2], mut globals, scope, 0)?
+    if variadic {
+        // The dispatcher has already charged the frame and every actual
+        // argument. Bind the suffix once, including an empty vector at minimum arity.
+        code = "{ let items: Vec<Item> = []\nfor i in $fixed..args.len() { items.push(args[i].clone()) }\nlet tail$id = vector(items)\n$code }"
+    }
+    globals.bodies.insert("l$id", code)
+    "${src}closure(\"l$id\", $fixed, $variadic, saved$id)"
+}
+
+// The interpreter borrows a global closure before evaluating its arguments.
+// Local, primitive and computed calls instead evaluate the operator first.
+priv fn emit_callee(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<str, str>,
+                    level: u64, site: str) -> str fails { Problem } {
+    let xs = nodes[id].children
+    let head = nodes[xs[0]]
+    let operator = location(head.at)
+    let count = xs.len() - 1
+    let src = ""
+    if !locals.contains(head.text) && globals.constants.lookup(head.text) is .Some(index) {
+        src.push("let .Some(callee$id) = values.get_view($index) else { fail Problem { message: diagnostic($operator, \"missing binding\") } }\n")
+        src.push("let direct$id = callee$id is .Closure(c) && !c.variadic && c.arity == $count\n")
+        src.push("if direct$id {\ncapture_cost_for_call(callee$id, $site, $count, mut budget)?\n} else {\n")
+        src.push("tick(mut budget, cancel, $operator, depth + ${level + 1}, 32, \"evaluation\")?\n")
+        src.push("copy_cost(mut budget, $operator, callee$id)?\n")
+        src.push("scratch(mut budget, $site, ${count * 32}, \"arguments\")?\n}\n")
+    } else {
+        let code = emit_expr(nodes, xs[0], mut globals, locals, level + 1)?
+        src.push("let callee$id = $code\nlet direct$id = false\n")
+        src.push("scratch(mut budget, $site, ${count * 32}, \"arguments\")?\n")
+    }
+    src
+}
+
+priv fn emit_dispatch(globals: Target) -> str {
+    let values = if globals.constants.len() > 0 { "values: Map<u64, Item>, " } else { "" }
+    let src = """
+        priv fn capture_cost_for_call(f: Item, at: str, count: u64, mut budget: Budget) fails { Problem } {
+            if f is .Closure(fun) {
+                capture_cost(mut budget, at, fun.captured)?
+                scratch(mut budget, at, count * 48, "call frame")?
+            }
+        }
+
+        priv fn invoke_item(f: Item, args: Vec<Item>, direct: bool, at: str, depth: u64,
+                            ${values}cancel: Atomic<bool>, mut budget: Budget) -> Item fails { Problem } {
+            if !direct { tick(mut budget, cancel, at, depth, 32, "application")? }
+            if f is .Operation(op) {
+                if args.len() != op.arity {
+                    fail Problem { message: "$$at: arity mismatch: expected $${op.arity}, got $${args.len()}" }
+                }
+                for x in args { copy_cost(mut budget, at, x)? }
+                return action("request", op.key, args.clone(), at)
+            }
+            if f is .Constructor(c) {
+                if args.len() != c.arity {
+                    fail Problem { message: "$$at: arity mismatch: expected $${c.arity}, got $${args.len()}" }
+                }
+                for x in args { copy_cost(mut budget, at, x)? }
+                return tagged(c.key, args.clone())
+            }
+            if f is .Method(key) {
+        """
+    src.push("\n")
+    for key in globals.methods.keys_view() {
+        if globals.methods.lookup(key) is .Some(method) {
+            src.push("if key == ${location(key)} && args.len() == ${method.arity} {\n")
+            src.push("let target = method_target(budget.versions, args[${method.index}], ${method.nested}, at)?\n")
+            if method.additional.len() > 0 {
+                src.push("let tags: Vec<str> = [target.clone()]\n")
+                for index in method.additional {
+                    src.push("tags.push(method_target(budget.versions, args[$index], false, at)?)\n")
+                }
+                src.push("target = std.text.join(tags, \" \")\n")
+            }
+            for target in globals.instance_targets.items_view() {
+                if globals.instances.lookup(instance_key(method.owner, target, key)) is .Some(slot) {
+                    let condition = "target == ${location(target)}"
+                    if method.additional.len() > 0 && target.contains("*") {
+                        let pattern = std.text.split(target, " ")
+                        let checks: Vec<str> = []
+                        for i in 0..pattern.len() {
+                            if pattern[i] != "*" { checks.push("tags[$i] == ${location(pattern[i])}") }
+                        }
+                        condition = std.text.join(checks, " && ")
+                    }
+                    src.push("if $condition && values.get_view($slot) is .Some(implementation) {\n")
+                    src.push("return invoke_item(implementation, args, false, at, depth + 1, values, cancel, mut budget)?\n}\n")
+                }
+            }
+            src.push("let message = ${location("no instance for ${method.owner} ")}\nmessage.push(target)\n")
+            src.push("fail Problem { message: diagnostic(at, message) }\n}\n")
+        }
+    }
+    src.push("}\nif f is .Primitive(key) {\n")
+    for key in globals.primitives.keys_view() {
+        if globals.primitives.lookup(key) is .Some(body) {
+            src.push("if key == ${location(key)} && args.len() == ${primitive_arity(key)} { return $body }\n")
+        }
+    }
+    src.push("""
+            }
+            let .Closure(fun) = f else { fail Problem { message: "$$at: expected a function" } }
+            if args.len() < fun.arity || (!fun.variadic && args.len() != fun.arity) {
+                fail Problem { message: "$$at: arity mismatch: expected $${fun.arity}, got $${args.len()}" }
+            }
+            if !direct {
+                scratch(mut budget, at, args.len() * 48, "call frame")?
+                capture_cost(mut budget, at, fun.captured)?
+                for arg in args { copy_cost(mut budget, at, arg)? }
+            }
+        """)
+    src.push("\n")
+    // Keep large suites from putting every anonymous function's control
+    // flow and locals into one recursive dispatcher.
+    let helpers = ""
+    for label in globals.bodies.keys_view() {
+        if globals.bodies.lookup(label) is .Some(body) {
+            if label.starts_with("l") && globals.bodies.len() > 32 {
+                helpers.push("priv fn body_$label(fun: Function, args: Vec<Item>, depth: u64, ${values}cancel: Atomic<bool>, mut budget: Budget) -> Item fails { Problem } {\n$body\n}\n")
+                src.push("if fun.code == \"$label\" { return body_$label(fun, args, depth, ${global_argument(globals)}mut budget)? }\n")
+            } else { src.push("if fun.code == \"$label\" { return $body }\n") }
+        }
+    }
+    src.push("fail Problem { message: \"$$at: unknown function\" }\n}\n")
+    src.push(helpers)
+    if globals.methods.len() > 0 {
+        src.push("""
+        priv fn method_target(pool: Vec<Version>, value: Item, nested: bool, at: str) -> str fails { Problem } {
+            if nested {
+                if value is .Vector(xs) && xs.len() > 0 { return method_target(pool, xs[0], false, at)? }
+                if value is .Snapshot(s) && !s.record && s.size > 0 {
+                    return method_target(pool, vector_at(pool, s, 0), false, at)?
+                }
+                fail Problem { message: "$$at: cannot dispatch on empty vector" }
+            }
+            if value is .Int(_) { return "Int" }
+            if value is .Bool(_) { return "Bool" }
+            if value is .Text(_) { return "String" }
+            if value is .Unit { return "Unit" }
+            if value is .Vector(_) || (value is .Snapshot(s) && !s.record) { return "Vector" }
+            if value is .Tagged(tag) {
+        """)
+        for ctor in globals.families.keys_view() {
+            if globals.families.lookup(ctor) is .Some(label) {
+                src.push("\nif tag.key == ${location(ctor)} { return ${location(label)} }\n")
+            }
+        }
+        src.push("\n}\n\"#opaque\"\n}\n")
+    }
+    src
+}

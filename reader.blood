@@ -1,0 +1,217 @@
+namespace forma
+
+// Children precede their parent in the arena. Definitions retain indices
+// across input files, so a failure in a prelude points back to its source.
+pub struct Node {
+    core: Core
+    site: Position
+    frame: Option<Box<ExpansionFrame>> = .None
+    text: str
+    at: str
+    children: Vec<u64> = []
+    optional: Vec<str> = []
+    // One-based arena links. Keep the diagnostic location independent of
+    // where a generated call was written and how it reached this position.
+    origin: u64 = 0
+    authored: u64 = 0
+}
+
+priv struct Reader {
+    multiline: bool = false
+    path: str
+    source: str
+    pos: u64 = 0
+    line: u64 = 1
+    start: u64 = 0
+}
+
+priv fn space(c: u8) -> bool {
+    c == ' ' || c == '\t' || c == '\n' || c == '\r'
+}
+
+priv fn delimiter(c: u8) -> bool {
+    c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' ||
+        c == '"' || c == ';' || c == '`' || c == '~' || c == 39 || space(c)
+}
+
+// Count bytes as well as nodes: comments, whitespace and even an unfinished
+// token can occupy the entire source. Do not split UTF-8 to yield.
+priv fn advance(mut r: Reader) needs { Checkpoint } fails { Problem } {
+    r.pos += 1
+    if r.pos % 4096 == 0 && Checkpoint.cancelled() {
+        fail problem_at("${r.path}:${r.line}:${r.pos - r.start}", "execution cancelled during parsing", .Cancelled)
+    }
+}
+
+// Retain the opening quote as a tag. Copy whole UTF-8 runs between escapes.
+priv fn string_token(mut r: Reader, at: str) -> str needs { Checkpoint } fails { Problem } {
+    let text = "\""
+    let start = r.pos
+    while r.pos < r.source.len() {
+        let c = r.source.byte(r.pos)
+        if !r.multiline && (c == '\n' || c == '\r') { break }
+        if c == '"' || c == '\\' {
+            text.push(r.source[start..r.pos])
+            advance(mut r)?
+            if c == '"' { return text }
+            if r.pos == r.source.len() { break }
+            let escaped = r.source.byte(r.pos)
+            if escaped == 'n' { text.push("\n") }
+            else if escaped == 'r' { text.push("\r") }
+            else if escaped == 't' { text.push("\t") }
+            else if escaped == '"' { text.push("\"") }
+            else if escaped == '\\' { text.push("\\") }
+            else { fail problem_at(at, "invalid string escape", .General) }
+            start = r.pos + 1
+        }
+        advance(mut r)?
+    }
+    fail problem_at(at, "unclosed string", .General)
+}
+
+priv fn skip(mut r: Reader) needs { Checkpoint } fails { Problem } {
+    while r.pos < r.source.len() {
+        let c = r.source.byte(r.pos)
+        if c == ';' {
+            while r.pos < r.source.len() && r.source.byte(r.pos) != '\n' {
+                advance(mut r)?
+            }
+        } else if space(c) {
+            advance(mut r)?
+            if c == '\n' {
+                r.line += 1
+                r.start = r.pos
+            }
+        } else { return }
+    }
+}
+
+priv fn parse_charge(mut budget: Budget, at: str) needs { Checkpoint } fails { Problem } {
+    if budget.parse_nodes == 0 { fail problem_at(at, "parser node budget exhausted", .Budget) }
+    scratch(mut budget.temporary_bytes, 1, 64, at, "parsing")?
+    budget.parse_nodes -= 1
+    if budget.parse_nodes % 1024 == 0 && Checkpoint.cancelled() {
+        fail problem_at(at, "execution cancelled during parsing", .Cancelled)
+    }
+}
+
+priv fn read_node(mut r: Reader, mut nodes: Vec<Node>, depth: u64, mut budget: Budget) -> u64 needs { Checkpoint } fails { Problem } {
+    let site = Position { path_bytes: r.path.len(), line: r.line, column: r.pos - r.start + 1 }
+    let at = "${r.path}:${r.line}:${r.pos - r.start + 1}"
+    if depth > 128 || depth > budget.parse_depth { fail problem_at(at, "nesting limit", .General) }
+    parse_charge(mut budget, at)?
+    let begin = r.pos
+    let c = r.source.byte(begin)
+    advance(mut r)?
+    if c == ')' || c == ']' || c == '}' { fail problem_at(at, "unexpected closing delimiter", .General) }
+    if c == '`' || c == '~' || c == 39 {
+        let tag = if c == '`' { "quasiquote" } else if c == 39 { "quote" } else { "unquote" }
+        if c == '~' && r.pos < r.source.len() && r.source.byte(r.pos) == '@' {
+            tag = "unquote-splicing"
+            advance(mut r)?
+        }
+        skip(mut r)?
+        if r.pos == r.source.len() { fail problem_at(at, "missing quoted expression", .General) }
+        parse_charge(mut budget, at)?
+        let op = located_node(mut nodes, tag, site, at, [])
+        let value = read_node(mut r, mut nodes, depth + 1, mut budget)?
+        return located_node(mut nodes, "(", site, at, [op, value])
+    } else if c == '"' {
+        nodes.push(Node { core: .Text, site, text: string_token(mut r, at)?, at })
+    } else if c == '(' || c == '[' || c == '{' {
+        let close: u8 = if c == '(' { ')' } else if c == '[' { ']' } else { '}' }
+        let children: Vec<u64> = []
+        while true {
+            skip(mut r)?
+            if r.pos == r.source.len() { fail problem_at(at, "unclosed form", .General) }
+            if r.source.byte(r.pos) == close {
+                advance(mut r)?
+                break
+            }
+            children.push(read_node(mut r, mut nodes, depth + 1, mut budget)?)
+        }
+        return located_node(mut nodes, r.source[begin..begin + 1].clone(), site, at, children)
+    } else {
+        while r.pos < r.source.len() && !delimiter(r.source.byte(r.pos)) { advance(mut r)? }
+        let token = r.source[begin..r.pos].clone()
+        if token.starts_with("L#") || token.starts_with("M#") || token.starts_with("F#") {
+            fail problem_at(at, "reserved internal name", .General)
+        }
+        return located_node(mut nodes, token, site, at, [])
+    }
+    nodes.len() - 1
+}
+
+// Read-only editor operation. Measure half-open UTF-8 ranges before
+// expansion, preserving surrounding comments and whitespace on replacement.
+priv fn source_outline(path: str, source: str, mut budget: Budget) -> str needs { Checkpoint } fails { Problem } {
+    reserve(mut budget, source.len(), path)?
+    scratch(mut budget.temporary_bytes, source.len(), 1, path, "source staging")?
+    let r = Reader { path: path.clone(), source: source.clone() }
+    let nodes: Vec<Node> = []
+    let w = Writer {}
+    put(mut w, mut budget, path, "[")?
+    loop {
+        skip(mut r)?
+        if r.pos == source.len() { break }
+        let start = r.pos
+        let line = r.line
+        let id = read_node(mut r, mut nodes, 0, mut budget)?
+        let n = nodes[id]
+        let kind = "expression"
+        let name = ""
+        if n.text == "(" && n.children.len() >= 2 {
+            let head = nodes[n.children[0]].text
+            if head == "define" || head == "signature" || head == "type" || head == "macro" {
+                kind = head.clone()
+                name = nodes[n.children[1]].text.clone()
+            }
+        }
+        if w.text.len() > 1 { put(mut w, mut budget, path, ",")? }
+        put(mut w, mut budget, path, "{\"start\":$start,\"end\":${r.pos},\"line\":$line,\"kind\":")?
+        json_string(mut w, mut budget, kind)?
+        put(mut w, mut budget, path, ",\"name\":")?
+        json_string(mut w, mut budget, name)?
+        put(mut w, mut budget, path, "}")?
+    }
+    put(mut w, mut budget, path, "]")?
+    w.text
+}
+
+priv fn read_file(mut nodes: Vec<Node>, path: str, source: str, mut budget: Budget) -> Vec<u64> fails { Problem } {
+    provide { LocalCheckpoint } { return parse_file(mut nodes, path, source, mut budget)? }
+}
+
+priv fn read_roots(mut nodes: Vec<Node>, path: str, source: str, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    read_document(mut nodes, path, source, false, mut budget)?
+}
+
+priv fn read_document(mut nodes: Vec<Node>, path: str, source: str, multiline: bool, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    scratch(mut budget.temporary_bytes, source.len(), 1, path, "source staging")?
+    let r = Reader { path: path.clone(), source: source.clone(), multiline }
+    let roots: Vec<u64> = []
+    while true {
+        skip(mut r)?
+        if r.pos == source.len() { break }
+        roots.push(read_node(mut r, mut nodes, 0, mut budget)?)
+    }
+    roots
+}
+
+priv fn parse_file(mut nodes: Vec<Node>, path: str, source: str, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    let roots = read_roots(mut nodes, path, source, mut budget)?
+    let lowered: Vec<u64> = []
+    let walk = Walk { phase: "lowering", remaining: budget.lower_steps, temporary: budget.temporary_bytes }
+    // Global visibility uses root positions. Preserve source order even
+    // when only some roots require generated nodes.
+    for id in roots {
+        let attempt = try forma.expander.lower(mut nodes, id, mut walk)
+        budget.lower_steps = walk.remaining
+        budget.temporary_bytes = walk.temporary
+        let result = match attempt { .Ok(value) => value, .Err(e) => fail e }
+        let top = nodes[result].clone()
+        nodes.push(top)
+        lowered.push(nodes.len() - 1)
+    }
+    lowered
+}

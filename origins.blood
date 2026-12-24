@@ -1,0 +1,147 @@
+namespace forma
+
+@derive(std.Json)
+pub struct ExpansionFrame {
+    name: str
+    definition: str
+    invocation: str
+    arguments: Vec<str>
+}
+
+priv fn authored_at(nodes: Vec<Node>, id: u64) -> str {
+    let source = nodes[id].authored
+    if source == 0 { return nodes[id].at.clone() }
+    nodes[source - 1].at.clone()
+}
+
+// Each call owns a single frame. Its children are the preceding frames
+// in expansion order, including any factory that produced the definition.
+// Shared prefixes occur once, even when the factory also produced the call.
+pub fn expansion_frame(mut nodes: Vec<Node>, id: u64, definition: u64, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
+    let n = nodes[id].clone()
+    let arguments: Vec<str> = []
+    scratch(mut walk.temporary, n.children.len(), 32, n.at, "expansion arguments")?
+    for i in 1..n.children.len() {
+        visit(mut walk, n.at)?
+        arguments.push(authored_at(nodes, n.children[i]))
+    }
+    let label = form_head(nodes, id)
+    if label.starts_with("M#") {
+        let parts = std.text.splitn(label, "/", 2)
+        if parts.len() == 2 { label = parts[1].clone() }
+    }
+    let frame = ExpansionFrame { name: label, definition: authored_at(nodes, definition),
+                                 invocation: authored_at(nodes, id), arguments }
+    let ancestors: Vec<u64> = []
+    let seen: Set<u64> = Set.new()
+    for link in [nodes[definition].origin, n.origin] {
+        if link == 0 { continue }
+        let parent = link - 1
+        scratch(mut walk.temporary, nodes[parent].children.len() + 1, 32, n.at, "expansion ancestry")?
+        for prior in nodes[parent].children {
+            visit(mut walk, n.at)?
+            if seen.insert(prior) { ancestors.push(prior) }
+        }
+        if seen.insert(parent) { ancestors.push(parent) }
+    }
+    let text = std.json.encode(frame)
+    scratch(mut walk.temporary, text.len() + 96, 1, n.at, "expansion frame")?
+    let index = node(mut nodes, "F#trace", n.at, ancestors)
+    nodes[index].frame = .Some(Box.new(frame))
+    index + 1
+}
+
+// A caller subtree may be reused by different expansions. Copy its syntax
+// before annotating it so a later use cannot rewrite an earlier diagnostic.
+pub fn at_expansion(mut nodes: Vec<Node>, id: u64, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
+    let n = nodes[id].clone()
+    visit(mut walk, n.at)?
+    syntax_space(mut walk, n)?
+    for i in 0..n.children.len() {
+        n.children[i] = at_expansion(mut nodes, n.children[i], mut walk)?
+    }
+    n.core = core_expr(nodes, n.text, n.children)
+    n.origin = walk.origin
+    nodes.push(n)
+    nodes.len() - 1
+}
+
+pub fn traced_problem(nodes: Vec<Node>, link: u64, e: Problem) -> Problem {
+    if link == 0 || e.traced { return e.clone() }
+    let frame = nodes[link - 1]
+    let result = e.clone()
+    result.traced = true
+    let chain = frame.children.clone()
+    let diagnostic = if e.diagnostic is .Some(d) { d.get() } else { Diagnostic {} }
+    chain.push(link - 1)
+    for id in chain {
+        let .Some(value) = nodes[id].frame else { continue }
+        diagnostic.frames.push(value.get())
+        result.message.push("\n  expanded ")
+        result.message.push(std.json.encode(value.get()))
+    }
+    result.diagnostic = .Some(Box.new(diagnostic))
+    result
+}
+
+pub fn node_problem(nodes: Vec<Node>, id: u64, e: Problem) -> Problem {
+    if e.traced { return e.clone() }
+    let n = nodes[id]
+    if n.origin != 0 { return traced_problem(nodes, n.origin, e) }
+    for child in n.children {
+        if nodes[child].origin != 0 && e.diagnostic is .Some(d) &&
+            d.view().primary is .Some(site) && same_site(nodes[child], site) {
+            return traced_problem(nodes, nodes[child].origin, e)
+        }
+    }
+    e.clone()
+}
+
+// Several generated siblings may have the same primary location. Attribute
+// a failed constraint to the operand itself before unwinding to the parent.
+pub fn unify_at(mut solver: Solver, nodes: Vec<Node>, id: u64, expected: Ty, actual: Ty) needs { Checkpoint } fails { Problem } {
+    let result = try forma.checker.unify(mut solver, expected, actual, nodes[id].at)
+    if result is .Err(e) { fail traced_problem(nodes, nodes[id].origin, e) }
+}
+
+priv fn expansion_report(nodes: Vec<Node>, mut budget: Budget) -> str fails { Problem } {
+    let out = Writer {}
+    put(mut out, mut budget, "trace", "[")?
+    for n in nodes {
+        let .Some(frame) = n.frame else { continue }
+        if out.text.len() > 1 { put(mut out, mut budget, "trace", ",")? }
+        put(mut out, mut budget, "trace", std.json.encode(frame.get()))?
+    }
+    put(mut out, mut budget, "trace", "]")?
+    out.text
+}
+
+test "source paths cannot impersonate a budget failure" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(macro (divide n) `(quot 42 ~n))")?
+    let error = try load_script(mut s, "budget exhausted", "(divide 0)")
+    assert error is .Err(e) && !e.exhausted && e.traced && e.message.contains("division by zero")
+    s.limits = Budget { steps: 0 }
+    let stopped = try load_script(mut s, "retry", "(divide 2)")
+    assert stopped is .Err(e) && e.exhausted && !e.traced
+}
+
+test "generated macro traces survive a failed submission without retaining its frames" {
+    let s = new_script()
+    let _ = load_script(mut s, "factory", "(macro (make p) `(declarations (macro (bump ~p) `(+ ~~p 2))))")?
+    let _ = load_script(mut s, "dsl", "(make n)")?
+    let before = s.session.nodes.len()
+    let bad = try load_script(mut s, "app", "(bump false)")
+    assert bad is .Err(problem) && problem.diagnostic is .Some(d) &&
+        d.view().frames.len() == 2 && d.view().frames[0].name == "make" &&
+        d.view().frames[1].name == "bump" && d.view().frames[1].arguments[0] == "app:1:7"
+    assert bad is .Err(e) && e.message.contains("\"definition\":\"factory:1:1\",\"invocation\":\"dsl:1:1\"") &&
+        e.message.contains("\"definition\":\"factory:1:32\",\"invocation\":\"app:1:1\",\"arguments\":[\"app:1:7\"]")
+    assert s.session.nodes.len() == before
+    assert load_script(mut s, "retry", "(bump 40)")? == "42"
+    let budget = Budget {}
+    let report = expansion_report(s.session.nodes, mut budget)?
+    assert report.contains("retry:1:7") && !report.contains("app:")
+    let short = Budget { output_bytes: report.len() - 1 }
+    assert (try expansion_report(s.session.nodes, mut short)).is_err()
+}

@@ -1,0 +1,137 @@
+namespace forma
+
+// A line is one submission. Keep successful declaration cells in source order.
+// Rebuild from the initial files on replacement so dependent functions are
+// checked against the candidate, and publish only a fully successful rebuild.
+priv struct Cell { path: str, source: str }
+priv struct Notebook {
+    limits: Budget = Budget {}
+    initial: Script
+    current: Script
+    previous: Option<Script> = .None
+    cells: Vec<Cell> = []
+    definitions: Map<str, u64> = Map.new()
+    serial: u64 = 0
+}
+
+priv fn inspect_cell(script: Script, path: str, text: str, mut budget: Budget) -> str fails { Problem } {
+    let copy = script.clone()
+    let checked = check_script_into(mut copy, path, text, mut budget)?
+    checked.signatures
+}
+
+priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
+    let budget = book.limits.clone()
+    let cancel = Atomic.new<bool>(false)
+    book.serial += 1
+    let path = "repl-${book.serial}"
+    if source.len() > budget.memory_bytes { fail problem_at(path, "memory budget exhausted", .Budget) }
+    if source.starts_with(":source ") {
+        let key = source[8..source.len()].trim()
+        let .Some(index) = book.definitions.lookup(key) else {
+            fail Problem { message: "no REPL definition named $key" }
+        }
+        let text = book.cells[index].source
+        output_cost(mut budget, text.len(), path)?
+        return text.clone()
+    }
+    if source.starts_with(":type ") {
+        let result = inspect_cell(book.current, path, source[6..source.len()].clone(), mut budget)?
+        output_cost(mut budget, result.len(), path)?
+        return result
+    }
+    if source.starts_with(":compare ") {
+        let .Some(previous) = book.previous else { fail Problem { message: "no previous revision" } }
+        let old = previous.clone()
+        let current = book.current.clone()
+        let expr = source[9..source.len()].clone()
+        let before = load_script_with_budget(mut old, path, expr, mut budget, cancel)?
+        let after = load_script_with_budget(mut current, path, expr, mut budget, cancel)?
+        output_cost(mut budget, "previous: \ncurrent: ".len(), path)?
+        return "previous: $before\ncurrent: $after"
+    }
+    if source == ":help" {
+        let help = ":type EXPR | :source NAME | :compare EXPR | :quit | one form per line"
+        output_cost(mut budget, help.len(), path)?
+        return help
+    }
+    let nodes: Vec<Node> = []
+    let roots = read_file(mut nodes, path, source, mut budget)?
+    if roots.len() == 0 { return "" }
+    if roots.len() != 1 { fail problem_at(path, "enter one form per line", .General) }
+    let id = roots[0]
+    let head = form_head(nodes, id)
+    let key = if head == "define" && nodes[id].children.len() == 3 {
+        name(nodes[nodes[id].children[1]])?
+    } else { "" }
+    let cell = Cell { path: path.clone(), source: source.clone() }
+    if book.definitions.lookup(key) is .Some(index) {
+        let candidate = book.initial.clone()
+        for i in 0..book.cells.len() {
+            if i == index { let _ = load_script_with_budget(mut candidate, path, source, mut budget, cancel)? }
+            else {
+                let old = book.cells[i]
+                let _ = load_script_with_budget(mut candidate, old.path, old.source, mut budget, cancel)?
+            }
+        }
+        let message = "updated $key"
+        output_cost(mut budget, message.len(), path)?
+        let replaced = try book.cells.replace(index, cell)
+        if replaced.is_err() { fail problem_at(path, "missing definition cell", .General) }
+        book.previous = .Some(book.current.clone())
+        book.current = candidate
+        return message
+    }
+    let declaration = head == "define" || head == "define-for-syntax" || head == "macro" || head == "form" ||
+        head == "type" || head == "error" || head == "service" || head == "typeclass" ||
+        head == "instance" || book.current.session.forms.contains(head)
+    if !declaration {
+        let transient = book.current.clone()
+        return load_script_with_budget(mut transient, path, source, mut budget, cancel)?
+    }
+    let candidate = book.current.clone()
+    let result = load_script_with_budget(mut candidate, path, source, mut budget, cancel)?
+    if result.is_empty() { output_cost(mut budget, 2, path)? }
+    book.current = candidate
+    if !key.is_empty() { book.definitions.insert(key, book.cells.len()) }
+    book.cells.push(cell)
+    if result.is_empty() { "ok" } else { result }
+}
+
+priv fn repl(initial: Script, limits: Budget) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let book = Notebook { initial: initial.clone(), current: initial.clone(), limits: limits.clone() }
+    let line = std.bytes.Bytes.new()
+    while true {
+        let chunk = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut chunk)?
+        if n == 0 {
+            if line.is_empty() { break }
+            chunk.push_byte('\n')
+        }
+        for c in chunk.view_of() {
+            if c != '\n' { line.push_byte(c); continue }
+            let decoded = try line.to_str()
+            line.clear()
+            let .Ok(text) = decoded else { std.sys.Stdio.eprintln("invalid UTF-8"); continue }
+            let source = text.trim()
+            if source == ":quit" { return }
+            let result = try submit(mut book, source)
+            if result is .Err(e) { std.sys.Stdio.eprintln(e.message) }
+            if result is .Ok(output) && !output.is_empty() { std.sys.Stdio.write_out("$output\n")? }
+        }
+        if n == 0 { break }
+    }
+}
+
+test "repl rechecks dependents and retains the last good revision" {
+    let book = Notebook { initial: new_script(), current: new_script() }
+    assert submit(mut book, "(define fee [n] (+ n 1))")? == "ok"
+    assert submit(mut book, "(define total [n] (* 2 (fee n)))")? == "ok"
+    assert submit(mut book, ":type total")? == "(-> Int Int)"
+    let bad = try submit(mut book, "(define fee [n] false)")
+    assert bad.is_err()
+    assert submit(mut book, "(total 5)")? == "12"
+    assert submit(mut book, "(define fee [n] (+ n 2))")? == "updated fee"
+    assert submit(mut book, ":source fee")? == "(define fee [n] (+ n 2))"
+    assert submit(mut book, ":compare (total 5)")? == "previous: 12\ncurrent: 14"
+}

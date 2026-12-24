@@ -1,0 +1,152 @@
+# Cloture
+
+Cloture is a first-principles exploration of [Forma](https://github.com/bjacobso/forma) in the [Blood programming language](https://blood-lang.org/).
+
+The starting question is simple: **what belongs in the core of a Lisp, and what can people build for themselves in the language?**
+
+Forma is the language you write. It has immutable data, optional static checking and a live REPL. Cloture is the project where we rebuild its implementation in Blood, starting with a reader and evaluator and working up to typed languages defined in ordinary Forma libraries.
+
+Consider a function that reads one field from a record:
+
+```lisp
+(define display-name [user]
+  (get user :name))
+
+(define active-names [users]
+  (map display-name (filter (fn [user] (get user :active)) users)))
+
+(active-names [{:name "Ada" :active true}
+               {:name "Sam" :active false}])
+; => ["Ada"]
+```
+
+What does `display-name` need to know about a user? Just that `:name` exists. The checker can infer that requirement from the body, accept records with extra fields and point to a missing field before the program runs. You can also evaluate the same code dynamically.
+
+## What we're exploring
+
+- **How small can the core stay?** The [reader](reader.blood), [type inference](infer.blood) and [evaluator](eval.blood) are written in Blood. The [libraries](preludes/) use those building blocks to define new vocabulary, from vector operations to borrowing rules.
+- **What can change while a program is running?** The [REPL](repl.blood) lets you replace a definition and compare the old and new results. The [browser workspace](experiments/web/README.md) applies the same idea to a running application with state.
+- **What should stay the same across hosts?** A program can run natively or in a browser through WebAssembly. The host controls external operations and resource limits. A [draft specification](SPEC.md), [shared examples](conformance/cases.json) and an [independent Python interpreter](conformance/reference.py) let us check which behavior is portable.
+
+Cloture is experimental. The executable is called `forma`.
+
+## Start a REPL
+
+Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), put `blood` on your `PATH`, and run these commands from the repository root:
+
+```sh
+blood build
+./forma repl
+```
+
+Enter one form per line. Parentheses call a function. In a `define`, the vector after the function name lists its parameters. The last expression is the result.
+
+```lisp
+(define fee [n] (+ n 1))
+(define total [n] (* 2 (fee n)))
+:type total
+; (-> Int Int)
+(total 5)
+; 12
+```
+
+Change `fee` while the session is running, then ask how the change affected `total`:
+
+```lisp
+(define fee [n] (+ n 2))
+:compare (total 5)
+; previous: 12
+; current: 14
+```
+
+The REPL rechecks the definitions that use `fee` before accepting the change. Try `(define fee [n] false)`. The checker rejects it because `total` multiplies the result by an integer. `(total 5)` still returns `14`. Use `:source fee` to see the active definition and `:quit` to exit.
+
+## Read and run a program
+
+Vectors use brackets, records use braces, and keywords such as `:name` identify fields. Updating a record produces a new value. The original is still available:
+
+```lisp
+(define ana {:name "Ana" :active false})
+(define active-ana (assoc ana :active true))
+[(get ana :active) (get active-ana :active)]
+; => [false true]
+```
+
+Choose when to check your code:
+
+```sh
+./forma examples/records.lisp          # Evaluate dynamically
+./forma check examples/profile.lisp    # Infer types without running
+./forma run examples/records.lisp      # Check first, then evaluate
+./forma call examples/profile.lisp display-name '{:name "Ada" :team "Red"}'
+# "Ada"
+```
+
+For `display-name`, the checker infers `(-> {:name a & b} a)`. The record must have a `:name` field. Its value can have any type `a`, and `& b` allows other fields such as `:team`. The result has the same type as `:name`.
+
+When a public function needs a specific contract, put a signature before its definition:
+
+```lisp
+(signature double (-> Int Int))
+(define double [n] (* 2 n))
+```
+
+## Build a vocabulary with libraries
+
+Forma loads no prelude implicitly. Import the names you need, or have the host supply a set of libraries. The [sequence library](preludes/sequence.lisp) implements eager vector operations in Forma. For example, in a file at the repository root:
+
+```lisp
+(import "preludes/sequence.lisp" [distinct group-by])
+(group-by (fn [n] (< n 3)) (distinct [1 3 4 2 1]))
+; => [{:key true :items [1 2]} {:key false :items [3 4]}]
+```
+
+The [lending example](examples/lending.lisp) goes a step further. It imports a new declaration, `loan-rule`, alongside an ordinary function, `decide-loan`:
+
+```lisp
+(import "../preludes/lending.lisp" [loan-rule decide-loan])
+
+(loan-rule Books 5 21)
+(decide-loan Books {:today 100 :borrowed 4 :overdue false})
+; => {:reason "approved" :due 121}
+```
+
+The [library](preludes/lending.lisp) defines what `loan-rule` means: a collection name, a borrowing limit and a loan duration in days. The declaration produces typed data. The function uses that data and an account to decide whether to approve a loan. Passing the day explicitly makes the result repeatable.
+
+```sh
+./forma run examples/sequence.lisp
+./forma run examples/lending.lisp
+./forma emit-json examples/lending.lisp
+```
+
+The complete lending program tests three cases: the last available book slot, an equipment limit and an overdue account. `emit-json` exports the rules and test results as `forma-data/v1` so another program can read them.
+
+## Embed Forma or build an application
+
+A host can keep a session open, load checked source and call functions with plain data. For programs that need I/O, Forma can describe the required services and possible failures in the function's type. The host supplies permissions and implementations. Recorded service responses can be replayed in tests.
+
+| Start here | What you can try |
+| --- | --- |
+| [Language guide](LANGUAGE.md) | Modules, pattern matching, macros, effects and editor support |
+| [Live browser workspace](experiments/web/README.md) | Edit a running task list, inspect its model and undo a revision |
+| [Desktop UI](experiments/blood-ui/README.md) | Run the same application source in a native window |
+| [Embedding guide](EMBEDDING.md) | Use native or Wasm sessions, set resource limits and call host services |
+| [Compilation and hosting](HOSTS.md) | Build a standalone executable or expose HTTP, RPC and MCP endpoints |
+
+## Verify the implementation
+
+`blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
+
+```sh
+blood test
+blood lint
+node scripts/build-wasm.mjs
+node conformance/run.mjs
+node conformance/run.mjs python3 conformance/reference.py
+```
+
+See the [executable language examples](conformance/cases.json), [development goals](GOAL.md) and [benchmark methodology](bench/README.md).
+
+## License
+
+[MIT](LICENSE) © 2026 Ben Jacobson

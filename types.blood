@@ -1,0 +1,536 @@
+namespace forma
+
+// A variable is an index in this checking run, never a source identifier.
+// Function arguments precede the result in parts, including zero-arity functions.
+pub enum Ty {
+    Variable(u64), Instance(u64),
+    Named(str, Vec<Ty>), Predicate(str, Vec<Ty>),
+    Arrow(Vec<Ty>), Variadic(Vec<Ty>), Apply(Vec<Ty>),
+    Vector(Vec<Ty>), Optional(Vec<Ty>), Nullable(Vec<Ty>),
+    Record(Vec<Ty>), Field(Vec<Ty>), Union(Vec<Ty>),
+    Effect(Vec<Ty>), Errors(Vec<Ty>), Needs(Vec<Ty>), Omit(Vec<Ty>)
+}
+
+pub fn Ty.index(t: Ty) -> u64 {
+    match t { .Variable(i) => i, .Instance(i) => i, _ => 0 }
+}
+
+pub fn Ty.tag(t: Ty) -> str {
+    match t {
+        .Variable(_) => "var", .Instance(i) => "'instance:$i",
+        .Named(name, _) => name.clone(), .Predicate(name, _) => name.clone(),
+        .Arrow(_) => "->",
+        .Variadic(_) => "Variadic",
+        .Vector(_) => "Vector",
+        .Record(_) => "Record",
+        .Field(_) => "Field",
+        .Optional(_) => "Optional",
+        .Nullable(_) => "Nullable",
+        .Effect(_) => "Effect",
+        .Errors(_) => "Errors",
+        .Needs(_) => "Needs",
+        .Apply(_) => "Apply",
+        .Union(_) => "Union",
+        .Omit(_) => "#omit"
+    }
+}
+
+pub fn Ty.arity(t: Ty) -> u64 {
+    match t {
+        .Variable(_) => 0, .Instance(_) => 0,
+        .Named(_, xs) => xs.len(), .Predicate(_, xs) => xs.len(),
+        .Arrow(xs) => xs.len(),
+        .Variadic(xs) => xs.len(),
+        .Vector(xs) => xs.len(),
+        .Record(xs) => xs.len(),
+        .Field(xs) => xs.len(),
+        .Optional(xs) => xs.len(),
+        .Nullable(xs) => xs.len(),
+        .Effect(xs) => xs.len(),
+        .Errors(xs) => xs.len(),
+        .Needs(xs) => xs.len(),
+        .Apply(xs) => xs.len(),
+        .Union(xs) => xs.len(),
+        .Omit(xs) => xs.len()
+    }
+}
+
+// Only select a child after matching its constructor or checking arity.
+pub fn Ty.child(t: Ty, i: u64) -> view Ty from { t } {
+    match t {
+        .Variable(_) => t, .Instance(_) => t,
+        .Named(_, xs) => xs[i], .Predicate(_, xs) => xs[i],
+        .Arrow(xs) => xs[i],
+        .Variadic(xs) => xs[i],
+        .Vector(xs) => xs[i],
+        .Record(xs) => xs[i],
+        .Field(xs) => xs[i],
+        .Optional(xs) => xs[i],
+        .Nullable(xs) => xs[i],
+        .Effect(xs) => xs[i],
+        .Errors(xs) => xs[i],
+        .Needs(xs) => xs[i],
+        .Apply(xs) => xs[i],
+        .Union(xs) => xs[i],
+        .Omit(xs) => xs[i]
+    }
+}
+
+pub fn Ty.parts(t: Ty) -> Vec<Ty> {
+    match t {
+        .Variable(_) => [], .Instance(_) => [],
+        .Named(_, xs) => xs.clone(), .Predicate(_, xs) => xs.clone(),
+        .Arrow(xs) => xs.clone(),
+        .Variadic(xs) => xs.clone(),
+        .Vector(xs) => xs.clone(),
+        .Record(xs) => xs.clone(),
+        .Field(xs) => xs.clone(),
+        .Optional(xs) => xs.clone(),
+        .Nullable(xs) => xs.clone(),
+        .Effect(xs) => xs.clone(),
+        .Errors(xs) => xs.clone(),
+        .Needs(xs) => xs.clone(),
+        .Apply(xs) => xs.clone(),
+        .Union(xs) => xs.clone(),
+        .Omit(xs) => xs.clone()
+    }
+}
+
+pub fn Ty.rebuild(t: Ty, move xs: Vec<Ty>) -> Ty {
+    match t {
+        .Variable(i) => .Variable(i), .Instance(i) => .Instance(i),
+        .Named(name, _) => .Named(name.clone(), xs), .Predicate(name, _) => .Predicate(name.clone(), xs),
+        .Arrow(_) => .Arrow(xs),
+        .Variadic(_) => .Variadic(xs),
+        .Vector(_) => .Vector(xs),
+        .Record(_) => .Record(xs),
+        .Field(_) => .Field(xs),
+        .Optional(_) => .Optional(xs),
+        .Nullable(_) => .Nullable(xs),
+        .Effect(_) => .Effect(xs),
+        .Errors(_) => .Errors(xs),
+        .Needs(_) => .Needs(xs),
+        .Apply(_) => .Apply(xs),
+        .Union(_) => .Union(xs),
+        .Omit(_) => .Omit(xs)
+    }
+}
+
+namespace forma.checker
+
+priv fn append_term(mut t: forma.Ty, move term: forma.Ty) {
+    let xs = t.parts()
+    xs.push(term)
+    t = t.rebuild(xs)
+}
+
+pub fn type_from_name(move tag: str, move xs: Vec<forma.Ty>) -> forma.Ty {
+    if tag == "->" { return .Arrow(xs) }
+    if tag == "Variadic" { return .Variadic(xs) }
+    if tag == "Vector" { return .Vector(xs) }
+    if tag == "Record" { return .Record(xs) }
+    if tag == "Field" { return .Field(xs) }
+    if tag == "Optional" { return .Optional(xs) }
+    if tag == "Nullable" { return .Nullable(xs) }
+    if tag == "Effect" { return .Effect(xs) }
+    if tag == "Errors" { return .Errors(xs) }
+    if tag == "Needs" { return .Needs(xs) }
+    if tag == "Apply" { return .Apply(xs) }
+    if tag == "Union" { return .Union(xs) }
+    if tag == "#omit" { return .Omit(xs) }
+    .Named(tag, xs)
+}
+
+namespace forma
+
+pub struct Scheme {
+    body: Ty
+    quantified: Set<u64> = Set.new()
+    obligations: Vec<RowObligation> = []
+    predicates: Vec<Ty> = []
+}
+
+pub struct Solver {
+    remaining: u64 = 0
+    work: u64 = 0
+    temporary: u64 = 0
+    next: u64 = 0
+    links: Map<u64, Ty> = Map.new()
+    definitions: Map<str, TypeDef> = Map.new()
+    indexed: bool = false
+    declaration_origin: u64 = 0
+    refinements: Map<str, Ty> = Map.new()
+    constructors: Map<str, Scheme> = Map.new()
+    operations: Map<str, Ty> = Map.new()
+    operation_errors: Map<str, Map<str, Ty>> = Map.new()
+    inferred: Map<u64, Ty> = Map.new()
+    optional: Map<u64, Vec<str>> = Map.new()
+    schemas: Map<u64, Ty> = Map.new()
+    classes: Map<str, ClassDef> = Map.new()
+    evidence: Set<str> = Set.new()
+    bounds: Map<u64, Vec<str>> = Map.new()
+    tuples: Map<u64, Vec<Ty>> = Map.new()
+    generalized: Set<u64> = Set.new()
+    pending_rows: Vec<RowObligation> = []
+    masked: bool = false
+}
+
+// Keep structural work separate from the existing inference allowance.
+// Always settle both counters before propagating a failed check.
+namespace forma.checker
+
+pub fn begin_solver(mut solver: forma.Solver, budget: forma.Budget) {
+    solver.masked = budget.masked
+    solver.remaining = budget.check_steps
+    solver.work = budget.solver_steps
+    solver.temporary = budget.temporary_bytes
+}
+
+pub fn finish_solver(mut solver: forma.Solver, mut budget: forma.Budget) {
+    solver.masked = false
+    budget.check_steps = solver.remaining
+    budget.solver_steps = solver.work
+    budget.temporary_bytes = solver.temporary
+    solver.temporary = 0
+    solver.remaining = 0
+    solver.work = 0
+}
+
+priv fn solver_charge(mut solver: forma.Solver, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    if solver.work == 0 { fail forma.problem_at(at, "solver step budget exhausted", .Budget) }
+    solver.work -= 1
+    if solver.work % 1024 == 0 && !solver.masked && forma.Checkpoint.cancelled() {
+        fail forma.problem_at(at, "execution cancelled during type checking", .Cancelled)
+    }
+}
+
+pub fn check_charge(mut solver: forma.Solver, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    if solver.remaining == 0 { fail forma.problem_at(at, "checker step budget exhausted", .Budget) }
+    solver.remaining -= 1
+    if solver.remaining % 1024 == 0 && !solver.masked && forma.Checkpoint.cancelled() {
+        fail forma.problem_at(at, "execution cancelled during type checking", .Cancelled)
+    }
+}
+
+// Visit the expanded type before materializing it. Shared type variables
+// can appear many times, so count each occurrence in the resulting tree.
+priv fn check_type_size(mut solver: forma.Solver, t: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    check_charge(mut solver, at)?
+    let node = t.clone()
+    while node is .Variable(_) {
+        let .Some(link) = solver.links.lookup(node.index()) else { return }
+        check_charge(mut solver, at)?
+        node = link
+    }
+    for child in node.parts() { check_type_size(mut solver, child, at)? }
+}
+
+pub fn atom(tag: str) -> forma.Ty { forma.Ty.Named(tag.clone(), []) }
+
+pub fn fresh(mut solver: forma.Solver) -> forma.Ty {
+    solver.next += 1
+    forma.Ty.Variable(solver.next)
+}
+
+priv fn arrow(move params: Vec<forma.Ty>, move result: forma.Ty) -> forma.Ty {
+    params.push(result)
+    forma.Ty.Arrow(params)
+}
+
+pub fn vector_of(move item: forma.Ty) -> forma.Ty { forma.Ty.Vector([item]) }
+
+priv fn unary_family(solver: forma.Solver, tag: str) -> bool {
+    tag == "Vector" || (solver.definitions.get_view(tag) is .Some(d) && d.params.len() == 1 && d.cases.len() > 0)
+}
+
+pub fn root(mut solver: forma.Solver, t: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    let current = t.clone()
+    while current is .Variable(_) {
+        let .Some(next) = solver.links.lookup(current.index()) else { break }
+        solver_charge(mut solver, at)?
+        current = next
+    }
+    if (current.tag().starts_with("'") || current.tag().starts_with("#hidden:")) &&
+        solver.refinements.lookup(current.tag()) is .Some(index) { return index }
+    if current is .Apply(_) {
+        let family = root(mut solver, current.child(0), at)?
+        if unary_family(solver, family.tag()) && family.arity() == 0 {
+            return type_from_name(family.tag(), [current.child(1).to_owned()])
+        }
+    }
+    current
+}
+
+priv fn resolved(mut solver: forma.Solver, t: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    forma.scratch(mut solver.temporary, 1, 32, at, "type resolution")?
+    let node = root(mut solver, t, at)?
+    if node.arity() == 0 { return node }
+    let parts: Vec<forma.Ty> = []
+    for child in node.parts() { parts.push(resolved(mut solver, child, at)?) }
+    if node is .Errors(_) || node is .Needs(_) { return normalize_row(mut solver, node.tag(), parts, at)? }
+    node.rebuild(parts)
+}
+
+priv fn variables(mut solver: forma.Solver, t: forma.Ty, mut out: Set<u64>, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    if t is .Variable(_) {
+        forma.scratch(mut solver.temporary, 1, 8, at, "type variables")?
+        let _ = out.insert(t.index())
+    }
+    for child in t.parts() { variables(mut solver, child, mut out, at)? }
+}
+
+priv fn occurs(mut solver: forma.Solver, id: u64, t: forma.Ty, at: str) -> bool needs { forma.Checkpoint } fails { forma.Problem } {
+    check_charge(mut solver, at)?
+    let node = root(mut solver, t, at)?
+    if node is .Variable(_) { return node.index() == id }
+    for child in node.parts() {
+        if occurs(mut solver, id, child, at)? { return true }
+    }
+    false
+}
+
+priv fn show_ty(t: forma.Ty, mut names: Map<u64, str>) -> str {
+    if t.tag() == "F#Syntax" { return "SyntaxTree" }
+    if t.tag().starts_with("#row:") { return t.tag()[5..t.tag().len()].clone() }
+    if t is .Variable(_) {
+        if names.lookup(t.index()) is .Some(label) { return label }
+        let i = names.len()
+        let alphabet = "abcdefghijklmnopqrstuvwxyz"
+        let label = if i < 26 { alphabet[i..i + 1].clone() } else { "t$i" }
+        names.insert(t.index(), label.clone())
+        return label
+    }
+    if t is .Errors(_) || t is .Needs(_) {
+        let labels: Vec<str> = []
+        for part in t.parts() {
+            if tail_term(part) { labels.push("&"); labels.push(show_ty(part, mut names)) }
+            else { labels.push(part.tag().clone()) }
+        }
+        let body = std.text.join(labels, " ")
+        return "[$body]"
+    }
+    if t is .Omit(_) {
+        let base = show_ty(t.child(0), mut names)
+        let excluded: Vec<str> = []
+        for i in 1..t.arity() { excluded.push(t.child(i).tag().clone()) }
+        let text = std.text.join(excluded, " ")
+        return "(without $base $text)"
+    }
+    if t is .Union(_) {
+        let members: Vec<str> = []
+        for part in t.parts() { members.push(std.json.encode(part.tag()[1..part.tag().len()].clone())) }
+        let body = std.text.join(members, " ")
+        return "(Union $body)"
+    }
+    if t is .Record(_) {
+        let fields: Vec<str> = []
+        for part in t.parts() {
+            if part is .Field(_) {
+                fields.push(show_ty(part.child(0), mut names))
+                fields.push(show_ty(part.child(1), mut names))
+            } else if part is .Record(_) {
+                let rest = show_ty(part, mut names)
+                if rest.len() > 2 { fields.push(rest[1..rest.len() - 1].clone()) }
+            } else {
+                fields.push("&")
+                fields.push(show_ty(part, mut names))
+            }
+        }
+        let body = std.text.join(fields, " ")
+        return "{$body}"
+    }
+    if t.arity() == 0 { return t.tag().clone() }
+    let args: Vec<str> = []
+    for part in t.parts() { args.push(show_ty(part, mut names)) }
+    let text = std.text.join(args, " ")
+    "(${t.tag()} $text)"
+}
+
+pub fn signature(mut solver: forma.Solver, t: forma.Ty, at: str) -> str needs { forma.Checkpoint } fails { forma.Problem } {
+    constrained_signature(mut solver, t, [], at)?
+}
+
+pub fn constrained_signature(mut solver: forma.Solver, t: forma.Ty, obligations: Vec<forma.RowObligation>, at: str) -> str needs { forma.Checkpoint } fails { forma.Problem } {
+    let names: Map<u64, str> = Map.new()
+    // Resolution pays for every displayed node, including diagnostics.
+    let body = show_ty(resolved(mut solver, t, at)?, mut names)
+    let constraints: Vec<str> = []
+    for obligation in obligations {
+        let args: Vec<str> = []
+        for tail in obligation.row.parts() { args.push(show_ty(tail, mut names)) }
+        let rows = std.text.join(args, " ")
+        constraints.push("(has ${obligation.key} $rows)")
+    }
+    for id in names.keys_view() {
+        if solver.tuples.lookup(id) is .Some(predicates) {
+            for p in predicates {
+                let display = names.clone()
+                constraints.push(show_ty(resolved(mut solver, p, at)?, mut display))
+            }
+        }
+        if solver.bounds.lookup(id) is .Some(labels) && names.lookup(id) is .Some(variable) {
+            for label in labels {
+                solver_charge(mut solver, at)?
+                constraints.push("($label $variable)")
+            }
+        }
+    }
+    if constraints.len() == 0 { return body }
+    constraints.sort()
+    let prefix = std.text.join(constraints, " ")
+    "$prefix => $body"
+}
+
+// Rendered names can coincide for distinct constructors. Compare payloads
+// only for constructors whose identity includes a name or a solver index.
+priv fn same_head(a: forma.Ty, b: forma.Ty) -> bool {
+    match a {
+        .Named(name, _) => b is .Named(other, _) && name == other,
+        .Predicate(name, _) => b is .Predicate(other, _) && name == other,
+        .Variable(i) => b is .Variable(j) && i == j,
+        .Instance(i) => b is .Instance(j) && i == j,
+        .Arrow(_) => b is .Arrow(_),
+        .Variadic(_) => b is .Variadic(_),
+        .Apply(_) => b is .Apply(_),
+        .Vector(_) => b is .Vector(_),
+        .Optional(_) => b is .Optional(_),
+        .Nullable(_) => b is .Nullable(_),
+        .Record(_) => b is .Record(_),
+        .Field(_) => b is .Field(_),
+        .Union(_) => b is .Union(_),
+        .Effect(_) => b is .Effect(_),
+        .Errors(_) => b is .Errors(_),
+        .Needs(_) => b is .Needs(_),
+        .Omit(_) => b is .Omit(_)
+    }
+}
+
+pub fn unify(mut solver: forma.Solver, expected: forma.Ty, actual: forma.Ty, at: str) needs { forma.Checkpoint } fails { forma.Problem } {
+    check_charge(mut solver, at)?
+    let a = root(mut solver, expected, at)?
+    let b = root(mut solver, actual, at)?
+    if a is .Variable(_) {
+        if b is .Variable(_) && a.index() == b.index() { return }
+        if occurs(mut solver, a.index(), b, at)? { fail forma.problem_at(at, "infinite type", .General) }
+        if solver.bounds.lookup(a.index()) is .Some(bounds) {
+            for label in bounds { constrain(mut solver, label, b, at)? }
+        }
+        forma.scratch(mut solver.temporary, 1, 48, at, "unification")?
+        solver.links.insert(a.index(), b)
+        if solver.tuples.remove(a.index()) is .Some(predicates) {
+            for p in predicates { require_tuple(mut solver, p, at)? }
+        }
+        return
+    }
+    if b is .Variable(_) {
+        unify(mut solver, b, a, at)?
+        return
+    }
+    if a is .Record(_) && b is .Record(_) {
+        unify_records(mut solver, a, b, at)?
+        return
+    }
+    if (a is .Errors(_) || a is .Needs(_)) && same_head(a, b) {
+        unify_effect_rows(mut solver, a, b, at)?
+        return
+    }
+    if a is .Apply(_) && b.arity() == 1 && unary_family(solver, b.tag()) {
+        unify(mut solver, a.child(0), atom(b.tag()), at)?
+        unify(mut solver, a.child(1), b.child(0), at)?
+        return
+    }
+    if b is .Apply(_) && a.arity() == 1 && unary_family(solver, a.tag()) {
+        unify(mut solver, b, a, at)?
+        return
+    }
+    if !same_head(a, b) || a.arity() != b.arity() {
+        let want = signature(mut solver, a, at)?
+        let got = signature(mut solver, b, at)?
+        fail forma.problem_at(at, "expected $want, got $got", .General)
+    }
+    for i in 0..a.arity() { unify(mut solver, a.child(i), b.child(i), at)? }
+}
+
+// Quantify only variables that are not free in the surrounding environment.
+priv fn generalize(mut solver: forma.Solver, env: Map<str, forma.Scheme>, t: forma.Ty, at: str) -> forma.Scheme needs { forma.Checkpoint } fails { forma.Problem } {
+    check_type_size(mut solver, t, at)?
+    let body = resolved(mut solver, t, at)?
+    let candidates: Set<u64> = Set.new()
+    variables(mut solver, body, mut candidates, at)?
+    for key in env.keys_view() {
+        if candidates.len() == 0 { break }
+        if env.lookup(key) is .Some(binding) {
+            check_type_size(mut solver, binding.body, at)?
+            let used: Set<u64> = Set.new()
+            let outer = resolved(mut solver, binding.body, at)?
+            variables(mut solver, outer, mut used, at)?
+            for id in used.items_view() {
+                if !binding.quantified.contains(id) { let _ = candidates.remove(id) }
+            }
+        }
+    }
+    // Close tuple constraints over their current representatives before
+    // publishing. Host invocations instantiate without the original links.
+    let predicates: Vec<forma.Ty> = []
+    if solver.tuples.len() > 0 {
+        forma.scratch(mut solver.temporary, solver.tuples.len(), 8, at, "tuple constraints")?
+        let waiting: Vec<u64> = []
+        for id in solver.tuples.keys_view() { waiting.push(id) }
+        for id in waiting {
+            if solver.tuples.lookup(id) is .Some(pending) {
+                for p in pending {
+                    let normalized = resolved(mut solver, p, at)?
+                    let mentioned: Set<u64> = Set.new()
+                    variables(mut solver, normalized, mut mentioned, at)?
+                    let capture = false
+                    for variable in mentioned.items_view() {
+                        if candidates.contains(variable) {
+                            let _ = solver.generalized.insert(variable)
+                            capture = true
+                        }
+                    }
+                    if capture { predicates.push(normalized) }
+                }
+            }
+        }
+    }
+    forma.Scheme { body, quantified: candidates, predicates }
+}
+
+pub fn substitute(mut solver: forma.Solver, t: forma.Ty, replacements: Map<u64, forma.Ty>, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    solver_charge(mut solver, at)?
+    forma.scratch(mut solver.temporary, 1, 32, at, "type substitution")?
+    if t is .Variable(_) {
+        if replacements.lookup(t.index()) is .Some(v) { return v }
+    }
+    if t.arity() == 0 { return t.clone() }
+    let parts: Vec<forma.Ty> = []
+    for part in t.parts() { parts.push(substitute(mut solver, part, replacements, at)?) }
+    t.rebuild(parts)
+}
+
+pub fn instantiate(mut solver: forma.Solver, scheme: forma.Scheme, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.scratch(mut solver.temporary, scheme.quantified.len(), 48, at, "type instantiation")?
+    let replacements: Map<u64, forma.Ty> = Map.new()
+    for id in scheme.quantified.items_view() {
+        solver_charge(mut solver, at)?
+        let variable = fresh(mut solver)
+        if solver.bounds.lookup(id) is .Some(bounds) {
+            for label in bounds { solver_charge(mut solver, at)? }
+            solver.bounds.insert(variable.index(), bounds)
+        }
+        replacements.insert(id, variable)
+    }
+    for p in scheme.predicates {
+        let obligation = substitute(mut solver, p, replacements, at)?
+        require_tuple(mut solver, obligation, at)?
+    }
+    for obligation in scheme.obligations {
+        let group = substitute(mut solver, obligation.row, replacements, at)?
+        defer_row(mut solver, group, obligation.key, at)?
+    }
+    substitute(mut solver, scheme.body, replacements, at)?
+}

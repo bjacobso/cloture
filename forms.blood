@@ -1,0 +1,282 @@
+namespace forma.expander
+
+// The first descriptor language has positional slots. Symbol slots capture
+// names, Type slots capture checked type syntax, and other slots are ordinary
+// expressions. The generated helper goes through normal signature checking.
+pub struct Form {
+    expression: bool
+    helper: str
+    roles: Vec<str>
+    references: Map<u64, u64>
+    type_slots: Map<str, u64>
+}
+
+// A (Ref T) slot preserves the referenced symbol in the artifact, but its
+// value must have T. Substitute Type slots from this particular invocation.
+priv fn reference_type(mut nodes: Vec<forma.Node>, id: u64, slots: Map<str, u64>,
+                       args: Vec<u64>, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.visit(mut walk, nodes[id].at)?
+    forma.syntax_space(mut walk, nodes[id])?
+    let n = nodes[id].clone()
+    if slots.lookup(n.text) is .Some(i) { return args[i] }
+    if n.children.len() == 0 { return id }
+    let parts: Vec<u64> = []
+    for child in n.children { parts.push(reference_type(mut nodes, child, slots, args, mut walk)?) }
+    forma.node(mut nodes, n.text, n.at, parts)
+}
+
+priv fn register_form(mut session: forma.Session, id: u64, mut program: Vec<u64>, mut walk: forma.Walk) needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.syntax_space(mut walk, session.nodes[id])?
+    let n = session.nodes[id].clone()
+    let xs = n.children
+    let at = n.at
+    if xs.len() != 7 || session.nodes[xs[2]].text != ":types" || session.nodes[xs[3]].text != "{" ||
+        session.nodes[xs[4]].text != ":ir" || forma.form_head(session.nodes, xs[1]).is_empty() {
+        fail forma.problem_at(at, "expected (form (name slots ...) :types {...} :ir Result body)", .General)
+    }
+    let header = session.nodes[xs[1]].children.clone()
+    let key = forma.name(session.nodes[header[0]])?
+    if session.forms.contains(key) || session.macros.contains(key) { fail forma.problem_at(at, "duplicate form $key", .General) }
+    let fields = session.nodes[xs[3]].children.clone()
+    if fields.len() != (header.len() - 1) * 2 {
+        fail forma.problem_at(at, "expected one type per form slot", .General)
+    }
+    let types: Map<str, u64> = Map.new()
+    let i: u64 = 0
+    while i < fields.len() {
+        forma.visit(mut walk, at)?
+        let label = session.nodes[fields[i]].text.clone()
+        if types.contains(label) { fail forma.problem_at(at, "duplicate slot type $label", .General) }
+        types.insert(label, fields[i + 1])
+        i += 2
+    }
+    let roles: Vec<str> = []
+    let references: Map<u64, u64> = Map.new()
+    let type_slots: Map<str, u64> = Map.new()
+    let params: Vec<u64> = []
+    let signature_parts: Vec<u64> = [forma.node(mut session.nodes, "->", at, [])]
+    for j in 1..header.len() {
+        forma.visit(mut walk, at)?
+        forma.scratch(mut walk.temporary, 1, 48, at, walk.phase)?
+        let slot = forma.name(session.nodes[header[j]])?
+        let .Some(t) = types.lookup(":$slot") else { fail forma.problem_at(at, "missing type for $slot", .General) }
+        params.push(header[j])
+        if forma.form_head(session.nodes, t) == "Ref" {
+            let parts = session.nodes[t].children.clone()
+            if parts.len() != 2 { fail forma.problem_at(at, "Ref expects one type", .General) }
+            references.insert(j - 1, parts[1])
+            roles.push("Ref")
+            signature_parts.push(forma.node(mut session.nodes, "Symbol", at, []))
+        } else {
+            let role = session.nodes[t].text.clone()
+            if role == "Type" { type_slots.insert(slot, j) }
+            roles.push(role)
+            signature_parts.push(t)
+        }
+    }
+    signature_parts.push(xs[5])
+    let helper = "F#form$id"
+    let symbol = forma.node(mut session.nodes, helper, at, [])
+    let colon = forma.node(mut session.nodes, ":", at, [])
+    let spec = forma.node(mut session.nodes, "(", at, signature_parts)
+    program.push(forma.node(mut session.nodes, "(", at, [colon, symbol, spec]))
+    let vector = forma.node(mut session.nodes, "[", at, params)
+    let lambda = forma.node(mut session.nodes, "fn", at, [])
+    let function = forma.node(mut session.nodes, "(", at, [lambda, vector, xs[6]])
+    let define = forma.node(mut session.nodes, "define", at, [])
+    program.push(forma.node(mut session.nodes, "(", at, [define, symbol, function]))
+    let expression = forma.form_head(session.nodes, id) == "macro"
+    let builder = Form { helper, roles, references, type_slots, expression }
+    if !expression { let _ = session.forms.insert(key.clone()) }
+    session.macros.insert(key, forma.Macro { definition: id, params: [], rest: "", template: 0, builder: .Some(builder) })
+}
+
+priv fn expand_declaration(mut nodes: Vec<forma.Node>, id: u64, form: Form, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    let start = nodes.len()
+    let body = build_declaration(mut nodes, id, form, mut walk)?
+    for i in start..nodes.len() { nodes[i].origin = walk.origin }
+    body
+}
+
+priv fn build_declaration(mut nodes: Vec<forma.Node>, id: u64, form: Form, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.syntax_space(mut walk, nodes[id])?
+    let n = nodes[id].clone()
+    if n.children.len() != form.roles.len() + 1 {
+        fail forma.problem_at(n.at, "expected ${form.roles.len()} form arguments", .General)
+    }
+    let call: Vec<u64> = [forma.node(mut nodes, form.helper, n.at, [])]
+    for i in 0..form.roles.len() {
+        forma.visit(mut walk, n.at)?
+        let arg = n.children[i + 1]
+        let site = nodes[arg].at.clone()
+        let role = form.roles[i]
+        if form.references.lookup(i) is .Some(t) {
+            let _ = forma.name(nodes[arg])?
+            let expected = reference_type(mut nodes, t, form.type_slots, n.children, mut walk)?
+            let op = forma.node(mut nodes, "F#ref", site, [])
+            call.push(forma.node(mut nodes, "(", site, [op, arg, expected]))
+        } else if role == "Symbol" || role == "Type" || role == "EntryRef" {
+            if role != "Type" { let _ = forma.name(nodes[arg])? }
+            let tag = if role == "Type" { "F#type" } else if role == "EntryRef" { "F#entry" } else { "F#symbol" }
+            let op = forma.node(mut nodes, tag, site, [])
+            call.push(forma.node(mut nodes, "(", site, [op, arg]))
+        } else { call.push(arg) }
+    }
+    let body = forma.node(mut nodes, "(", n.at, call)
+    if form.expression || form.roles.len() == 0 || form.roles[0] != "Symbol" { return body }
+    let define = forma.node(mut nodes, "define", n.at, [])
+    forma.node(mut nodes, "(", n.at, [define, n.children[1], body])
+}
+
+namespace forma
+
+priv fn expand_forms(mut session: Session, roots: Vec<u64>, mut budget: Budget) -> Vec<u64> fails { Problem } {
+    provide { LocalCheckpoint } { return expand_program(mut session, roots, mut budget)? }
+}
+
+priv fn expand_program(mut session: Session, roots: Vec<u64>, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    provide { CheckedPhase } { return forma.expander.expand_phase(mut session, roots, mut budget)? }
+}
+
+namespace forma.expander
+
+pub fn expand_phase(mut session: forma.Session, roots: Vec<u64>, mut budget: forma.Budget) -> Vec<u64> needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let walk = forma.Walk { phase: "macro expansion", remaining: budget.expand_steps, temporary: budget.temporary_bytes }
+    let result = try expand_roots(mut session, roots, mut walk)
+    budget.expand_steps = walk.remaining
+    budget.temporary_bytes = walk.temporary
+    match result { .Ok(value) => value, .Err(e) => fail forma.traced_problem(session.nodes, walk.origin, e) }
+}
+
+priv fn expand_roots(mut session: forma.Session, roots: Vec<u64>, mut walk: forma.Walk) -> Vec<u64> needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let program: Vec<u64> = []
+    expand_group(mut session, roots, mut program, 0, mut walk)?
+    program
+}
+
+priv fn expand_group(mut session: forma.Session, roots: Vec<u64>, mut program: Vec<u64>, depth: u64,
+                      mut walk: forma.Walk) needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    for root_id in roots {
+        walk.origin = session.nodes[root_id].origin
+        forma.visit(mut walk, session.nodes[root_id].at)?
+        forma.scratch(mut walk.temporary, 1, 8, session.nodes[root_id].at, walk.phase)?
+        if forma.form_head(session.nodes, root_id) == "define-for-syntax" {
+            register_helper(mut session.nodes, root_id, mut session.phase, mut walk)?
+            continue
+        }
+        let typed = forma.form_head(session.nodes, root_id) == "macro" && session.nodes[root_id].children.len() == 7
+        if !typed && forma.form_head(session.nodes, root_id) == "macro" {
+            register_macro(mut session, root_id, mut walk)?
+            continue
+        }
+        let id = if typed {
+            let decl = session.nodes[root_id].clone()
+            let body = lower(mut session.nodes, decl.children[6], mut walk)?
+            let parts = decl.children.clone()
+            parts[6] = expand_syntax(mut session.nodes, session.macros, body, 0, false, mut session.phase, mut walk)?
+            let output = forma.node(mut session.nodes, "(", decl.at, parts)
+            session.nodes[output].origin = decl.origin
+            session.nodes[output].authored = decl.authored
+            output
+        } else if session.macros.len() == session.forms.len() && !session.forms.contains(forma.form_head(session.nodes, root_id)) {
+            root_id
+        } else {
+            expand_syntax(mut session.nodes, session.macros, root_id, 0, true, mut session.phase, mut walk)?
+        }
+        let head = forma.form_head(session.nodes, id)
+        walk.origin = session.nodes[id].origin
+        if head == "declarations" {
+            let group = session.nodes[id].clone()
+            if depth >= 64 { fail forma.problem_at(group.at, "declaration expansion limit", .General) }
+            if group.children.len() < 2 { fail forma.problem_at(group.at, "empty declaration group", .General) }
+            forma.scratch(mut walk.temporary, group.children.len(), 8, group.at, walk.phase)?
+            let members: Vec<u64> = []
+            for i in 1..group.children.len() { members.push(group.children[i]) }
+            expand_group(mut session, members, mut program, depth + 1, mut walk)?
+        } else if head == "form" || typed {
+            let start = session.nodes.len()
+            register_form(mut session, id, mut program, mut walk)?
+            for i in start..session.nodes.len() { session.nodes[i].origin = walk.origin }
+        } else if depth > 0 || session.macros.len() > 0 ||
+            (program.len() > 0 && program[program.len() - 1] > id) {
+            // Maintain source-order visibility after inserting generated roots.
+            let top = session.nodes[id].clone()
+            session.nodes.push(top)
+            program.push(session.nodes.len() - 1)
+        } else { program.push(id) }
+    }
+}
+
+namespace forma
+
+test "typed expression macros compose with declaration groups and retain argument locations" {
+    let s = new_script()
+    let _ = load_script(mut s, "dsl", """
+        (macro (threshold field n) :types {:field Symbol :n Int}
+          :ir {:key Symbol :min Int} {:key field :min n})
+        (macro (limits low high field n)
+          `(declarations (define ~low (threshold ~field ~n))
+                         (define ~high (threshold ~field (+ ~n 1)))))
+        """)?
+    let bad = try load_script(mut s, "bad", "(limits A B age false)")
+    assert bad is .Err(e) && e.message.contains("bad:1:17: expected Int")
+    assert load_script(mut s, "ok", "(limits A B age 17) [(get A :min) (get B :min)]")? == "[17 18]"
+    let invalid = try load_script(mut s, "invalid", "(macro (wrong x) :types {:x Int} :ir Bool x)")
+    assert invalid.is_err()
+    let recursive = try load_script(mut s, "loop", "(macro (again) `(declarations (again))) (again)")
+    assert recursive is .Err(e) && e.message.contains("expansion limit")
+}
+
+test "a typed declaration captures syntax and validates its schema" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (type EntityIR {:name Symbol :fields Type})
+        (form (entity name fields)
+          :types {:name Symbol :fields Type}
+          :ir EntityIR
+          {:name name :fields fields})
+        """)?
+    assert load_script(mut s, "app", "(entity Customer {:name String}) Customer")? ==
+        "{:name Customer :fields {:name String}}"
+    let bad = try load_script(mut s, "bad", "(entity Item {:id Missing})")
+    assert bad is .Err(e) && e.message.starts_with("bad:1:19: unknown type Missing\n  expanded {\"name\":\"entity\"")
+    let wrong = try load_script(mut s, "wrong", "(form (cost x) :types {:x Int} :ir Int false)")
+    assert wrong is .Err(problem) && problem.message.contains("expected Int, got Bool")
+}
+
+test "value slots use normal inference at the caller" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(form (double n) :types {:n Int} :ir Int (* n 2))")?
+    assert load_script(mut s, "good", "(double (+ 1 2))")? == "6"
+    let bad = try load_script(mut s, "bad", "(double false)")
+    assert bad is .Err(e) && e.message == "bad:1:9: expected Int, got Bool\n  expanded {\"name\":\"double\",\"definition\":\"lib:1:1\",\"invocation\":\"bad:1:1\",\"arguments\":[\"bad:1:9\"]}"
+}
+
+test "an EntryRef captures a checked handler without running its body" {
+    let s = new_script()
+    let _ = load_script(mut s, "library", """
+        (form (expose name handler) :types {:name Symbol :handler EntryRef}
+              :ir EntryRef handler)
+        (define pure [n] (+ n 1))
+        (define dangerous [n] (succeed (quot n 0)))
+        """)?
+    assert load_script(mut s, "app", "(expose Task dangerous) Task")? == "dangerous"
+    let wrong = try load_script(mut s, "bad", "(expose Task2 pure)")
+    assert wrong is .Err(e) && e.message.contains("bad:1:15: expected a fixed-arity effect handler")
+}
+
+test "a typed reference checks the handler before producing a descriptor" {
+    let script = new_script()
+    let _ = load_script(mut script, "lib", """
+        (form (bind name input output f)
+          :types {:name Symbol :input Type :output Type :f (Ref (-> input output))}
+          :ir {:name Symbol :handler Symbol}
+          {:name name :handler f})
+        (define inc [x] (+ x 1))
+        """)?
+    let wrong = try load_script(mut script, "app", "(bind Bad Int String inc)")
+    assert wrong is .Err(e) && e.message.starts_with("app:1:22: expected String, got Int\n  expanded {\"name\":\"bind\"")
+    let missing = try load_script(mut script, "app", "(bind Bad Int Int absent)")
+    assert missing is .Err(err) && err.message.contains("unbound symbol absent")
+    assert load_script(mut script, "app", "(bind Good Int Int inc) Good")? == "{:name Good :handler inc}"
+}

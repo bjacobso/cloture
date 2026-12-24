@@ -1,0 +1,187 @@
+namespace forma
+
+pub struct Macro {
+    definition: u64
+    params: Vec<str>
+    rest: str
+    template: u64
+    builder: Option<forma.expander.Form> = .None
+}
+
+namespace forma.expander
+
+priv fn register_macro(mut session: forma.Session, id: u64, mut walk: forma.Walk) needs { forma.Checkpoint } fails { forma.Problem } {
+    forma.syntax_space(mut walk, session.nodes[id])?
+    let n = session.nodes[id].clone()
+    let xs = n.children
+    if xs.len() != 3 || forma.form_head(session.nodes, xs[1]).is_empty() ||
+        forma.form_head(session.nodes, xs[2]) != "quasiquote" || session.nodes[xs[2]].children.len() != 2 {
+        fail forma.problem_at(n.at, "expected (macro (name parameters ...) `template)", .General)
+    }
+    let header = session.nodes[xs[1]].children.clone()
+    let key = forma.name(session.nodes[header[0]])?
+    if session.macros.contains(key) || session.forms.contains(key) {
+        fail forma.problem_at(n.at, "duplicate syntax $key", .General)
+    }
+    let params: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let rest = ""
+    for i in 1..header.len() {
+        forma.visit(mut walk, n.at)?
+        forma.scratch(mut walk.temporary, 1, 48, n.at, walk.phase)?
+        let p = forma.name(session.nodes[header[i]])?
+        if p == "..." {
+            if i + 1 != header.len() || params.len() == 0 {
+                fail forma.problem_at(n.at, "expected final rest parameter before ...", .General)
+            }
+            rest = params[params.len() - 1].clone()
+        } else {
+            if !seen.insert(p.clone()) { fail forma.problem_at(n.at, "duplicate macro parameter $p", .General) }
+            params.push(p)
+        }
+    }
+    let template = session.nodes[xs[2]].children[1]
+    session.macros.insert(key, forma.Macro { definition: id, params, rest, template })
+}
+
+priv fn fill_template(mut nodes: Vec<forma.Node>, id: u64, level: u64, slots: Map<str, u64>,
+                      rest: str, tail: Vec<u64>, site: str, mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    forma.visit(mut walk, site)?
+    forma.syntax_space(mut walk, nodes[id])?
+    let n = nodes[id].clone()
+    let head = forma.form_head(nodes, id)
+    let inner = forma.quote_level(n, head, level)?
+    if head == "unquote" && level == 1 {
+        if n.children.len() == 2 {
+            if forma.form_head(nodes, n.children[1]) == "compute" {
+                let parts = nodes[n.children[1]].children.clone()
+                if parts.len() != 2 { fail forma.problem_at(site, "compute expects one expression", .General) }
+                return compute_template(mut nodes, parts[1], slots, site, mut phase, mut walk)?
+            }
+            if slots.lookup(nodes[n.children[1]].text) is .Some(arg) { return arg }
+        }
+        fail forma.problem_at(site, "unknown macro parameter at ${n.at}", .General)
+    }
+    if head == "unquote-splicing" && level == 1 {
+        fail forma.problem_at(n.at, "splice requires a containing form", .General)
+    }
+    let children: Vec<u64> = []
+    for child in n.children {
+        if inner == 1 && forma.form_head(nodes, child) == "unquote-splicing" {
+            let parts = nodes[child].children
+            if rest.is_empty() || parts.len() != 2 || nodes[parts[1]].text != rest {
+                fail forma.problem_at(site, "splice requires the rest parameter", .General)
+            }
+            forma.scratch(mut walk.temporary, tail.len(), 8, site, walk.phase)?
+            for arg in tail {
+                forma.visit(mut walk, site)?
+                children.push(arg)
+            }
+        } else {
+            children.push(fill_template(mut nodes, child, inner, slots, rest, tail, site, mut phase, mut walk)?)
+        }
+    }
+    let output = forma.node(mut nodes, n.text, site, children)
+    nodes[output].origin = walk.origin
+    nodes[output].authored = if n.authored == 0 { id + 1 } else { n.authored }
+    output
+}
+
+priv fn expand_syntax(mut nodes: Vec<forma.Node>, macros: Map<str, forma.Macro>, id: u64,
+                      depth: u64, top: bool, mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    forma.visit(mut walk, nodes[id].at)?
+    forma.syntax_space(mut walk, nodes[id])?
+    let n = nodes[id].clone()
+    if depth > 128 { fail forma.problem_at(n.at, "expansion limit", .General) }
+    let head = forma.form_head(nodes, id)
+    if head == "quote" || head == "quasiquote" || head == "type" || head == "declarations" || forma.signature_head(head) || n.children.len() == 0 { return id }
+    if macros.lookup(head) is .Some(m) {
+        if !top && m.builder is .Some(form) && !form.expression { return id }
+        let previous = walk.origin
+        let origin = forma.expansion_frame(mut nodes, id, m.definition, mut walk)?
+        walk.origin = origin
+        let attempt = try expand_call(mut nodes, macros, id, m, depth, top, mut phase, mut walk)
+        walk.origin = previous
+        match attempt {
+            .Err(e) => fail forma.traced_problem(nodes, origin, e),
+            .Ok(output) => return output
+        }
+    }
+    let children: Vec<u64> = []
+    let changed = false
+    for child in n.children {
+        let value = expand_syntax(mut nodes, macros, child, depth + 1, false, mut phase, mut walk)?
+        if value != child { changed = true }
+        children.push(value)
+    }
+    if !changed { return id }
+    let output = forma.node(mut nodes, n.text, n.at, children)
+    nodes[output].origin = n.origin
+    nodes[output].authored = n.authored
+    output
+}
+
+priv fn expand_call(mut nodes: Vec<forma.Node>, macros: Map<str, forma.Macro>, original: u64, m: forma.Macro,
+                    depth: u64, top: bool, mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let id = forma.at_expansion(mut nodes, original, mut walk)?
+    let n = nodes[id].clone()
+    let head = forma.form_head(nodes, id)
+    if m.builder is .Some(builder) {
+        if n.children.len() != builder.roles.len() + 1 {
+            fail forma.problem_at(n.at, "expected ${builder.roles.len()} form arguments", .General)
+        }
+        // Establish the form's frame before expanding value slots. A
+        // nested macro's result then retains both frames through checking.
+        for i in 0..builder.roles.len() {
+            let role = builder.roles[i]
+            if role != "Symbol" && role != "Type" && role != "Ref" && role != "EntryRef" {
+                n.children[i + 1] = expand_syntax(mut nodes, macros, n.children[i + 1], depth + 1, false, mut phase, mut walk)?
+            }
+        }
+        n.core = forma.core_expr(nodes, n.text, n.children)
+        nodes.push(n)
+        let call = nodes.len() - 1
+        return expand_declaration(mut nodes, call, builder, mut walk)?
+    }
+    let fixed = if m.rest.is_empty() { m.params.len() } else { m.params.len() - 1 }
+    if n.children.len() < fixed + 1 || (m.rest.is_empty() && n.children.len() != fixed + 1) {
+        fail forma.problem_at(n.at, "wrong macro arity for $head", .General)
+    }
+    forma.scratch(mut walk.temporary, fixed, 48, n.at, walk.phase)?
+    let args: Map<str, u64> = Map.new()
+    for i in 0..fixed {
+        forma.visit(mut walk, n.at)?
+        args.insert(m.params[i].clone(), n.children[i + 1])
+    }
+    let tail: Vec<u64> = []
+    for i in fixed + 1..n.children.len() {
+        forma.visit(mut walk, n.at)?
+        tail.push(n.children[i])
+    }
+    // Resolve template-local binders before inserting arguments, so an
+    // introduced let or lambda cannot capture a caller's identifier.
+    let template = forma.resolve_expr(mut nodes, m.template, Map.new(), mut walk)?
+    let code = fill_template(mut nodes, template, 1, args, m.rest, tail, n.at, mut phase, mut walk)?
+    let lowered = lower(mut nodes, code, mut walk)?
+    expand_syntax(mut nodes, macros, lowered, depth + 1, top, mut phase, mut walk)?
+}
+
+namespace forma
+
+test "template expansion respects caller scope, splicing and quote" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (macro (add-one x) `(let [tmp 1] (+ tmp ~x)))
+        (macro (items xs ...) `[~@xs])
+        """)?
+    assert load_script(mut s, "app", "(let [tmp 10] (items (add-one tmp) tmp))")? == "[11 10]"
+    assert load_script(mut s, "q", "'(add-one absent)")? == "(add-one absent)"
+    let bad = try load_script(mut s, "bad", "(add-one true)")
+    assert bad is .Err(e) && e.message.contains("bad:1:10: expected Int")
+}
+
+test "recursive syntax expansion is bounded" {
+    let s = new_script()
+    let bad = try load_script(mut s, "bad", "(macro (again x) `(again ~x)) (again 0)")
+    assert bad is .Err(e) && e.message.contains("expansion limit")
+}

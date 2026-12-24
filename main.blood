@@ -1,0 +1,260 @@
+namespace forma
+
+priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    let configured = try cli_budget()
+    if configured is .Err(e) { std.sys.Stdio.eprintln(e.message); return 2 }
+    let .Ok(limits) = configured else { return 2 }
+    let budget = limits.clone()
+    if args.len() == 2 && args[0] == "read-json" {
+        let bytes = std.sys.Stdio.read_all_bytes(8388608)?
+        let .Ok(source) = try bytes.to_str() else { return 1 }
+        let result = try read_syntax_json(args[1], source, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
+        return 0
+    }
+    if args.len() == 1 && args[0] == "editor" {
+        editor_loop(limits)?
+        return 0
+    }
+    if args.len() > 0 && args[0] == "import-json" {
+        if args.len() < 2 || args.len() > 3 {
+            std.sys.Stdio.eprintln("usage: forma import-json artifact.json [schema.json]")
+            return 2
+        }
+        let result = try import_command(args, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(output) { std.sys.Stdio.write_out("$output\n")? }
+        return 0
+    }
+    if args.len() > 0 && args[0] == "project" {
+        if args.len() < 3 || (args[1] == "call" && args.len() < 4) ||
+            (args[1] != "call" && (args.len() != 3 ||
+             (args[1] != "check" && args[1] != "inspect" && args[1] != "run" && args[1] != "emit-json"))) {
+            std.sys.Stdio.eprintln("usage: forma project check|inspect|run|emit-json|call bundle.json [function data ...]")
+            return 2
+        }
+        let input: Option<str> = if args[2] == "-" {
+            let bytes = std.sys.Stdio.read_all_bytes(8388608)?
+            try bytes.to_str()
+        } else { try std.sys.Fs.read_text(args[2]) }
+        let .Some(text) = input else { std.sys.Stdio.eprintln("${args[2]}: cannot read project"); return 1 }
+        let result = try project_command(text, args, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(output) && !output.is_empty() { std.sys.Stdio.write_out("$output\n")? }
+        return 0
+    }
+    if args.len() > 0 && args[0] == "call" {
+        if args.len() < 3 {
+            std.sys.Stdio.eprintln("usage: forma call script.lisp function [data ...]")
+            return 2
+        }
+        let input: Option<str> = try std.sys.Fs.read_text(args[1])
+        let .Some(text) = input else {
+            std.sys.Stdio.eprintln("${args[1]}: cannot read UTF-8 source")
+            return 1
+        }
+        let result = try call_command(text, args, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(v) { std.sys.Stdio.write_out("$v\n")? }
+        return 0
+    }
+    let tracing = args.len() > 0 && args[0] == "trace"
+    let checking = tracing || (args.len() > 0 && args[0] == "check")
+    let checked_run = args.len() > 0 && args[0] == "run"
+    let contracts = args.len() > 0 && args[0] == "emit-http"
+    if contracts && (args.len() != 3 || args[1] != "--manifest") {
+        std.sys.Stdio.eprintln("usage: forma emit-http --manifest FILE")
+        return 2
+    }
+    let linking = contracts || (args.len() > 0 && args[0] == "emit-app")
+    if linking && args.len() < 3 {
+        std.sys.Stdio.eprintln("usage: forma emit-app ENTRY [prelude.lisp ...] program.lisp | emit-app --manifest FILE")
+        return 2
+    }
+    let emitting = linking || (args.len() > 0 && args[0] == "emit-blood")
+    let exporting = args.len() > 0 && args[0] == "emit-json"
+    let interactive = args.len() > 0 && args[0] == "repl"
+    let start: u64 = if linking { 2 } else if checking || checked_run || emitting || exporting || interactive { 1 } else { 0 }
+    if args.len() == start && !interactive {
+        std.sys.Stdio.eprintln("usage: forma [check|trace|run|repl|emit-blood|emit-json] [prelude.lisp ...] program.lisp")
+        return 2
+    }
+    let app = AppPlan {}
+    let paths: Vec<str> = []
+    if linking && args[1] == "--manifest" {
+        if args.len() != 3 { std.sys.Stdio.eprintln("usage: forma emit-app --manifest FILE"); return 2 }
+        let result = try read_manifest(args[2], mut paths, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(plan) { app = plan }
+    } else {
+        if linking {
+            if args[1].is_empty() { std.sys.Stdio.eprintln("expected an entry name"); return 2 }
+            app.entries.push(AppEntry { name: args[1].clone(), grants: [] })
+        }
+        for i in start..args.len() { paths.push(std.path.normalize(args[i])) }
+    }
+    let session = Session {}
+    let checker = Checker {}
+    let graph = Graph { source_budget: budget, capture_costs: emitting }
+    let last = ""
+    for path in paths {
+        let result = try load_file(mut graph, mut session.nodes, path, true)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    }
+    budget = graph.source_budget
+    let expansion = try expand_forms(mut session, graph.roots, mut budget)
+    if expansion is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    let .Ok(program) = expansion else { return 1 }
+    let steps: Vec<Step> = []
+    if checking || checked_run || emitting || exporting || interactive {
+        let result = try check_nodes(mut checker, mut session.nodes, program, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(v) {
+            if tracing {
+                let report = try expansion_report(session.nodes, mut budget)
+                if report is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                if report is .Ok(text) { std.sys.Stdio.write_out("$text\n")? }
+                return 0
+            }
+            if emitting {
+                if app.descriptor is .Some(selection) {
+                    let built = try elaborate_app(mut app, selection.clone(), checker, budget)
+                    if built is .Err(e) { std.sys.Stdio.eprintln("descriptor: ${e.message}"); return 1 }
+                }
+                let generated = try emit_blood(session.nodes, v, graph.source_costs,
+                    limits.temporary_bytes - budget.temporary_bytes, app, checker)
+                if generated is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                // Reuse every linkage, grant and transport check before
+                // exposing the public subset. No program initializer runs.
+                if contracts {
+                    let artifact = try http_contracts(app, checker, mut budget)
+                    if artifact is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                    if artifact is .Ok(text) { std.sys.Stdio.write_out(text)? }
+                    return 0
+                }
+                if generated is .Ok(source) {
+                    if source.len() > budget.output_bytes { std.sys.Stdio.eprintln("emit-blood: output budget exhausted"); return 1 }
+                    std.sys.Stdio.write_out(source)?
+                }
+                return 0
+            }
+            last = v.signatures.clone()
+            steps = v.steps.clone()
+        }
+    } else {
+        let result = try plan(session.nodes, program, mut budget.temporary_bytes)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(v) { steps = v }
+    }
+    if checking && last.len() > budget.output_bytes { std.sys.Stdio.eprintln("check: output budget exhausted"); return 1 }
+    if !checking && !exporting {
+        let result = try execute_with_budget(mut session, steps, mut budget, Atomic.new<bool>(false))
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(v) { last = v }
+    }
+    if exporting {
+        let result = try execute_artifact(mut session, checker, steps, mut budget)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if result is .Ok(v) { last = v }
+    }
+    if !last.is_empty() { std.sys.Stdio.write_out("$last\n")? }
+    if interactive { repl(Script { session, checker }, limits)? }
+    0
+}
+
+priv fn call_command(text: str, args: Vec<str>, mut budget: Budget) -> str fails { Problem } {
+    let script = new_script()
+    let checked = check_script_into(mut script, args[1], text, mut budget)?
+    let _ = execute_plan(mut script.session, checked.steps, mut budget, Atomic.new<bool>(false))?
+    call_loaded(mut script, args, 2, mut budget)?
+}
+
+priv fn call_loaded(mut script: Script, args: Vec<str>, index: u64, mut budget: Budget) -> str fails { Problem } {
+    let input: Vec<Data> = []
+    let cancel = Atomic.new<bool>(false)
+    for i in index + 1..args.len() {
+        let nodes: Vec<Node> = []
+        reserve(mut budget, args[i].len(), "argument ${i - index}")?
+        let roots = read_file(mut nodes, "argument ${i - index}", args[i], mut budget)?
+        if roots.len() != 1 { fail Problem { message: "expected one data literal per argument" } }
+        for node in nodes {
+            if node.text == "(" { fail problem_at(node.at, "expected data, found call", .General) }
+        }
+        provide { LocalCheckpoint } {
+            let v = forma.evaluator.eval(nodes, roots[0], Map.new(), Map.new(), 0, 0, mut budget, cancel)?
+            reserve_value(mut budget, v, "argument ${i - index}")?
+            input.push(to_data(v)?)
+        }
+    }
+    // The final invocation gets only what loading and argument decoding left.
+    script.limits = budget.clone()
+    let output = call_script(script, args[index], input)?
+    render(from_data(output)?)
+}
+
+test "call command treats arguments as data" {
+    let program = "(define display-name [u] (get u :name))"
+    let budget = Budget {}
+    assert call_command(program, ["call", "lib", "display-name", "{:name \"Ada\"}"], mut budget)? == "\"Ada\""
+    let invalid = try call_command(program, ["call", "lib", "display-name", "{:name (+ 1 2)}"], mut budget)
+    assert invalid.is_err()
+}
+
+test "load a prelude and call it from a second file" {
+    let s = Session {}
+    assert run(mut s, "core", "(define square [x] (* x x))")? == ""
+    assert run(mut s, "app", "(+ (square 3) (square 4))")? == "25"
+}
+
+test "a caller cannot change a function's globals" {
+    let s = Session {}
+    assert run(mut s, "scope", """
+        (define limit 10)
+        (define cap [x] (if (< x limit) x limit))
+        (define call [limit] (cap limit))
+        (call 42)
+        """)? == "10"
+}
+
+test "recursion and lazy branches" {
+    let s = Session {}
+    assert run(mut s, "fact", """
+        ; the recursive call must stop at zero
+        (define fact [n] (if (= n 0) 1 (* n (fact (- n 1)))))
+        (fact 6)
+        """)? == "720"
+    assert run(mut s, "bool", "(if false absent (< -1 0))")? == "true"
+}
+
+test "later bindings stay invisible and errors keep their original location" {
+    let s = Session {}
+    assert run(mut s, "lib", "(define f []\n  later)")? == ""
+    let result = try run(mut s, "app", "(define later 1) (f)")
+    let .Err(e) = result else { assert false; return }
+    assert e.message == "lib:2:3: unknown value later"
+}
+
+priv fn diagnostic(input: str) -> str {
+    let s = Session {}
+    let result = try run(mut s, "input", input)
+    if result is .Err(e) { return e.message }
+    ""
+}
+
+test "invalid syntax, definitions and calls" {
+    assert diagnostic("(+ 1 2]") == "input:1:7: unexpected closing delimiter"
+    assert diagnostic("; comment\n  (") == "input:2:3: unclosed form"
+    assert diagnostic("(define f [x x] x)").contains("duplicate parameter")
+    assert diagnostic("(define x 1) (define x 2)").contains("duplicate definition")
+    assert diagnostic("(define f [x] x) (f)").contains("expected 1, got 0")
+    assert diagnostic("(+ left right)").contains("unknown value left")
+    assert diagnostic("(if 1 2 3)").contains("expects a Boolean")
+    assert diagnostic("(* true 2)").contains("expects integers")
+}
+
+test "integer limits fail cleanly" {
+    assert diagnostic("(+ 9223372036854775807 1)").contains("integer overflow")
+    assert diagnostic("9223372036854775808").contains("invalid integer")
+}

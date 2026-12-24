@@ -1,0 +1,100 @@
+namespace forma
+
+pub fn startup_budget() -> Budget { Budget {} }
+
+// This bridge is linked only into host applications. It shares the
+// interpreter's contract checker, journal, replay and budget accounting.
+pub struct Contract { priv ty: Ty }
+pub struct Linked { priv dispatch: Dispatch }
+
+pub struct Resource { pub content_type: str, pub bytes: Vec<u8> }
+
+pub fn unpack_resource(mime: str, size: u64, encoded: str, mut limits: Budget) -> Resource fails { Problem } {
+    if size > 262144 || mime.len() > 128 || encoded.len() != std.enc.base64_encoded_len(size, .Standard) {
+        fail Problem { message: "invalid embedded resource metadata" }
+    }
+    reserve(mut limits, size + mime.len() + 32, "resource")?
+    scratch(mut limits.temporary_bytes, encoded.len(), 1, "resource", "resource decoding")?
+    output_cost(mut limits, size, "resource")?
+    let result = try std.enc.base64_decode_vec(encoded, .Standard)
+    let .Ok(bytes) = result else { fail Problem { message: "invalid embedded resource" } }
+    if bytes.len() != size { fail Problem { message: "invalid embedded resource size" } }
+    Resource { content_type: mime.clone(), bytes }
+}
+
+pub fn contract(tag: str, parts: Vec<Contract>) -> Contract {
+    let children: Vec<Ty> = []
+    for part in parts { children.push(part.ty.clone()) }
+    Contract { ty: forma.checker.type_from_name(tag.clone(), children) }
+}
+
+pub fn link_host(move mode: HostMode) -> Linked { Linked { dispatch: Dispatch { mode } } }
+
+pub fn link_operation(mut host: Linked, key: str, spec: Contract) {
+    host.dispatch.operations.insert(key.clone(), spec.ty.clone())
+}
+
+pub fn link_failure(mut host: Linked, key: str, error: str, spec: Contract) {
+    let errors = host.dispatch.errors.lookup(key) ?? Map.new()
+    errors.insert(error.clone(), spec.ty.clone())
+    host.dispatch.errors.insert(key.clone(), errors)
+}
+
+pub fn link_prepare(mut host: Linked, key: str, spec: Contract, arguments: Vec<Data>,
+                    grants: Vec<str>, move mode: HostMode, mut budget: Budget, cancel: Atomic<bool>) fails { Problem } {
+    poll_cancel(cancel, "host:$key")?
+    host.dispatch.mode = mode
+    let count = spec.ty.arity() - 1
+    if count != arguments.len() {
+        fail Problem { message: "host:$key: arity mismatch: expected $count, got ${arguments.len()}" }
+    }
+    scratch(mut budget.temporary_bytes, arguments.len(), 32, "host:$key", "host arguments")?
+    let solver = Solver {}
+    let args: Vec<Value> = []
+    forma.checker.begin_solver(mut solver, budget)
+    provide { FlagCheckpoint(cancel) } {
+        let result = try prepare_call(mut solver, Scheme { body: spec.ty.clone() }, key, arguments, mut args, mut budget)
+        forma.checker.finish_solver(mut solver, mut budget)
+        let output = match result { .Ok(t) => t, .Err(e) => fail e }
+        let errors = host.dispatch.errors.clone()
+        authorize_entry(mut host.dispatch, key, output, grants, errors)?
+    }
+}
+
+pub fn link_request(mut host: Linked, key: str, site: str, arguments: Vec<Data>,
+                    mut budget: Budget, cancel: Atomic<bool>) -> Event fails { Problem } {
+    let args: Vec<Value> = []
+    for argument in arguments { args.push(from_data(argument)?) }
+    let action = Action { kind: "request", key: key.clone(), args, at: site.clone() }
+    provide { FlagCheckpoint(cancel) } {
+        let _ = dispatch_request(mut host.dispatch, action, mut budget, cancel)?
+    }
+    host.dispatch.events[host.dispatch.events.len() - 1].clone()
+}
+
+pub fn endpoint(move route: HttpRoute, signature: Contract) -> HttpEndpoint {
+    HttpEndpoint { route, signature: signature.ty.clone() }
+}
+
+pub fn mcp_tool(move name: str, move entry: str, move args: Vec<str>, move schema: str, signature: Contract) -> McpTool {
+    McpTool { name, entry, args, schema, signature: signature.ty.clone() }
+}
+
+pub fn rpc_method(entry: str, signature: Contract, failures: Map<str, Contract>) -> RpcMethod {
+    let types: Map<str, Ty> = Map.new()
+    for name in failures.keys_view() {
+        if failures.get_view(name) is .Some(spec) { types.insert(name.clone(), spec.ty.clone()) }
+    }
+    RpcMethod { entry: entry.clone(), signature: signature.ty.clone(), failures: types }
+}
+
+pub fn link_finish(host: Linked, site: str, answer: Data, error: str, mut budget: Budget, cancel: Atomic<bool>) -> Invocation fails { Problem } {
+    provide { FlagCheckpoint(cancel) } {
+        let value = export_data(mut budget, site, from_data(answer)?)?
+        if host.dispatch.mode is .Replay(events) && events.len() != host.dispatch.events.len() {
+            fail Problem { message: "$site: unused replay entries" }
+        }
+        poll_cancel(cancel, site)?
+        return Invocation { value, error: error.clone(), events: host.dispatch.events.clone() }
+    }
+}

@@ -1,0 +1,23 @@
+[package]
+name = "forma-rune"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "forma-rune"
+required-features = ["ui"]
+
+[dependencies]
+anyhow = "1"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rune = { git = "https://github.com/anomalyco/rune", rev = "60692252b953373ac66b1322550544fcb3999d4f", optional = true }
+
+[features]
+default = ["ui"]
+ui = ["dep:rune"]
+
+[profile.dev]
+debug = 0

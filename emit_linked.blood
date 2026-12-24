@@ -1,0 +1,164 @@
+namespace forma
+
+// Emit structural types, never source fragments or a second parser. The
+// linked host uses the same solver and operation-specific failure contracts
+// as invoke_script. Only closed data crosses the compiled boundary.
+priv fn linked_type(t: Ty) -> str {
+    let parts: Vec<str> = []
+    for part in t.parts() { parts.push(linked_type(part)) }
+    "forma.contract(${location(t.tag())}, [${std.text.join(parts, ", ")}])"
+}
+
+priv fn linked_data(t: Ty, at: str) fails { Problem } {
+    if t.tag() == "Unit" || t.tag() == "Bool" || t.tag() == "Int" || t.tag() == "String" || t.tag().starts_with(":") { return }
+    if t is .Vector(_) { linked_data(t.child(0), at)?; return }
+    if t is .Record(_) {
+        for field in t.parts() {
+            if field is .Field(_) { linked_data(field.child(1), at)? }
+            else { linked_data(field, at)? }
+        }
+        return
+    }
+    fail Problem { message: "$at: unsupported compiled host data type ${t.tag()}" }
+}
+
+priv fn emit_entry(globals: Target, checker: Checker, spec: AppEntry, manifest: bool) -> str fails { Problem } {
+    let entry = spec.name
+    if entry.starts_with("M#") || entry.starts_with("F#") {
+        fail Problem { message: "private compiled entry: $entry" }
+    }
+    let .Some(label) = globals.names.lookup(entry) else {
+        fail Problem { message: "expected a named fixed-arity entry function: $entry" }
+    }
+    let .Some(scheme) = checker.env.lookup(entry) else { fail Problem { message: "missing signature for $entry" } }
+    let t = scheme.body
+    let count = t.arity() - 1
+    let output = t.child(count)
+    if !(output is .Effect(_)) { fail Problem { message: "$entry: compiled entry must return an Effect" } }
+    forma.checker.closed_entry(output, entry)?
+    for i in 0..count { linked_data(t.child(i), entry)? }
+    linked_data(output.child(0), entry)?
+    let contracts = ""
+    let required: Set<str> = Set.new()
+    for requirement in output.child(2).parts() {
+        let key = requirement.tag()
+        let _ = required.insert(key.clone())
+        if manifest && !spec.grants.contains(key) { fail Problem { message: "$entry: missing grant $key" } }
+        let .Some(op) = checker.solver.operations.lookup(key) else {
+            fail Problem { message: "$entry: unknown service operation $key" }
+        }
+        for part in op.parts() { linked_data(part, key)? }
+        contracts.push("forma.link_operation(mut host, ${location(key)}, ${linked_type(op)})\n")
+        if checker.solver.operation_errors.lookup(key) is .Some(errors) {
+            for error in errors.keys_view() {
+                if errors.lookup(error) is .Some(payload) {
+                    linked_data(payload, key)?
+                    contracts.push("forma.link_failure(mut host, ${location(key)}, ${location(error)}, ${linked_type(payload)})\n")
+                }
+            }
+        }
+    }
+    for grant in spec.grants {
+        if !required.contains(grant) { fail Problem { message: "$entry: unneeded grant $grant" } }
+    }
+    // Each descriptor contains only the operations in this checked row.
+    // No caller can access another entry's contracts through a shared union.
+    """
+    {
+        let host = forma.link_host(.Offline)
+        $contracts
+        entries.insert(${location(entry)}, Entry { function: closure("$label", $count, false, []),
+            signature: ${linked_type(t)}, contracts: host })
+    }
+
+    """
+}
+
+priv fn emit_linked(globals: Target, checker: Checker, app: AppPlan, startup: str) -> str fails { Problem } {
+    let descriptors = ""
+    for spec in app.entries { descriptors.push(emit_entry(globals, checker, spec, app.manifest)?) }
+    let routes = emit_routes(app, checker)?
+    let methods = emit_rpc(app, checker)?
+    let tools = emit_tools(app, checker)?
+    let resources = emit_resources(app.resources)
+    let values = if globals.constants.len() > 0 { "values" } else { "Map.new()" }
+    let actual = global_argument(globals)
+    let src = """
+    priv struct Entry { function: Item, signature: forma.Contract, contracts: forma.Linked }
+    pub struct App {
+        priv values: Map<u64, Item>, priv entries: Map<str, Entry>,
+        priv routes: Vec<forma.HttpEndpoint>, priv methods: Map<str, forma.RpcMethod>,
+        priv tools: Vec<forma.McpTool>
+    }
+
+    pub fn resource(app: App, path: str, mut limits: forma.Budget) -> Option<forma.Resource> fails { forma.Problem } {
+        $resources
+        .None
+    }
+
+    priv fn initialize(mut budget: Budget) -> App fails { Problem } {
+        // Constants escape this budget and are shared across invocations.
+        budget.sharing = false
+        let cancel = Atomic.new<bool>(false)
+        let depth: u64 = 0
+        $startup
+        let entries: Map<str, Entry> = Map.new()
+        $descriptors
+        let routes: Vec<forma.HttpEndpoint> = []
+        $routes
+        let methods: Map<str, forma.RpcMethod> = Map.new()
+        $methods
+        let tools: Vec<forma.McpTool> = []
+        $tools
+        App { values: $values, entries, routes, methods, tools }
+    }
+
+    priv fn execute(app: App, f: Item, site: str, args: Vec<Item>, mut budget: Budget, cancel: Atomic<bool>) -> Outcome fails { Problem } {
+        let values = app.values
+        let pending = invoke_item(f, args, false, site, 0, ${actual}mut budget)?
+        perform(pending, [], true, 0, site, ${actual}mut budget)?
+    }
+
+    pub fn invoke_named(app: App, name: str, arguments: Vec<forma.Data>, grants: Vec<str>, move mode: forma.HostMode,
+                        mut limits: forma.Budget) -> forma.Invocation fails { forma.Problem } {
+        call_entry(app, name, arguments, grants, mode, false, mut limits, Atomic.new<bool>(false))?
+    }
+
+    priv fn call_entry(app: App, name: str, arguments: Vec<forma.Data>, grants: Vec<str>, move mode: forma.HostMode,
+                       capture: bool, mut limits: forma.Budget, cancel: Atomic<bool>) -> forma.Invocation fails { forma.Problem } {
+        let .Some(entry) = app.entries.get_view(name) else {
+            fail forma.Problem { message: "unknown application entry $$name" }
+        }
+        let site = "host:$$name"
+        let host = entry.contracts.clone()
+        forma.link_prepare(mut host, name, entry.signature, arguments, grants, mode, mut limits, cancel)?
+        let args: Vec<Item> = []
+        for argument in arguments { args.push(import_item(argument)?) }
+        let budget = Budget { limits: limits.clone(), host }
+        let result = try execute(app, entry.function, site, args, mut budget, cancel)
+        limits = budget.limits.clone()
+        let done = match result {
+            .Ok(v) => v,
+            .Err(e) => fail forma.Problem { message: e.message.clone() }
+        }
+        let answer = if done.error.is_empty() { export_item(budget.versions, done.value)? }
+        else {
+            if !capture { fail forma.Problem { message: "$$site: unhandled $${done.error}" } }
+            let .Tagged(tag) = done.value else { fail forma.Problem { message: "$$site: invalid failure" } }
+            if tag.values.len() != 1 { fail forma.Problem { message: "$$site: expected one error payload" } }
+            export_item(budget.versions, tag.values[0])?
+        }
+        forma.link_finish(budget.host, site, answer, done.error, mut limits, cancel)?
+    }
+
+    """
+    if !app.manifest {
+        src.push("""
+            pub fn invoke(app: App, arguments: Vec<forma.Data>, grants: Vec<str>, move mode: forma.HostMode,
+                          mut limits: forma.Budget) -> forma.Invocation fails { forma.Problem } {
+                invoke_named(app, ${location(app.entries[0].name)}, arguments, grants, mode, mut limits)?
+            }
+            """)
+    }
+    src
+}

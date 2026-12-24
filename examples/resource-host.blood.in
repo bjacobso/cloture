@@ -1,0 +1,26 @@
+namespace forma
+
+priv fn example(args: Vec<str>) -> Resource needs { std.sys.Env } fails { Problem } {
+    let startup = Budget {}
+    let app = forma.app.load(mut startup)?
+    let result = forma.app.invoke_named(app, "version", [], [], .Offline, mut startup)?
+    if !(result.value is .Text(v) && v == "v1") { fail Problem { message: "unexpected version" } }
+    let limits = cli_budget()?
+    let path = if args.len() == 0 { "/about.txt" } else { args[0].clone() }
+    let .Some(asset) = forma.app.resource(app, path, mut limits)? else { fail Problem { message: "resource not found" } }
+    if args.len() > 1 {
+        let .Some(again) = forma.app.resource(app, path, mut limits)? else { fail Problem { message: "resource not found" } }
+        return again
+    }
+    asset
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let result = try example(std.os.args())
+    if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    if result is .Ok(asset) {
+        std.sys.Stdio.write_out("${asset.content_type}\n")?
+        std.sys.Stdio.write_out(asset.bytes)?
+    }
+    0
+}

@@ -1,0 +1,204 @@
+namespace forma
+
+// The transport supplies an origin-form target and a UTF-8 body. Neither
+// headers nor request data can supply grants or choose an arbitrary entry.
+pub struct HttpRequest {
+    pub method: str
+    pub target: str
+    pub body: str = ""
+    pub content_type: str = "application/json"
+}
+
+pub struct HttpResponse {
+    pub status: u64
+    pub body: str
+    pub content_type: str = "application/json"
+    pub events: Vec<Event> = []
+}
+
+pub struct HttpEndpoint { priv route: HttpRoute, priv signature: Ty }
+pub struct HttpCall {
+    pub status: u64 = 0
+    pub entry: str = ""
+    pub args: Vec<Data> = []
+    priv failures: Vec<HttpFailure> = []
+}
+
+priv fn http_component(s: str, form: bool) -> str fails { std.Malformed } {
+    let text = ""
+    if form { std.enc.push_percent_decode_form(mut text, s)? }
+    else { std.enc.push_percent_decode(mut text, s)? }
+    text
+}
+
+priv fn json_media_type(raw: str) -> bool {
+    if raw.len() > 256 { return false }
+    let parts = std.text.split(std.text.lower(raw), ";")
+    if parts.len() == 0 || std.text.trim(parts[0]) != "application/json" { return false }
+    if parts.len() == 1 { return true }
+    if parts.len() != 2 { return false }
+    let param = std.text.splitn(parts[1], "=", 2)
+    if param.len() != 2 || std.text.trim(param[0]) != "charset" { return false }
+    let charset = std.text.trim(param[1])
+    charset == "utf-8" || charset == "\"utf-8\""
+}
+
+priv fn http_scalar(t: Ty, raw: str) -> Data fails { Problem } {
+    if t.tag() == "String" { return .Text(raw.clone()) }
+    if t.tag() == "Bool" && (raw == "true" || raw == "false") { return .Bool(raw == "true") }
+    if t.tag() == "Int" {
+        let parsed: Option<i64> = try std.num.parse_i64(raw)
+        if parsed is .Some(n) { return .Int(n) }
+    }
+    fail Problem { message: "invalid HTTP scalar" }
+}
+
+// Decode according to the checked type. Enforce exact record membership
+// here so malformed requests never enter a provider or the effect runner.
+priv fn decode_json_data(t: Ty, value: std.json.Cursor, depth: u64) -> Data fails { Problem, std.json.Bad } {
+    if depth > 128 { fail Problem { message: "JSON data too deep" } }
+    if t.tag() == "String" { return .Text(value.as_str()?) }
+    if t.tag() == "Int" { return .Int(value.as_i64()?) }
+    if t.tag() == "Bool" { return .Bool(value.as_bool()?) }
+    if t.tag() == "Unit" { value.as_null()?; return .Unit }
+    if t.tag().starts_with(":") && value.as_str()? == t.tag() { return .Keyword(t.tag().clone()) }
+    let cursor = value
+    if t is .Vector(_) {
+        let items: Vec<Data> = []
+        while cursor.next_elem()? is .Some(item) { items.push(decode_json_data(t.child(0), item, depth + 1)?) }
+        return .Vector(items)
+    }
+    if t is .Record(_) {
+        let expected: Map<str, Ty> = Map.new()
+        let row = t.clone()
+        while row is .Record(_) {
+            let tail: Option<Ty> = .None
+            for part in row.parts() {
+                if part is .Field(_) { expected.insert(part.child(0).tag().clone(), part.child(1).to_owned()) }
+                else { tail = .Some(part.clone()) }
+            }
+            let .Some(next) = tail else { break }
+            row = next
+        }
+        let fields: Map<str, Data> = Map.new()
+        while cursor.next_field()? is .Some(field) {
+            let key = ":${std.json.key_str(field.key_raw)?}"
+            let .Some(ty) = expected.get_view(key) else { fail Problem { message: "unexpected field" } }
+            if fields.contains(key) { fail Problem { message: "duplicate field" } }
+            fields.insert(key, decode_json_data(ty, field.value, depth + 1)?)
+        }
+        if fields.len() != expected.len() { fail Problem { message: "missing field" } }
+        return .Record(fields)
+    }
+    fail Problem { message: "invalid JSON argument" }
+}
+
+priv fn http_body(t: Ty, text: str) -> Data fails { Problem, std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let cursor = std.json.Cursor.new(bytes)
+    let .Some(doc) = cursor.next_doc()? else { fail Problem { message: "empty body" } }
+    let data = decode_json_data(t, doc, 0)?
+    if !cursor.at_end() { fail Problem { message: "trailing JSON" } }
+    data
+}
+
+priv fn http_args(endpoint: HttpEndpoint, captures: Map<str, str>, query: str, body: str)
+    -> Vec<Data> fails { Problem, std.Malformed } {
+    let params = captures.clone()
+    if !query.is_empty() {
+        for part in std.text.split(query, "&") {
+            let pair = std.text.splitn(part, "=", 2)
+            if pair.len() != 2 { fail Problem { message: "invalid query" } }
+            let key = "query:${http_component(pair[0], true)?}"
+            if params.contains(key) { fail Problem { message: "duplicate query parameter" } }
+            params.insert(key, http_component(pair[1], true)?)
+        }
+    }
+    let args: Vec<Data> = []
+    let sources = endpoint.route.args
+    for i in 0..sources.len() {
+        let ty = endpoint.signature.child(i)
+        let key = sources[i]
+        if key == "body" {
+            let parsed: Option<Data> = try http_body(ty, body)
+            let .Some(data) = parsed else { fail Problem { message: "invalid body" } }
+            args.push(data)
+        } else {
+            let .Some(raw) = params.lookup(key) else { fail Problem { message: "missing argument" } }
+            args.push(http_scalar(ty, raw)?)
+            let _ = params.remove(key)
+        }
+    }
+    if params.len() != 0 || (!body.is_empty() && !sources.contains("body")) {
+        fail Problem { message: "unexpected arguments" }
+    }
+    args
+}
+
+pub fn decode_http(routes: Vec<HttpEndpoint>, req: HttpRequest, grants: Vec<str>, mut budget: Budget)
+    -> HttpCall fails { Problem } {
+    if req.target.len() > 8192 { return HttpCall { status: 414 } }
+    if req.body.len() > 1048576 { return HttpCall { status: 413 } }
+    scratch(mut budget.temporary_bytes, req.target.len(), 32, "HTTP", "request target")?
+    if !req.target.starts_with("/") || req.target.contains("#") || req.target.contains(" ") {
+        return HttpCall { status: 400 }
+    }
+    let parts = std.text.splitn(req.target, "?", 2)
+    let query = if parts.len() == 2 { parts[1].clone() } else { "" }
+    let path: Vec<str> = []
+    for segment in http_segments(parts[0]) {
+        let decoded = try http_component(segment, false)
+        let .Ok(s) = decoded else { return HttpCall { status: 400 } }
+        if s.is_empty() || s == "." || s == ".." || s.contains("/") || s.contains("\\") { return HttpCall { status: 400 } }
+        path.push(s)
+    }
+    let status: u64 = 404
+    for endpoint in routes {
+        let route = endpoint.route
+        let segments = http_segments(route.path)
+        if segments.len() != path.len() { continue }
+        let captures: Map<str, str> = Map.new()
+        let matches = for i in 0..segments.len() {
+            if segments[i].starts_with(":") { captures.insert("path${segments[i]}", path[i].clone()) }
+            else if segments[i] != path[i] { break false }
+        } else { true }
+        if !matches { continue }
+        if route.method != req.method { status = 405; continue }
+        let output = endpoint.signature.child(route.args.len())
+        for need in output.child(2).parts() {
+            if !grants.contains(need.tag()) { return HttpCall { status: 403 } }
+        }
+        if route.args.contains("body") && !json_media_type(req.content_type) {
+            return HttpCall { status: 415 }
+        }
+        scratch(mut budget.temporary_bytes, req.body.len(), 32, "HTTP", "JSON body")?
+        let decoded: Option<Vec<Data>> = try http_args(endpoint, captures, query, req.body)
+        let .Some(args) = decoded else { return HttpCall { status: 400 } }
+        return HttpCall { entry: route.entry.clone(), args, failures: route.failures.clone() }
+    }
+    HttpCall { status }
+}
+
+pub fn http_rejection(status: u64, mut budget: Budget) -> HttpResponse fails { Problem } {
+    let body = "{\"status\":$status}"
+    output_cost(mut budget, body.len(), "HTTP")?
+    reserve(mut budget, body.len(), "HTTP")?
+    HttpResponse { status, body }
+}
+
+pub fn encode_http(call: HttpCall, result: Invocation, mut budget: Budget) -> HttpResponse fails { Problem } {
+    let status: u64 = 200
+    let writer = Writer {}
+    if !result.error.is_empty() {
+        for mapping in call.failures {
+            if mapping.name == result.error { status = mapping.status; break }
+        }
+        if status == 200 { fail Problem { message: "HTTP: unmapped failure ${result.error}" } }
+        put(mut writer, mut budget, "HTTP", "{\"error\":")?
+        json_string(mut writer, mut budget, result.error)?
+        put(mut writer, mut budget, "HTTP", ",\"payload\":")?
+    }
+    wire_json(mut writer, mut budget, from_data(result.value)?, Map.new())?
+    if !result.error.is_empty() { put(mut writer, mut budget, "HTTP", "}")? }
+    HttpResponse { status, body: writer.text.clone(), events: result.events.clone() }
+}

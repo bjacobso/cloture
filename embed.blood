@@ -1,0 +1,418 @@
+namespace forma
+
+// The host owns a script. Runtime functions and compiler data never cross
+// the data boundary; keywords and record keys include their leading colon.
+pub enum Data {
+    Unit, Int(i64), Float(f64), Bool(bool), Text(str), Keyword(str),
+    Vector(Vec<Data>), Record(Map<str, Data>)
+}
+
+pub struct Script {
+    // Convenience entry points start each operation with these allowances.
+    pub limits: Budget = Budget {}
+    priv checker: Checker = Checker {}
+    priv session: Session = Session {}
+}
+
+pub fn new_script() -> Script { Script {} }
+
+// Hosts supply a closed set of UTF-8 source files. Link every selected
+// prelude and the entry in one graph, with no fallback to the machine's FS.
+pub struct Project {
+    pub sources: Map<str, str>
+    pub entry: str
+    pub preludes: Vec<str> = []
+}
+
+priv fn project_path(path: str) -> str fails { Problem } {
+    if !path.starts_with("/") || path == "/" || std.path.normalize(path) != path {
+        fail problem_at(path, "expected a normalized absolute project path", .General)
+    }
+    path.clone()
+}
+
+priv fn check_project_into(mut pending: Script, project: Project, mut budget: Budget) -> Checked fails { Problem } {
+    provide { LocalCheckpoint } { return compile_project(mut pending, project, mut budget)? }
+}
+
+priv fn compile_project(mut pending: Script, project: Project, mut budget: Budget) -> Checked needs { Checkpoint } fails { Problem } {
+    let program = prepare_project(mut pending, project, mut budget)?
+    forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
+}
+
+priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
+    let graph = Graph {}
+    provide { std.sys.MemFs } {
+        for path in project.sources.keys_view() {
+            let file = project_path(path)?
+            if project.sources.lookup(path) is .Some(text) {
+                reserve(mut budget, text.len(), file)?
+                let parent = std.path.parent(file) ?? "/"
+                let created = try std.sys.Fs.make_dir_all(parent)
+                if created.is_err() { fail Problem { message: "$file: cannot stage project directory" } }
+                let result = try std.sys.write_text(file, text)
+                if result.is_err() { fail Problem { message: "$file: cannot stage project source" } }
+            }
+        }
+        graph.source_budget = budget.clone()
+        for path in project.preludes {
+            let file = project_path(path)?
+            let loaded = try load_module(mut graph, mut pending.session.nodes, file, true)
+            budget = graph.source_budget.clone()
+            if loaded is .Err(e) { fail e }
+        }
+        let entry = project_path(project.entry)?
+        let loaded = try load_module(mut graph, mut pending.session.nodes, entry, true)
+        budget = graph.source_budget
+        if loaded is .Err(e) { fail e }
+    }
+    expand_program(mut pending.session, graph.roots, mut budget)?
+}
+
+pub fn check_project(script: Script, project: Project) -> str fails { Problem } {
+    let pending = script.clone()
+    let budget = script.limits.clone()
+    let checked = check_project_into(mut pending, project, mut budget)?
+    output_cost(mut budget, checked.signatures.len(), project.entry)?
+    checked.signatures
+}
+
+pub fn load_project(mut script: Script, project: Project) -> str fails { Problem } {
+    let budget = script.limits.clone()
+    load_project_with_budget(mut script, project, mut budget, Atomic.new<bool>(false))?
+}
+
+pub fn load_project_with_budget(mut script: Script, project: Project, mut budget: Budget,
+                                cancel: Atomic<bool>) -> str fails { Problem } {
+    poll_cancel(cancel, project.entry)?
+    let pending = script.clone()
+    let result = ""
+    provide { FlagCheckpoint(cancel) } {
+        let checked = compile_project(mut pending, project, mut budget)?
+        result = execute_checked(mut pending.session, checked.steps, mut budget, cancel)?
+    }
+    poll_cancel(cancel, project.entry)?
+    script = pending
+    result
+}
+
+test "host projects link supplied files and commit only a complete successful load" {
+    let s = new_script()
+    let files: Map<str, str> = Map.new()
+    files.insert("/prelude.lisp", "(define base 10)")
+    files.insert("/lib/math.lisp", "(export twice) (define twice [x] (* x 2))")
+    files.insert("/app.lisp", """
+        (import "./lib/math.lisp" :as math)
+        (define price [x] (+ base (math/twice x)))
+        (quot 1 0)
+        """)
+    let project = Project { sources: files, entry: "/app.lisp", preludes: ["/prelude.lisp"] }
+    assert check_project(s, project)?.contains("price : (-> Int Int)")
+    let failed = try load_project(mut s, project)
+    assert failed is .Err(e) && e.message.contains("division by zero")
+    let absent = try call_script(s, "price", [.Int(2)])
+    assert absent.is_err()
+    project.sources.insert("/app.lisp", """
+        (import "./lib/math.lisp" :as math)
+        (define price [x] (+ base (math/twice x)))
+        (price 4)
+        """)
+    assert load_project(mut s, project)? == "18"
+    assert call_script(s, "price", [.Int(2)])? is .Int(n) && n == 14
+    let empty = new_script()
+    project.preludes = []
+    let missing = try check_project(empty, project)
+    assert missing is .Err(e) && e.message.contains("unbound symbol base")
+    project.sources.insert("/app.lisp", "(import \"/outside.lisp\" [])")
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/outside.lisp", "(define outside 1)")?
+        let denied = try load_project(mut empty, project)
+        assert denied is .Err(e) && e.message.contains("/outside.lisp: cannot read")
+    }
+}
+
+priv fn from_data(data: Data) -> Value fails { Problem } {
+    match data {
+        .Unit => .Unit,
+        .Int(i) => .Int(i),
+        .Float(x) => {
+            if !x.is_finite() { fail Problem { message: "non-finite host Float" } }
+            .Float(x)
+        },
+        .Bool(b) => .Bool(b),
+        .Text(s) => .Text(s.clone()),
+        .Keyword(k) => {
+            if !k.starts_with(":") || k.len() == 1 { fail Problem { message: "invalid host keyword" } }
+            .Keyword(k.clone())
+        },
+        .Vector(items) => {
+            let values: Vec<Value> = []
+            for item in items { values.push(from_data(item)?) }
+            .Vector(values)
+        },
+        .Record(fields) => {
+            let values: Map<str, Value> = Map.new()
+            for k in fields.keys_view() {
+                if !k.starts_with(":") || k.len() == 1 { fail Problem { message: "invalid host field" } }
+                if fields.lookup(k) is .Some(item) { values.insert(k.clone(), from_data(item)?) }
+            }
+            .Record(values)
+        }
+    }
+}
+
+priv fn to_data(v: Value) -> Data fails { Problem } {
+    match v {
+        .Unit => .Unit,
+        .Int(i) => .Int(i),
+        .Float(x) => .Float(x),
+        .Bool(b) => .Bool(b),
+        .Text(s) => .Text(s.clone()),
+        .Keyword(k) => .Keyword(k.clone()),
+        .Vector(items) => {
+            let values: Vec<Data> = []
+            for item in items { values.push(to_data(item)?) }
+            .Vector(values)
+        },
+        .Record(fields) => {
+            let values: Map<str, Data> = Map.new()
+            for k in fields.keys_view() {
+                if fields.lookup(k) is .Some(item) { values.insert(k.clone(), to_data(item)?) }
+            }
+            .Record(values)
+        },
+        .Tagged(_) => { fail Problem { message: "convert tagged values to host data before returning" } },
+        .Syntax(s) => .Text(s.clone()),
+        .Schema(s) => .Text(s.text.clone()),
+        _ => { fail Problem { message: "a function cannot escape as host data" } }
+    }
+}
+
+// Stage both phases. A failed file cannot leave half of its definitions
+// visible or introduce type bindings with no corresponding runtime value.
+pub fn load_script(mut script: Script, path: str, source: str) -> str fails { Problem } {
+    let budget = script.limits.clone()
+    load_script_with_budget(mut script, path, source, mut budget, Atomic.new<bool>(false))?
+}
+
+pub fn load_script_with_budget(mut script: Script, path: str, source: str, mut budget: Budget,
+                               cancel: Atomic<bool>) -> str fails { Problem } {
+    provide { FlagCheckpoint(cancel) } { return load_checked(mut script, path, source, mut budget, cancel)? }
+}
+
+priv fn load_checked(mut script: Script, path: str, source: str, mut budget: Budget,
+                     cancel: Atomic<bool>) -> str needs { Checkpoint } fails { Problem } {
+    poll_cancel(cancel, path)?
+    let pending = script.clone()
+    let checked = compile_script(mut pending, path, source, mut budget)?
+    let result = execute_checked(mut pending.session, checked.steps, mut budget, cancel)?
+    poll_cancel(cancel, path)?
+    script = pending
+    result
+}
+
+priv fn check_script_into(mut pending: Script, path: str, source: str, mut budget: Budget) -> Checked fails { Problem } {
+    provide { LocalCheckpoint } { return compile_script(mut pending, path, source, mut budget)? }
+}
+
+priv fn compile_script(mut pending: Script, path: str, source: str, mut budget: Budget) -> Checked needs { Checkpoint } fails { Problem } {
+    reserve(mut budget, source.len(), path)?
+    let roots = read_script(mut pending.session.nodes, path, source, mut budget)?
+    let program = expand_program(mut pending.session, roots, mut budget)?
+    forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
+}
+
+// Use the contract while visiting each row, before homogeneous vector
+// inference would try to unify a null with a non-null scalar.
+priv fn data_ty(mut solver: Solver, value: Data, expected: Ty, at: str) -> Ty needs { Checkpoint } fails { Problem } {
+    forma.checker.check_charge(mut solver, at)?
+    scratch(mut solver.temporary, 1, 32, at, "host data typing")?
+    if expected is .Nullable(_) {
+        if value is .Unit { return expected.clone() }
+        let scalar = if value is .Int(_) { "Int" } else if value is .Text(_) { "String" }
+            else if value is .Bool(_) { "Bool" } else { fail problem_at(at, "expected nullable scalar", .General) }
+        forma.checker.unify(mut solver, expected.child(0), forma.checker.atom(scalar), at)?
+        return expected.clone()
+    }
+    match value {
+        .Unit => forma.checker.atom("Unit"),
+        .Int(_) => forma.checker.atom("Int"),
+        .Float(_) => forma.checker.atom("Float"),
+        .Bool(_) => forma.checker.atom("Bool"),
+        .Text(_) => forma.checker.atom("String"),
+        .Keyword(k) => forma.checker.atom(k),
+        .Vector(items) => {
+            let item = forma.checker.fresh(mut solver)
+            let hint = if expected is .Vector(_) { expected.child(0).to_owned() } else { forma.checker.atom("") }
+            for v in items {
+                let t = data_ty(mut solver, v, hint, at)?
+                forma.checker.unify(mut solver, item, t, at)?
+            }
+            forma.checker.vector_of(item)
+        },
+        .Record(fields) => {
+            let types: Vec<Ty> = []
+            let hints = if expected is .Record(_) { forma.checker.fields_of(mut solver, expected, at)? } else { forma.checker.Fields {} }
+            for k in fields.keys_view() {
+                if fields.lookup(k) is .Some(v) {
+                    let hint = hints.entries.lookup(k) ?? forma.checker.atom("")
+                    types.push(forma.checker.field_ty(forma.checker.atom(k), data_ty(mut solver, v, hint, at)?))
+                }
+            }
+            forma.checker.row(types, .None)
+        }
+    }
+}
+
+// Invocation and service validation use fresh solvers but share the
+// caller's remaining checker work, even when validation fails.
+priv fn validate_data(mut solver: Solver, expected: Ty, value: Data, at: str, mut budget: Budget) needs { Checkpoint } fails { Problem } {
+    forma.checker.begin_solver(mut solver, budget)
+    let result = try check_data(mut solver, expected, value, at)
+    forma.checker.finish_solver(mut solver, mut budget)
+    if result is .Err(e) { fail e.clone() }
+}
+
+priv fn check_data(mut solver: Solver, expected: Ty, value: Data, at: str) needs { Checkpoint } fails { Problem } {
+    let actual = data_ty(mut solver, value, expected, at)?
+    forma.checker.unify(mut solver, expected, actual, at)?
+}
+
+priv fn prepare_call(mut solver: Solver, scheme: Scheme, key: str, arguments: Vec<Data>,
+                     mut args: Vec<Value>, mut budget: Budget) -> Ty needs { Checkpoint } fails { Problem } {
+    let template = forma.checker.instantiate(mut solver, scheme, "host:$key")?
+    let fn_type = forma.checker.specialize_call(mut solver, template, arguments.len(), "host:$key")?
+    for i in 0..arguments.len() {
+        let at = "host:$key:argument ${i + 1}"
+        reserve_data(mut budget, arguments[i], at, 0)?
+        args.push(from_data(arguments[i])?)
+        check_data(mut solver, fn_type.child(i), arguments[i], at)?
+    }
+    forma.checker.settle_instances(mut solver, forma.checker.atom(""), "host:$key")?
+    forma.checker.root(mut solver, fn_type.child(arguments.len()), "host:$key")?
+}
+
+pub fn call_script(script: Script, key: str, arguments: Vec<Data>) -> Data fails { Problem } {
+    let invocation = invoke_script(script, key, arguments, [], .Offline)?
+    invocation.value
+}
+
+pub fn invoke_script(script: Script, key: str, arguments: Vec<Data>, grants: Vec<str>,
+                     move mode: HostMode) -> Invocation fails { Problem } {
+    let budget = script.limits.clone()
+    invoke_script_with_budget(script, key, arguments, grants, mode, mut budget, Atomic.new<bool>(false))?
+}
+
+pub fn invoke_script_with_budget(script: Script, key: str, arguments: Vec<Data>, grants: Vec<str>,
+                                 move mode: HostMode, mut budget: Budget, cancel: Atomic<bool>) -> Invocation fails { Problem } {
+    provide { FlagCheckpoint(cancel) } { return invoke_checked(script, key, arguments, grants, mode, mut budget, cancel)? }
+}
+
+// Both interpreted and compiled entry points grant only the operations
+// required by the checked result, even if the host offers a larger set.
+priv fn authorize_entry(mut host: Dispatch, key: str, output: Ty, grants: Vec<str>,
+                         errors: Map<str, Map<str, Ty>>) fails { Problem } {
+    if !(output is .Effect(_)) { return }
+    forma.checker.closed_entry(output, "host:$key")?
+    for requirement in output.child(2).parts() {
+        if !grants.contains(requirement.tag()) {
+            fail Problem { message: "host:$key: missing grant ${requirement.tag()}" }
+        }
+        let _ = host.allowed.insert(requirement.tag().clone())
+        if errors.lookup(requirement.tag()) is .Some(contracts) {
+            host.errors.insert(requirement.tag().clone(), contracts)
+        }
+    }
+}
+
+priv fn invoke_checked(script: Script, key: str, arguments: Vec<Data>, grants: Vec<str>,
+                       move mode: HostMode, mut budget: Budget, cancel: Atomic<bool>) -> Invocation needs { Checkpoint } fails { Problem } {
+    invoke_outcome(script, key, arguments, grants, mode, mut budget, cancel, false)?
+}
+
+pub fn invoke_script_outcome(script: Script, key: str, arguments: Vec<Data>, grants: Vec<str>,
+                            move mode: HostMode, mut budget: Budget, cancel: Atomic<bool>) -> Invocation fails { Problem } {
+    provide { FlagCheckpoint(cancel) } {
+        return invoke_outcome(script, key, arguments, grants, mode, mut budget, cancel, true)?
+    }
+}
+
+priv fn invoke_outcome(script: Script, key: str, arguments: Vec<Data>, grants: Vec<str>,
+                       move mode: HostMode, mut budget: Budget, cancel: Atomic<bool>,
+                        capture: bool) -> Invocation needs { Checkpoint } fails { Problem } {
+    defer { budget.versions.clear() }
+    poll_cancel(cancel, "host:$key")?
+    let .Some(binding) = script.session.globals.lookup(key) else {
+        fail Problem { message: "unknown script function $key" }
+    }
+    let .Some(scheme) = script.checker.env.lookup(key) else {
+        fail Problem { message: "missing script signature $key" }
+    }
+    forma.evaluator.check_arity(binding.value, arguments.len(), "host:$key")?
+    // Top-level schemes are closed. Instantiate anew for each call, even
+    // when the preceding call chose a different type for a type variable.
+    scratch(mut budget.temporary_bytes, arguments.len(), 32, "host:$key", "host arguments")?
+    let solver = Solver { next: script.checker.solver.next, classes: script.checker.solver.classes.clone(),
+                          bounds: script.checker.solver.bounds.clone() }
+    let args: Vec<Value> = []
+    forma.checker.begin_solver(mut solver, budget)
+    let prepared = try prepare_call(mut solver, scheme, key, arguments, mut args, mut budget)
+    forma.checker.finish_solver(mut solver, mut budget)
+    let output = match prepared { .Ok(t) => t, .Err(e) => fail e }
+    let host = Dispatch { mode, operations: script.checker.solver.operations.clone() }
+    authorize_entry(mut host, key, output, grants, script.checker.solver.operation_errors)?
+    let result = forma.evaluator.apply(script.session.nodes, script.session.globals, "host:$key", binding.value, args, 0, mut budget, cancel)?
+    let error = ""
+    let answer = if output is .Effect(_) {
+        let done = forma.evaluator.perform_action(script.session.nodes, script.session.globals, result, [], 0,
+                                  "host:$key", mut host, mut budget, cancel)?
+        if done.error.is_empty() { export_data(mut budget, "host:$key", done.value)? }
+        else {
+            if !capture { fail Problem { message: "host:$key: unhandled ${done.error}" } }
+            let .Tagged(tag) = done.value else { fail Problem { message: "host:$key: invalid failure" } }
+            if tag.values.len() != 1 { fail Problem { message: "host:$key: expected one error payload" } }
+            error = done.error.clone()
+            export_data(mut budget, "host:$key", tag.values[0])?
+        }
+    } else { export_data(mut budget, "host:$key", result)? }
+    if host.mode is .Replay(events) && events.len() != host.events.len() {
+        fail Problem { message: "host:$key: unused replay entries" }
+    }
+    poll_cancel(cancel, "host:$key")?
+    Invocation { value: answer, events: host.events, error }
+}
+
+test "a host loads once and calls a script repeatedly with structured data" {
+    let app = new_script()
+    let _ = load_script(mut app, "policies", "(define greet [u] (get u :name))")?
+    let fields: Map<str, Data> = Map.new()
+    fields.insert(":name", .Text("Ana"))
+    let first = call_script(app, "greet", [.Record(fields.clone())])?
+    assert first is .Text(a) && a == "Ana"
+    fields.insert(":name", .Text("Bo"))
+    let second = call_script(app, "greet", [.Record(fields)])?
+    assert second is .Text(b) && b == "Bo"
+    let other = new_script()
+    let missing = try call_script(other, "greet", [])
+    assert missing.is_err()
+}
+
+test "load failures roll back both interpreter and checker" {
+    let app = new_script()
+    let _ = load_script(mut app, "ok", "(define twice [x] (+ x x))")?
+    let invalid = try load_script(mut app, "bad", "(define x 1) (define unused [] (+ 1 false))")
+    assert invalid.is_err()
+    let overflow = try load_script(mut app, "bad", "(define x 1) (+ 9223372036854775807 1)")
+    assert overflow.is_err()
+    assert load_script(mut app, "again", "(define x 4) (twice x)")? == "8"
+}
+
+test "host argument contracts apply even to unused branches" {
+    let app = new_script()
+    let _ = load_script(mut app, "lib", "(define f [x] (if true 0 (+ x 1))) (define id [x] x)")?
+    let invalid = try call_script(app, "f", [.Bool(true)])
+    let .Err(e) = invalid else { assert false; return }
+    assert e.message == "host:f:argument 1: expected Int, got Bool"
+    assert call_script(app, "id", [.Int(4)])? is .Int(n) && n == 4
+    assert call_script(app, "id", [.Bool(true)])? is .Bool(ok) && ok
+}

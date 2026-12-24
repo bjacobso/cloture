@@ -1,0 +1,321 @@
+namespace forma
+
+pub struct Operation { key: str, arity: u64, spec: u64 }
+
+priv fn service_operations(nodes: Vec<Node>, id: u64) -> Vec<Operation> fails { Problem } {
+    let n = nodes[id]
+    let xs = n.children
+    if xs.len() < 3 { fail problem_at(n.at, "service needs at least one operation", .General) }
+    let service_name = name(nodes[xs[1]])?
+    let ops: Vec<Operation> = []
+    for i in 2..xs.len() {
+        let method = nodes[xs[i]]
+        let parts = method.children
+        if !signature_head(form_head(nodes, xs[i])) || parts.len() != 3 || form_head(nodes, parts[2]) != "->" ||
+            nodes[parts[2]].children.len() < 2 {
+            fail problem_at(method.at, "expected (signature method (-> ... (Effect ...)))", .General)
+        }
+        let label = name(nodes[parts[1]])?
+        ops.push(Operation { key: "$service_name.$label", arity: nodes[parts[2]].children.len() - 2, spec: parts[2] })
+    }
+    ops
+}
+
+pub fn action_form(s: str) -> bool {
+    s == "succeed" || s == "fail" || s == "provide" || s == "handle" || s == "run-effect" ||
+        s == "F#bind" || s == "F#catch" || s == "F#scope"
+}
+
+// Both binding and recovery use an ordinary lexical closure. The evaluator
+// calls it only after the preceding action finishes.
+namespace forma.expander
+
+priv fn lower_action(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id].clone()
+    let xs = n.children
+    let at = n.at
+    if forma.form_head(nodes, id) == "with-resource" {
+        if xs.len() != 3 || nodes[xs[1]].text != "[" || nodes[xs[1]].children.len() != 3 {
+            fail forma.problem_at(at, "expected (with-resource [name acquire release] body)", .General)
+        }
+        let spec = nodes[xs[1]].children.clone()
+        let _ = forma.name(nodes[spec[0]])?
+        forma.scratch(mut walk.temporary, 8, 96, at, walk.phase)?
+        let op = forma.node(mut nodes, "F#scope", at, [])
+        let acquire = lower(mut nodes, spec[1], mut walk)?
+        let parts: Vec<u64> = [op, acquire]
+        for child in [xs[2], spec[2]] {
+            let site = nodes[child].at.clone()
+            let f = forma.node(mut nodes, "fn", site, [])
+            let params = forma.node(mut nodes, "[", site, [spec[0]])
+            let body = lower(mut nodes, child, mut walk)?
+            parts.push(forma.node(mut nodes, "(", site, [f, params, body]))
+        }
+        return forma.node(mut nodes, "(", at, parts)
+    }
+    if forma.form_head(nodes, id) == "catch" {
+        if xs.len() != 4 || nodes[xs[2]].text != "(" || nodes[xs[2]].children.len() != 2 {
+            fail forma.problem_at(at, "expected (catch action (Error binding) handler)", .General)
+        }
+        let pat = nodes[xs[2]].children.clone()
+        let op = forma.node(mut nodes, "F#catch", at, [])
+        let f = forma.node(mut nodes, "fn", at, [])
+        let params = forma.node(mut nodes, "[", at, [pat[1]])
+        let action = lower(mut nodes, xs[1], mut walk)?
+        let body = lower(mut nodes, xs[3], mut walk)?
+        let handler = forma.node(mut nodes, "(", at, [f, params, body])
+        return forma.node(mut nodes, "(", at, [op, action, handler, pat[0]])
+    }
+    if xs.len() != 3 || nodes[xs[1]].text != "[" || nodes[xs[1]].children.len() % 2 != 0 {
+        fail forma.problem_at(at, "expected do! bindings and body", .General)
+    }
+    let pairs = nodes[xs[1]].children.clone()
+    let body = lower(mut nodes, xs[2], mut walk)?
+    let i = pairs.len()
+    while i > 0 {
+        i -= 2
+        let action = lower(mut nodes, pairs[i + 1], mut walk)?
+        body = bind_action(mut nodes, at, action, pairs[i], body)
+    }
+    body
+}
+
+priv fn bind_action(mut nodes: Vec<forma.Node>, at: str, action: u64, param: u64, body: u64) -> u64 {
+    let op = forma.node(mut nodes, "F#bind", at, [])
+    let f = forma.node(mut nodes, "fn", at, [])
+    let params = forma.node(mut nodes, "[", at, [param])
+    let handler = forma.node(mut nodes, "(", at, [f, params, body])
+    forma.node(mut nodes, "(", at, [op, action, handler])
+}
+
+namespace forma.checker
+
+priv fn labels(kind: str, names: Set<str>) -> forma.Ty {
+    let keys: Vec<str> = []
+    for key in names.items_view() { keys.push(key.clone()) }
+    keys.sort()
+    let parts: Vec<forma.Ty> = []
+    for key in keys { parts.push(atom(key)) }
+    type_from_name(kind.clone(), parts)
+}
+
+priv fn effect(move value: forma.Ty, errors: Set<str>, needs_set: Set<str>) -> forma.Ty {
+    forma.Ty.Effect([value, labels("Errors", errors), labels("Needs", needs_set)])
+}
+
+priv fn read_effect(mut solver: forma.Solver, nodes: Vec<forma.Node>, id: u64, params: Map<str, forma.Ty>) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let xs = n.children
+    if xs.len() < 2 || xs.len() > 4 { fail forma.problem_at(n.at, "invalid Effect type", .General) }
+    let value = read_type(mut solver, nodes, xs[1], params)?
+    let errors: Set<str> = Set.new()
+    let requirements: Set<str> = Set.new()
+    let failures: Vec<forma.Ty> = []
+    let operations: Vec<forma.Ty> = []
+    for i in 2..xs.len() {
+        let group = nodes[xs[i]]
+        if group.text != "[" { fail forma.problem_at(group.at, "expected effect label vector", .General) }
+        let tail = false
+        for label in group.children {
+            solver_charge(mut solver, nodes[label].at)?
+            if tail {
+                let kind = if i == 2 { "Errors" } else { "Needs" }
+                let term = read_row_tail(mut solver, nodes, label, kind, params)?
+                if i == 2 { failures.push(term) } else { operations.push(term) }
+                tail = false
+                continue
+            }
+            if nodes[label].text == "&" { tail = true; continue }
+            let key = forma.name(nodes[label])?
+            if i == 2 {
+                let .Some(ctor) = solver.constructors.lookup(key) else {
+                    fail forma.problem_at(nodes[label].at, "unknown error $key", .General)
+                }
+                if ctor.body.arity() != 2 || ctor.body.child(1).tag() != key ||
+                    ctor.body.child(1).arity() != 0 || ctor.quantified.len() != 0 {
+                    fail forma.problem_at(nodes[label].at, "expected a concrete error with one payload", .General)
+                }
+                let _ = errors.insert(key)
+            } else {
+                if !solver.operations.contains(key) { fail forma.problem_at(nodes[label].at, "unknown operation $key", .General) }
+                let _ = requirements.insert(key)
+            }
+        }
+        if tail { fail forma.problem_at(group.at, "missing effect row variable", .General) }
+    }
+    let error_row = labels("Errors", errors)
+    let need_row = labels("Needs", requirements)
+    for term in failures { append_term(mut error_row, term.clone()) }
+    for term in operations { append_term(mut need_row, term.clone()) }
+    forma.Ty.Effect([value, error_row, need_row])
+}
+
+priv fn declare_operation(mut checker: forma.Checker, nodes: Vec<forma.Node>, op: forma.Operation) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let t = read_type(mut checker.solver, nodes, op.spec, Map.new())?
+    let output = t.child(op.arity)
+    let at = nodes[op.spec].at
+    if !(output is .Effect(_)) || output.child(2).arity() != 0 {
+        fail forma.problem_at(at, "operation must return an Effect with no external requirements", .General)
+    }
+    if checker.env.contains(op.key) { fail forma.problem_at(at, "duplicate operation ${op.key}", .General) }
+    let args: Vec<forma.Ty> = []
+    for i in 0..op.arity { args.push(t.child(i).to_owned()) }
+    let provider = arrow(args.clone(), output.child(0).to_owned())
+    let failures: Map<str, forma.Ty> = Map.new()
+    for error in output.child(1).parts() {
+        solver_charge(mut checker.solver, at)?
+        let .Some(ctor) = checker.solver.constructors.lookup(error.tag()) else {
+            fail forma.problem_at(at, "unknown error ${error.tag()}", .General)
+        }
+        failures.insert(error.tag().clone(), ctor.body.child(0).to_owned())
+    }
+    checker.solver.operation_errors.insert(op.key.clone(), failures)
+    checker.solver.operations.insert(op.key.clone(), provider)
+    let required = forma.Ty.Needs([atom(op.key)])
+    let result = forma.Ty.Effect([output.child(0).to_owned(), output.child(1).to_owned(), required])
+    let scheme = arrow(args, result)
+    checker.env.insert(op.key.clone(), forma.Scheme { body: scheme.clone() })
+    scheme
+}
+
+priv fn infer_action(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<str, forma.Scheme>, id: u64) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let n = nodes[id]
+    let at = n.at
+    let xs = n.children
+    let op = nodes[xs[0]].text
+    let arity: u64 = if op == "F#catch" || op == "F#scope" { 4 } else if op == "provide" || op == "handle" || op == "F#bind" { 3 } else { 2 }
+    if xs.len() != arity { fail forma.problem_at(at, "wrong effect arity", .General) }
+    let errors: Set<str> = Set.new()
+    let required: Set<str> = Set.new()
+    let target = if op == "provide" || op == "handle" { xs[2] } else { xs[1] }
+    let t = infer(mut solver, nodes, env, target)?
+    let action = root(mut solver, t, at)?
+    if op == "succeed" { return effect(action, errors, required) }
+    if op == "fail" {
+        let .Some(def) = solver.definitions.lookup(action.tag()) else { fail forma.problem_at(at, "expected a declared error", .General) }
+        if def.cases.len() != 1 || def.cases[0] != action.tag() {
+            fail forma.problem_at(at, "expected a declared error", .General)
+        }
+        let _ = errors.insert(action.tag().clone())
+        return effect(fresh(mut solver), errors, required)
+    }
+    action = expect_action(mut solver, action, at)?
+    let failures = action.child(1).to_owned()
+    let operations = action.child(2).to_owned()
+    if op == "F#scope" {
+        let clauses: Vec<forma.Ty> = []
+        for i in 2..4 {
+            let hint = forma.HandlerHint.Clause([action.child(0).to_owned()])
+            let handler = infer_with_hint(mut solver, nodes, env, xs[i], hint)?
+            clauses.push(expect_action(mut solver, handler.child(1), nodes[xs[i]].at)?)
+        }
+        let release = clauses[1]
+        unify(mut solver, atom("Unit"), release.child(0), nodes[xs[3]].at)?
+        let body = join_actions(mut solver, failures, operations, clauses[0], at)?
+        return join_actions(mut solver, release.child(1).to_owned(), release.child(2).to_owned(), body, at)?
+    }
+    if op == "run-effect" {
+        if operations.arity() != 0 || failures.arity() != 0 {
+            let text = signature(mut solver, action, at)?
+            fail forma.problem_at(at, "unresolved effects: $text", .General)
+        }
+        return action.child(0).to_owned()
+    }
+    if op == "handle" {
+        let handlers = infer_with_hint(mut solver, nodes, env, xs[1], .Handlers)?
+        return infer_handlers(mut solver, handlers, action, nodes[xs[1]].at)?
+    }
+    if op == "provide" {
+        let handlers = infer(mut solver, nodes, env, xs[1])?
+        let fields = fields_of(mut solver, handlers, nodes[xs[1]].at)?
+        if fields.tail.is_some() { fail forma.problem_at(at, "expected a closed provider record", .General) }
+        for key in fields.entries.keys_view() {
+            let label = key[1..key.len()].clone()
+            operations = subtract_row(mut solver, operations, label, true, at)?
+            let .Some(expected) = solver.operations.lookup(label) else { fail forma.problem_at(at, "unknown operation $label", .General) }
+            if fields.entries.lookup(key) is .Some(actual) {
+                unify(mut solver, expected, actual, nodes[xs[1]].at)?
+            }
+        }
+        return forma.Ty.Effect([action.child(0).to_owned(), failures, operations])
+    }
+    let handler = infer(mut solver, nodes, env, xs[2])?
+    let input = action.child(0).to_owned()
+    if op == "F#catch" {
+        let key = nodes[xs[3]].text
+        failures = subtract_row(mut solver, failures, key, true, at)?
+        if !solver.constructors.contains(key) { fail forma.problem_at(at, "unknown error $key", .General) }
+        input = atom(key)
+    }
+    // The continuation specifies the expected input; the preceding action
+    // supplies the actual value. Keep diagnostics in that order.
+    unify(mut solver, handler.child(0), input, at)?
+    let output = expect_action(mut solver, handler.child(1), at)?
+    if op == "F#catch" { unify(mut solver, action.child(0), output.child(0), at)? }
+    join_actions(mut solver, failures, operations, output, at)?
+}
+
+// Operation clauses return an action producing the operation's value.
+// Recovery clauses take the full tagged error and resume with the result
+// of the entire handled action. All clauses run under the outer providers.
+priv fn handler_effect(mut solver: forma.Solver, handler: forma.Ty, contract: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let last = contract.arity() - 1
+    let result = fresh(mut solver)
+    let args: Vec<forma.Ty> = []
+    for i in 0..last { args.push(contract.child(i).to_owned()) }
+    let expected = arrow(args, result.clone())
+    unify(mut solver, expected, handler, at)?
+    let action = expect_action(mut solver, result, at)?
+    unify(mut solver, contract.child(last), action.child(0), at)?
+    action
+}
+
+priv fn infer_handlers(mut solver: forma.Solver, handlers: forma.Ty, action: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let fields = fields_of(mut solver, handlers, at)?
+    if fields.tail.is_some() || fields.entries.len() == 0 {
+        fail forma.problem_at(at, "expected a nonempty closed handler record", .General)
+    }
+    forma.scratch(mut solver.temporary, fields.entries.len(), 96, at, "handler clauses")?
+    let keys: Vec<str> = []
+    for key in fields.entries.keys_view() { keys.push(key.clone()) }
+    keys.sort()
+    let current = action.clone()
+    // Discharge only labels of the protected computation. Merge effects
+    // from siblings together afterwards, so field order has no authority.
+    for recovery in [false, true] {
+        let extra: Vec<forma.Ty> = []
+        let index: u64 = if recovery { 1 } else { 2 }
+        let remaining = current.child(index).to_owned()
+        for key in keys {
+            solver_charge(mut solver, at)?
+            let label = key[1..key.len()].clone()
+            if solver.operations.contains(label) == recovery { continue }
+            let contract = if recovery {
+                let .Some(def) = solver.definitions.get_view(label) else { fail forma.problem_at(at, "unknown handler $label", .General) }
+                if def.cases.len() != 1 || def.cases[0] != label { fail forma.problem_at(at, "expected a declared error $label", .General) }
+                arrow([atom(label)], action.child(0).to_owned())
+            } else {
+                let .Some(op) = solver.operations.lookup(label) else { fail forma.problem_at(at, "unknown handler $label", .General) }
+                op
+            }
+            let row_type = resolved(mut solver, remaining, at)?
+            remaining = subtract_row(mut solver, row_type, label, true, at)?
+            let .Some(handler) = fields.entries.get_view(key) else { fail forma.problem_at(at, "missing handler $label", .General) }
+            extra.push(handler_effect(mut solver, handler, contract, at)?)
+        }
+        let failures = if recovery { remaining.clone() } else { current.child(1).to_owned() }
+        let requirements = if recovery { current.child(2).to_owned() } else { remaining.clone() }
+        current = forma.Ty.Effect([action.child(0).to_owned(), failures, requirements])
+        for clause in extra {
+            current = join_actions(mut solver, clause.child(1).to_owned(), clause.child(2).to_owned(), current, at)?
+        }
+    }
+    current
+}
+
+priv fn join_actions(mut solver: forma.Solver, move failures: forma.Ty, move operations: forma.Ty, output: forma.Ty, at: str) -> forma.Ty needs { forma.Checkpoint } fails { forma.Problem } {
+    let combined = forma.Ty.Effect([output.child(0).to_owned(),
+        forma.Ty.Errors([failures, output.child(1).to_owned()]),
+        forma.Ty.Needs([operations, output.child(2).to_owned()])])
+    resolved(mut solver, combined, at)?
+}

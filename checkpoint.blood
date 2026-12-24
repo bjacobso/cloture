@@ -1,0 +1,73 @@
+namespace forma
+
+// Only an explicitly authorized session invocation can use the host bridge.
+pub service Checkpoint {
+    fn cancelled() -> bool;
+    fn host_reply(key: str, args: Vec<Data>, mut budget: Budget) -> Reply fails { Problem };
+}
+
+priv layer LocalCheckpoint: Checkpoint {
+    fn cancelled() -> bool { false }
+    fn host_reply(key: str, args: Vec<Data>, mut budget: Budget) -> Reply fails { Problem } {
+        fail Problem { message: "no session host for $key" }
+    }
+}
+
+// Count visits independently of parser and checker fuel. Generated syntax
+// and repeated scans of the arena can far exceed the source node count.
+pub struct Walk {
+    phase: str
+    remaining: u64
+    temporary: u64
+    visits: u64 = 0
+    direct: bool = false
+    origin: u64 = 0
+}
+
+// Rebuilding a syntax path needs a descriptor, its token and child indices.
+// Arena searches only visit nodes; they do not copy them.
+pub fn syntax_space(mut walk: Walk, n: Node) fails { Problem } {
+    scratch(mut walk.temporary, 1, 64, n.at, walk.phase)?
+    scratch(mut walk.temporary, n.text.len(), 1, n.at, walk.phase)?
+    scratch(mut walk.temporary, n.children.len(), 8, n.at, walk.phase)?
+}
+
+pub fn visit(mut walk: Walk, at: str) needs { Checkpoint } fails { Problem } {
+    if walk.remaining == 0 { fail problem_at(at, "${walk.phase} step budget exhausted", .Budget) }
+    walk.remaining -= 1
+    walk.visits += 1
+    if walk.visits % 1024 == 0 && Checkpoint.cancelled() {
+        fail problem_at(at, "execution cancelled during ${walk.phase}", .Cancelled)
+    }
+}
+
+priv layer FlagCheckpoint(flag: Atomic<bool>): Checkpoint {
+    fn cancelled() -> bool { flag.load(std.sync.Ordering.Acquire) }
+    fn host_reply(key: str, args: Vec<Data>, mut budget: Budget) -> Reply fails { Problem } {
+        fail Problem { message: "no session host for $key" }
+    }
+}
+
+priv fn interrupted_load(mut script: Script, source: str, mut budget: Budget, stop: Atomic<bool>) -> str fails { Problem } {
+    // Keep the entry flag clear and abort only at the first compiler poll.
+    provide { FlagCheckpoint(stop) } {
+        return load_checked(mut script, "app", source, mut budget, Atomic.new<bool>(false))?
+    }
+}
+
+test "compiler checkpoints preserve spent work but discard staged bindings" {
+    let script = new_script()
+    let _ = load_script(mut script, "lib", "(define base 40)")?
+    let stop = Atomic.new<bool>(true)
+    let source = "(define candidate 2) candidate"
+    let parsing = Budget { parse_nodes: 1029 }
+    let checking = Budget { check_steps: 1031 }
+    let parsed = try interrupted_load(mut script, source, mut parsing, stop)
+    assert parsed is .Err(e) && e.message.contains("execution cancelled during parsing")
+    assert parsing.parse_nodes == 1024 && parsing.check_steps == 1000000
+    let checked = try interrupted_load(mut script, source, mut checking, stop)
+    assert checked is .Err(e) && e.message.contains("execution cancelled during type checking")
+    assert checking.check_steps == 1024 && checking.steps == 1000000
+    assert !script.checker.env.contains("candidate") && !script.session.globals.contains("candidate")
+    assert load_script(mut script, "retry", "(define candidate 2) (+ base candidate)")? == "42"
+}

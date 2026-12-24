@@ -1,0 +1,302 @@
+namespace forma
+
+// Cumulative scratch reservations, in logical bytes. Check the count
+// before multiplying so even a host-supplied u64 limit cannot wrap.
+pub fn scratch(mut remaining: u64, count: u64, width: u64, at: str, phase: str) fails { Problem } {
+    if count > remaining / width {
+        fail problem_at(at, "temporary allocation budget exhausted during $phase", .Budget)
+    }
+    remaining -= count * width
+}
+
+// Cumulative logical allocation, independent of target pointer width, spare
+// capacity and Blood's copy-on-write optimizations. Never refund on failure.
+pub fn reserve(mut budget: Budget, bytes: u64, at: str) fails { Problem } {
+    if bytes > budget.memory_bytes { fail problem_at(at, "memory budget exhausted", .Budget) }
+    budget.memory_bytes -= bytes
+}
+
+priv fn output_cost(mut budget: Budget, bytes: u64, at: str) fails { Problem } {
+    if bytes > budget.output_bytes { fail problem_at(at, "output budget exhausted", .Budget) }
+    budget.output_bytes -= bytes
+}
+
+pub fn reserve_frame(mut budget: Budget, frame: Map<str, Value>, at: str) fails { Problem } {
+    scratch(mut budget.temporary_bytes, frame.len(), 48, at, "frame copy")?
+    for key in frame.keys_view() {
+        reserve(mut budget, key.len(), at)?
+        if frame.get_view(key) is .Some(v) { reserve_value(mut budget, v, at)? }
+    }
+}
+
+pub fn reserve_values(mut budget: Budget, items: Vec<Value>, at: str) fails { Problem } {
+    for v in items { reserve_value(mut budget, v, at)? }
+}
+
+pub fn reserve_value(mut budget: Budget, v: Value, at: str) fails { Problem } {
+    if v is .Snapshot(s) {
+        if s.bytes <= budget.memory_bytes && s.temporary <= budget.temporary_bytes {
+            budget.memory_bytes -= s.bytes
+            budget.temporary_bytes -= s.temporary
+            return
+        }
+        // Replay the traversal only on exhaustion to preserve failure order.
+        let flat = flatten(budget.versions, s)
+        reserve_value(mut budget, flat, at)?
+        return
+    }
+    reserve(mut budget, 32, at)?
+    match v {
+        .Text(s) => reserve(mut budget, s.len(), at)?,
+        .Keyword(s) => reserve(mut budget, s.len(), at)?,
+        .Syntax(s) => reserve(mut budget, s.len(), at)?,
+        .Tree(t) => reserve_values(mut budget, t.items, at)?,
+        .Schema(s) => reserve(mut budget, s.text.len(), at)?,
+        .Vector(items) => reserve_values(mut budget, items, at)?,
+        .Record(fields) => reserve_frame(mut budget, fields, at)?,
+        .Function(c) => reserve_frame(mut budget, c.captured, at)?,
+        .Tagged(t) => reserve_values(mut budget, t.values, at)?,
+        .Action(a) => reserve_values(mut budget, a.args, at)?,
+        _ => {}
+    }
+}
+
+// Check host inputs before conversion or type inference. The depth check
+// also bounds traversal of recursively supplied host data.
+priv fn reserve_data(mut budget: Budget, data: Data, at: str, depth: u64) fails { Problem } {
+    if depth > 128 { fail problem_at(at, "host data depth limit", .General) }
+    reserve(mut budget, 32, at)?
+    match data {
+        .Text(s) => reserve(mut budget, s.len(), at)?,
+        .Keyword(s) => reserve(mut budget, s.len(), at)?,
+        .Vector(items) => {
+            for v in items { reserve_data(mut budget, v, at, depth + 1)? }
+        },
+        .Record(fields) => {
+            for key in fields.keys_view() {
+                reserve(mut budget, key.len(), at)?
+                if fields.get_view(key) is .Some(v) { reserve_data(mut budget, v, at, depth + 1)? }
+            }
+        },
+        _ => {}
+    }
+}
+
+// One writer for printed results, host data sizing and intermediate `str`.
+// Check before append, including delimiters and escaped UTF-8 string bytes.
+pub struct Writer {
+    visits: u64 = 0
+    scanned: u64 = 0
+    text: str = ""
+    external: bool = true
+    discard: bool = false
+}
+
+pub fn put(mut w: Writer, mut budget: Budget, at: str, s: str) fails { Problem } {
+    if !w.external { scratch(mut budget.temporary_bytes, s.len(), 1, at, "string construction")? }
+    if w.external { output_cost(mut budget, s.len(), at)? }
+    if !w.discard {
+        reserve(mut budget, s.len(), at)?
+        w.text.push(s)
+    }
+}
+
+priv fn quoted(mut w: Writer, mut budget: Budget, at: str, s: str) needs { Checkpoint } fails { Problem } {
+    put(mut w, mut budget, at, "\"")?
+    let start: u64 = 0
+    for i in 0..s.len() {
+        w.scanned += 1
+        if w.scanned % 4096 == 0 && !budget.masked && Checkpoint.cancelled() {
+            fail problem_at(at, "execution cancelled during serialization", .Cancelled)
+        }
+        let c = s.byte(i)
+        let escape = if c == '"' { "\\\"" } else if c == '\\' { "\\\\" }
+            else if c == '\n' { "\\n" } else if c == '\r' { "\\r" }
+            else if c == '\t' { "\\t" } else { continue }
+        put(mut w, mut budget, at, s[start..i])?
+        put(mut w, mut budget, at, escape)?
+        start = i + 1
+    }
+    put(mut w, mut budget, at, s[start..s.len()])?
+    put(mut w, mut budget, at, "\"")?
+}
+
+pub fn write_value(mut w: Writer, mut budget: Budget, at: str, v: Value) needs { Checkpoint } fails { Problem } {
+    w.visits += 1
+    if w.visits % 1024 == 0 && !budget.masked && Checkpoint.cancelled() {
+        fail problem_at(at, "execution cancelled during serialization", .Cancelled)
+    }
+    match v {
+        .Snapshot(s) => {
+            let flat = flatten(budget.versions, s)
+            write_value(mut w, mut budget, at, flat)?
+        },
+        .Text(s) => quoted(mut w, mut budget, at, s)?,
+        .Syntax(s) => {
+            if w.discard { quoted(mut w, mut budget, at, s)? }
+            else { put(mut w, mut budget, at, s)? }
+        },
+        .Schema(s) => {
+            if w.discard { quoted(mut w, mut budget, at, s.text)? }
+            else { put(mut w, mut budget, at, s.text)? }
+        },
+        .Tagged(t) => {
+            put(mut w, mut budget, at, "(")?
+            put(mut w, mut budget, at, t.key)?
+            for item in t.values {
+                put(mut w, mut budget, at, " ")?
+                write_value(mut w, mut budget, at, item)?
+            }
+            put(mut w, mut budget, at, ")")?
+        },
+        .Vector(items) => {
+            put(mut w, mut budget, at, "[")?
+            for i in 0..items.len() {
+                if i > 0 { put(mut w, mut budget, at, " ")? }
+                write_value(mut w, mut budget, at, items[i])?
+            }
+            put(mut w, mut budget, at, "]")?
+        },
+        .Record(fields) => {
+            put(mut w, mut budget, at, "{")?
+            let first = true
+            for key in fields.keys_view() {
+                if !first { put(mut w, mut budget, at, " ")? }
+                first = false
+                put(mut w, mut budget, at, key)?
+                put(mut w, mut budget, at, " ")?
+                if fields.get_view(key) is .Some(item) { write_value(mut w, mut budget, at, item)? }
+            }
+            put(mut w, mut budget, at, "}")?
+        },
+        _ => put(mut w, mut budget, at, render(v))?
+    }
+}
+
+priv fn print_result(mut budget: Budget, at: str, value: Value) -> str needs { Checkpoint } fails { Problem } {
+    let writer = Writer {}
+    write_value(mut writer, mut budget, at, value)?
+    writer.text
+}
+
+priv fn export_data(mut budget: Budget, at: str, value: Value) -> Data needs { Checkpoint } fails { Problem } {
+    let writer = Writer { discard: true }
+    write_value(mut writer, mut budget, at, value)?
+    reserve_value(mut budget, value, at)?
+    if budget.versions.len() > 0 { return to_data(detach(budget.versions, value))? }
+    to_data(value)?
+}
+
+test "temporary reservations reject overflowing products without charging the failed request" {
+    let remaining: u64 = 18446744073709551615
+    let overflow = try scratch(mut remaining, 9223372036854775808, 2, "test", "overflow")
+    assert overflow is .Err(e) && e.message.contains("temporary allocation budget exhausted")
+    assert remaining == 18446744073709551615
+}
+
+test "temporary bytes span compiler phases and evaluation, independent of logical memory" {
+    let s = new_script()
+    let cancel = Atomic.new<bool>(false)
+    // Source + reader node + two syntax visits + root + plan + inference
+    // + two resolved types + evaluation = 1+64+130+8+128+48+64+32.
+    let checking = Budget { temporary_bytes: 442 }
+    let early = try load_script_with_budget(mut s, "app", "1", mut checking, cancel)
+    assert early is .Err(e) && e.message.contains("during type resolution")
+    assert checking.temporary_bytes == 31 && checking.steps == 1000000
+    let running = Budget { temporary_bytes: 474 }
+    let late = try load_script_with_budget(mut s, "app", "1", mut running, cancel)
+    assert late is .Err(e) && e.message.contains("during evaluation")
+    assert running.temporary_bytes == 31 && running.steps == 999999
+    let exact = Budget { temporary_bytes: 475, memory_bytes: 34, output_bytes: 1 }
+    assert load_script_with_budget(mut s, "app", "1", mut exact, cancel)? == "1"
+    assert exact.temporary_bytes == 0 && exact.memory_bytes == 0 && exact.output_bytes == 0
+}
+
+test "temporary exhaustion in collection construction and effects leaves a callable script" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (define flip [xs] (reverse xs))
+        (define delayed [n] (succeed n))
+        """)?
+    let cancel = Atomic.new<bool>(false)
+    let args: Vec<Data> = [.Vector([.Int(1), .Int(2), .Int(3)])]
+    let measured = Budget {}
+    let _ = invoke_script_with_budget(s, "flip", args, [], .Offline, mut measured, cancel)?
+    let short = Budget { temporary_bytes: 67108864 - measured.temporary_bytes - 1 }
+    let failed = try invoke_script_with_budget(s, "flip", args, [], .Offline, mut short, cancel)
+    assert failed is .Err(e) && e.message.contains("during reverse")
+    assert call_script(s, "flip", args)? is .Vector(items) && items[0] is .Int(n) && n == 3
+    let effect = Budget {}
+    let _ = invoke_script_with_budget(s, "delayed", [.Int(7)], [], .Offline, mut effect, cancel)?
+    let limited = Budget { temporary_bytes: 67108864 - effect.temporary_bytes - 1 }
+    let stopped = try invoke_script_with_budget(s, "delayed", [.Int(7)], [], .Offline, mut limited, cancel)
+    assert stopped is .Err(e) && e.message.contains("during effect execution")
+    assert call_script(s, "delayed", [.Int(7)])? is .Int(value) && value == 7
+}
+
+test "logical memory includes source, runtime values and output buffers" {
+    let cancel = Atomic.new<bool>(false)
+    let exact = Budget { memory_bytes: 34, output_bytes: 1 }
+    assert evaluate_with_budget("app", "1", mut exact, cancel)? == "1"
+    assert exact.memory_bytes == 0 && exact.output_bytes == 0
+    let small = Budget { memory_bytes: 33 }
+    let failed = try evaluate_with_budget("app", "1", mut small, cancel)
+    assert failed is .Err(e) && e.message.contains("memory budget exhausted")
+    let grow = Budget { memory_bytes: 4096 }
+    let overflow = try evaluate_with_budget("app",
+        "(define grow [n s] (if (= n 0) s (grow (- n 1) (str s s)))) (grow 12 \"x\")", mut grow, cancel)
+    assert overflow is .Err(e) && e.message.contains("memory budget exhausted")
+}
+
+test "failed memory and UTF-8 output reservations roll back staged declarations" {
+    let s = new_script()
+    let source = "(define x 1) (define y 2)"
+    s.limits = Budget { memory_bytes: source.len() + 64 }
+    let failed = try load_script(mut s, "app", source)
+    assert failed is .Err(e) && e.message.contains("memory budget exhausted")
+    s.limits = Budget { output_bytes: 5 }
+    let escaped = "(define x 3) \"é\\n\""
+    let short = try load_script(mut s, "app", escaped)
+    assert short is .Err(e) && e.message.contains("output budget exhausted")
+    s.limits = Budget { output_bytes: 6 }
+    assert load_script(mut s, "app", escaped)? == "\"é\\n\""
+    assert load_script(mut s, "app", "(define y 4) (+ x y)")? == "7"
+}
+
+test "host arguments and returned values consume byte allowances per invocation" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", "(define echo [x] x)")?
+    let args: Vec<Data> = [.Vector([.Text("é")])]
+    s.limits = Budget { memory_bytes: 65 }
+    let input = try call_script(s, "echo", args)
+    assert input is .Err(e) && e.message.contains("argument 1: memory budget exhausted")
+    s.limits = Budget { output_bytes: 5 }
+    let output = try call_script(s, "echo", args)
+    assert output is .Err(e) && e.message.contains("host:echo: output budget exhausted")
+    s.limits = Budget { output_bytes: 6 }
+    assert call_script(s, "echo", args)? is .Vector(items) && items.len() == 1
+}
+
+test "event output is checked before dispatch and replay consumes the same output allowance" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (service Lookup (: read (-> Int (Effect Int))))
+        (define fetch [id] (Lookup.read id))
+        """)?
+    let cancel = Atomic.new<bool>(false)
+    let grants: Vec<str> = ["Lookup.read"]
+    let denied = Budget { output_bytes: 0 }
+    let blocked = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Controlled(stop_after_first), mut denied, cancel)
+    assert blocked is .Err(e) && e.message.contains("output budget exhausted")
+    assert !cancel.load(std.sync.Ordering.Acquire)
+    let live = Budget { output_bytes: 256 }
+    let saved = invoke_script_with_budget(s, "fetch", [.Int(1)], grants, .Record(fixture_read), mut live, cancel)?
+    let short = Budget { output_bytes: 255 - live.output_bytes }
+    let replay = try invoke_script_with_budget(s, "fetch", [.Int(1)], grants,
+        .Replay(saved.events.clone()), mut short, cancel)
+    assert replay is .Err(e) && e.message.contains("output budget exhausted")
+    let exact = Budget { output_bytes: 256 - live.output_bytes }
+    let ok = invoke_script_with_budget(s, "fetch", [.Int(1)], grants, .Replay(saved.events.clone()), mut exact, cancel)?
+    assert ok.value is .Int(n) && n == 41 && exact.output_bytes == 0
+}

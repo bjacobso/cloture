@@ -1,0 +1,213 @@
+namespace forma
+
+pub struct Event {
+    pub operation: str
+    pub site: str
+    pub arguments: Vec<Data>
+    pub response: Data
+    // Nonempty only for a declared failure. Response then holds its payload.
+    pub error: str = ""
+}
+
+pub struct ServiceFailure { pub name: str, pub payload: Data }
+pub enum Reply { Success(Data), Failure(ServiceFailure) }
+
+pub enum HostMode {
+    Offline,
+    Session,
+    Record(fn(str, Vec<Data>) -> Data),
+    Handle(fn(str, Vec<Data>) -> Reply),
+    Controlled(fn(str, Vec<Data>, Atomic<bool>) -> Reply),
+    Replay(Vec<Event>)
+}
+
+pub struct Invocation {
+    pub value: Data
+    pub events: Vec<Event>
+    // Only outcome-returning APIs expose a declared failure as data.
+    pub error: str = ""
+}
+
+pub struct Dispatch {
+    mode: HostMode = .Offline
+    allowed: Set<str> = Set.new()
+    operations: Map<str, Ty> = Map.new()
+    errors: Map<str, Map<str, Ty>> = Map.new()
+    events: Vec<Event> = []
+}
+
+pub fn dispatch_request(mut host: Dispatch, request: Action, mut budget: Budget, cancel: Atomic<bool>) -> Outcome needs { Checkpoint } fails { Problem } {
+    let key = request.key
+    let at = request.at
+    if !host.allowed.contains(key) { fail problem_at(at, "missing provider $key", .General) }
+    let .Some(contract) = host.operations.lookup(key) else {
+        fail problem_at(at, "unknown host operation $key", .General)
+    }
+    scratch(mut budget.temporary_bytes, request.args.len(), 32, at, "service arguments")?
+    let arguments: Vec<Data> = []
+    let solver = Solver {}
+    reserve(mut budget, 32, at)?
+    reserve(mut budget, key.len(), at)?
+    reserve(mut budget, at.len(), at)?
+    output_cost(mut budget, key.len(), at)?
+    output_cost(mut budget, at.len(), at)?
+    for i in 0..request.args.len() {
+        let data = export_data(mut budget, at, request.args[i])?
+        validate_data(mut solver, contract.child(i), data, at, mut budget)?
+        arguments.push(data)
+    }
+    let response: Data = .Unit
+    let error = ""
+    poll_cancel(cancel, at)?
+    if host.mode is .Record(handler) {
+        response = handler(key, arguments).clone()
+    } else if host.mode is .Handle(_) || host.mode is .Controlled(_) || host.mode is .Session {
+        let reply = if host.mode is .Session { Checkpoint.host_reply(key, arguments, mut budget)? }
+            else if host.mode is .Controlled(handler) { handler(key, arguments, cancel).clone() }
+            else if host.mode is .Handle(handler) { handler(key, arguments).clone() }
+            else { fail problem_at(at, "no host for $key", .General) }
+        poll_cancel(cancel, at)?
+        if reply is .Success(data) { response = data.clone() }
+        if reply is .Failure(failure) {
+            if failure.name.is_empty() { fail problem_at(at, "missing failure name for $key", .General) }
+            error = failure.name.clone()
+            response = failure.payload.clone()
+        }
+    } else if host.mode is .Replay(events) {
+        let index = host.events.len()
+        if index >= events.len() { fail problem_at(at, "replay exhausted at $key", .General) }
+        let saved = events[index]
+        if saved.operation != key || saved.arguments.len() != arguments.len() {
+            fail problem_at(at, "replay operation mismatch for $key", .General)
+        }
+        for i in 0..arguments.len() {
+            reserve_data(mut budget, saved.arguments[i], at, 0)?
+            if !equal(request.args[i], from_data(saved.arguments[i])?, at, mut budget, cancel)? {
+                fail problem_at(at, "replay argument mismatch for $key", .General)
+            }
+        }
+        response = saved.response.clone()
+        error = saved.error.clone()
+    } else { fail problem_at(at, "no host for $key", .General) }
+    poll_cancel(cancel, at)?
+    // Live handlers and replay use the same operation-specific contract.
+    // Protocol errors remain host diagnostics and cannot be caught by Lisp.
+    let expected = contract.child(arguments.len()).to_owned()
+    if !error.is_empty() {
+        let contracts = host.errors.lookup(key) ?? Map.new()
+        let .Some(payload) = contracts.lookup(error) else {
+            fail problem_at(at, "undeclared failure $error for $key", .General)
+        }
+        expected = payload
+    }
+    reserve_data(mut budget, response, at, 0)?
+    validate_data(mut solver, expected, response, at, mut budget)?
+    let value = from_data(response)?
+    reserve_value(mut budget, value, at)?
+    output_cost(mut budget, error.len(), at)?
+    let writer = Writer { discard: true }
+    write_value(mut writer, mut budget, at, value)?
+    host.events.push(Event { operation: key.clone(), site: at.clone(), arguments,
+                             response: response.clone(), error: error.clone() })
+    if !error.is_empty() {
+        return Outcome { error: error.clone(), value: .Tagged(Tagged { key: error, values: [value] }) }
+    }
+    Outcome { value }
+}
+
+priv fn lookup_reply(operation: str, args: Vec<Data>) -> Reply {
+    if operation == "Users.find" && args[0] is .Int(id) && id == 1 { return .Success(.Int(42)) }
+    let fields: Map<str, Data> = Map.new()
+    fields.insert(":id", args[0].clone())
+    .Failure(ServiceFailure { name: "Missing", payload: .Record(fields) })
+}
+
+test "a declared host failure crosses bind, catch and replay with its payload" {
+    let s = new_script()
+    let _ = load_script(mut s, "lib", """
+        (error Missing {:id Int})
+        (error Other {:id Int})
+        (service Users (: find (-> Int (Effect Int [Missing]))))
+        (define find [id] (Users.find id))
+        (define recover [id]
+          (catch (do! [n (find id)] (succeed (+ n 1)))
+                 (Missing problem)
+                 (match problem (Missing info) (succeed (- 0 info.id)))))
+        """)?
+    let grants: Vec<str> = ["Users.find"]
+    let ok = invoke_script(s, "recover", [.Int(1)], grants, .Handle(lookup_reply))?
+    assert ok.value is .Int(n) && n == 43 && ok.events[0].error.is_empty()
+    let caught = invoke_script(s, "recover", [.Int(7)], grants, .Handle(lookup_reply))?
+    assert caught.value is .Int(n) && n == -7
+    assert caught.events.len() == 1 && caught.events[0].error == "Missing"
+    let replay = invoke_script(s, "recover", [.Int(7)], grants, .Replay(caught.events.clone()))?
+    assert replay.value is .Int(n) && n == -7
+    let uncaught = try invoke_script(s, "find", [.Int(7)], grants, .Replay(caught.events.clone()))
+    assert uncaught is .Err(e) && e.message.contains("unhandled Missing")
+    let forged = caught.events[0].clone()
+    forged.error = "Other"
+    let foreign = try invoke_script(s, "recover", [.Int(7)], grants, .Replay([forged]))
+    assert foreign is .Err(e) && e.message.contains("undeclared failure Other for Users.find")
+    let malformed = caught.events[0].clone()
+    malformed.response = .Bool(false)
+    let bad = try invoke_script(s, "recover", [.Int(7)], grants, .Replay([malformed]))
+    assert bad is .Err(e) && e.message.contains("expected {:id Int}, got Bool")
+}
+
+priv fn fixture_read(operation: str, args: Vec<Data>) -> Data {
+    if operation == "Lookup.read" && args.len() == 1 { return .Int(41) }
+    .Unit
+}
+
+test "authority preflight, source-located recording and exact replay" {
+    let script = new_script()
+    let _ = load_script(mut script, "app", """
+        (service Lookup (: read (-> Int (Effect Int))))
+        (define fetch [id]
+          (do! [n (Lookup.read id)] (succeed (+ n 1))))
+        """)?
+    let denied = try invoke_script(script, "fetch", [.Int(3)], [], .Record(fixture_read))
+    assert denied is .Err(e) && e.message.contains("missing grant Lookup.read")
+    let result = invoke_script(script, "fetch", [.Int(3)], ["Lookup.read"], .Record(fixture_read))?
+    assert result.value is .Int(value) && value == 42
+    assert result.events.len() == 1 && result.events[0].site.starts_with("app:")
+    let same = invoke_script(script, "fetch", [.Int(3)], ["Lookup.read"], .Replay(result.events.clone()))?
+    assert same.value is .Int(n) && n == 42
+    let mismatch = try invoke_script(script, "fetch", [.Int(4)], ["Lookup.read"], .Replay(result.events.clone()))
+    assert mismatch is .Err(problem) && problem.message.contains("argument mismatch")
+    let short = try invoke_script(script, "fetch", [.Int(3)], ["Lookup.read"], .Replay([]))
+    assert short is .Err(err) && err.message.contains("exhausted")
+    let extra = try invoke_script(script, "fetch", [.Int(3)], ["Lookup.read"],
+        .Replay([result.events[0].clone(), result.events[0].clone()]))
+    assert extra is .Err(unused) && unused.message.contains("unused replay")
+    let bad = Event { operation: "Lookup.read", site: "old", arguments: [.Int(3)], response: .Bool(false) }
+    let forged = try invoke_script(script, "fetch", [.Int(3)], ["Lookup.read"], .Replay([bad]))
+    assert forged is .Err(invalid) && invalid.message.contains("expected Int, got Bool")
+}
+
+priv fn directory_fixture(operation: str, args: Vec<Data>) -> Data {
+    if operation != "Directory.lookup" || args.len() != 1 { return .Unit }
+    let fields: Map<str, Data> = Map.new()
+    fields.insert(":active", .Bool(args[0] is .Int(id) && id == 1))
+    fields.insert(":name", .Text("Ada"))
+    .Record(fields)
+}
+
+test "customer project: replay both successful lookup and typed recovery" {
+    let module = new_script()
+    let sources: Map<str, str> = Map.new()
+    provide { std.sys.Host } {
+        sources.insert("/examples/customer.lisp", std.sys.Fs.read_text("examples/customer.lisp")?)
+        sources.insert("/preludes/entities.lisp", std.sys.Fs.read_text("preludes/entities.lisp")?)
+    }
+    let _ = load_project(mut module, Project { sources, entry: "/examples/customer.lisp" })?
+    for id in 1..3 {
+        let args: Vec<Data> = [.Int(id.to_i64())]
+        let expected = if id == 1 { "Ada" } else { "unavailable" }
+        let first = invoke_script(module, "lookup-name", args, ["Directory.lookup"], .Record(directory_fixture))?
+        assert first.value is .Text(label) && label == expected
+        assert first.events.len() == 1
+        let replay = invoke_script(module, "lookup-name", args, ["Directory.lookup"], .Replay(first.events.clone()))?
+        assert replay.value is .Text(text) && text == expected
+    }
+}

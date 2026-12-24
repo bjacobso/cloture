@@ -1,0 +1,195 @@
+namespace forma
+
+// Keep wire field order independent of source order. Every field name,
+// symbol and string goes through the standard JSON string encoder.
+priv fn sorted_keys(keys: [str], mut budget: Budget) -> Vec<str> fails { Problem } {
+    scratch(mut budget.temporary_bytes, keys.len(), 24, "artifact", "sorting fields")?
+    let out: Vec<str> = []
+    for key in keys {
+        scratch(mut budget.temporary_bytes, key.len(), 1, "artifact", "sorting fields")?
+        out.push(key.clone())
+    }
+    out.sort()
+    out
+}
+
+priv fn json_string(mut w: Writer, mut budget: Budget, text: str) fails { Problem } {
+    // Even before escaping, the payload alone must fit.
+    if text.len() > budget.output_bytes { fail Problem { message: "artifact: output budget exhausted", exhausted: true } }
+    if text.len() > budget.memory_bytes { fail Problem { message: "artifact: memory budget exhausted", exhausted: true } }
+    scratch(mut budget.temporary_bytes, text.len(), 6, "artifact", "JSON escaping")?
+    scratch(mut budget.temporary_bytes, 2, 1, "artifact", "JSON escaping")?
+    put(mut w, mut budget, "artifact", std.json.encode(text))?
+}
+
+priv fn schema_fields(mut budget: Budget, t: Ty) -> forma.checker.Fields fails { Problem } {
+    let solver = Solver {}
+    forma.checker.begin_solver(mut solver, budget)
+    provide { LocalCheckpoint } {
+        let result = try forma.checker.fields_of(mut solver, t, "schema")
+        forma.checker.finish_solver(mut solver, mut budget)
+        return match result { .Ok(fields) => fields, .Err(e) => fail e }
+    }
+}
+
+priv fn json_schema(mut w: Writer, mut budget: Budget, t: Ty) fails { Problem } {
+    if t is .Nullable(_) {
+        let scalar = t.child(0).tag()
+        let kind = if scalar == "Int" { "integer" } else if scalar == "Bool" { "boolean" }
+            else if scalar == "String" { "string" } else { fail Problem { message: "unsupported nullable schema" } }
+        put(mut w, mut budget, "artifact", "{\"type\":[\"$kind\",\"null\"]}")?
+        return
+    }
+    if t.tag().starts_with(":") {
+        put(mut w, mut budget, "artifact", "{\"type\":\"string\",\"const\":")?
+        json_string(mut w, mut budget, t.tag())?
+        put(mut w, mut budget, "artifact", "}")?
+        return
+    }
+    if t is .Union(_) {
+        put(mut w, mut budget, "artifact", "{\"type\":\"string\",\"enum\":[")?
+        for i in 0..t.arity() {
+            if i > 0 { put(mut w, mut budget, "artifact", ",")? }
+            let label = t.child(i).tag()
+            json_string(mut w, mut budget, label[1..label.len()])?
+        }
+        put(mut w, mut budget, "artifact", "]}")?
+        return
+    }
+    if t is .Vector(_) {
+        put(mut w, mut budget, "artifact", "{\"type\":\"array\",\"items\":")?
+        json_schema(mut w, mut budget, t.child(0))?
+        put(mut w, mut budget, "artifact", "}")?
+        return
+    }
+    if t is .Record(_) {
+        let fields = schema_fields(mut budget, t)?
+        if fields.tail.is_some() { fail Problem { message: "cannot export an open row" } }
+        let keys = sorted_keys(fields.entries.keys_view(), mut budget)?
+        put(mut w, mut budget, "artifact", "{\"type\":\"object\",\"properties\":{")?
+        let first = true
+        for key in keys {
+            if fields.entries.lookup(key) is .Some(field) {
+                if !first { put(mut w, mut budget, "artifact", ",")? }
+                first = false
+                json_string(mut w, mut budget, key[1..key.len()])?
+                put(mut w, mut budget, "artifact", ":")?
+                if field is .Optional(_) { json_schema(mut w, mut budget, field.child(0))? }
+                else { json_schema(mut w, mut budget, field)? }
+            }
+        }
+        put(mut w, mut budget, "artifact", "},\"required\":[")?
+        first = true
+        for key in keys {
+            if fields.entries.get_view(key) is .Some(field) && !(field is .Optional(_)) {
+                if !first { put(mut w, mut budget, "artifact", ",")? }
+                first = false
+                json_string(mut w, mut budget, key[1..key.len()])?
+            }
+        }
+        put(mut w, mut budget, "artifact", "],\"additionalProperties\":false}")?
+        return
+    }
+    let kind = if t.tag() == "Int" { "integer" } else if t.tag() == "Float" { "number" }
+        else if t.tag() == "Bool" { "boolean" } else if t.tag() == "String" { "string" }
+        else if t.tag() == "Unit" { "null" }
+        else { fail Problem { message: "unsupported JSON schema type ${t.tag()}" } }
+    put(mut w, mut budget, "artifact", "{\"type\":\"$kind\"}")?
+}
+
+priv fn wire_json(mut w: Writer, mut budget: Budget, v: Value, schemas: Map<u64, Ty>) fails { Problem } {
+    match v {
+        .Unit => put(mut w, mut budget, "artifact", "null")?,
+        .Bool(_) => put(mut w, mut budget, "artifact", render(v))?,
+        .Int(_) => put(mut w, mut budget, "artifact", render(v))?,
+        .Float(_) => put(mut w, mut budget, "artifact", render(v))?,
+        .Text(s) => json_string(mut w, mut budget, s)?,
+        .Syntax(s) => json_string(mut w, mut budget, s)?,
+        .Keyword(k) => json_string(mut w, mut budget, k)?,
+        .Schema(s) => {
+            let .Some(t) = schemas.lookup(s.id) else { fail Problem { message: "missing checked schema ${s.text}" } }
+            json_schema(mut w, mut budget, t)?
+        },
+        .Vector(items) => {
+            put(mut w, mut budget, "artifact", "[")?
+            for i in 0..items.len() {
+                if i > 0 { put(mut w, mut budget, "artifact", ",")? }
+                wire_json(mut w, mut budget, items[i], schemas)?
+            }
+            put(mut w, mut budget, "artifact", "]")?
+        },
+        .Record(fields) => {
+            put(mut w, mut budget, "artifact", "{")?
+            let first = true
+            for key in sorted_keys(fields.keys_view(), mut budget)? {
+                if fields.get_view(key) is .Some(item) {
+                    if !first { put(mut w, mut budget, "artifact", ",")? }
+                    first = false
+                    json_string(mut w, mut budget, key[1..key.len()])?
+                    put(mut w, mut budget, "artifact", ":")?
+                    wire_json(mut w, mut budget, item, schemas)?
+                }
+            }
+            put(mut w, mut budget, "artifact", "}")?
+        },
+        _ => { fail Problem { message: "artifact expects plain data, symbols or checked schemas" } }
+    }
+}
+
+priv fn artifact(session: Session, checker: Checker) -> str fails { Problem } {
+    let budget = Budget {}
+    artifact_with_budget(session, checker, mut budget)?
+}
+
+priv fn execute_artifact(mut session: Session, checker: Checker, steps: Vec<Step>,
+                         mut budget: Budget) -> str fails { Problem } {
+    let _ = execute_plan(mut session, steps, mut budget, Atomic.new<bool>(false))?
+    artifact_with_budget(session, checker, mut budget)?
+}
+
+priv fn artifact_with_budget(session: Session, checker: Checker, mut budget: Budget) -> str fails { Problem } {
+    let .Some(last) = session.last else { fail Problem { message: "expected a final artifact expression" } }
+    let w = Writer {}
+    put(mut w, mut budget, "artifact", "{\"format\":\"forma-data/v1\",\"value\":")?
+    wire_json(mut w, mut budget, last, checker.solver.schemas)?
+    put(mut w, mut budget, "artifact", "}")?
+    w.text
+}
+
+test "artifact sorting and escaped string staging consume temporary bytes" {
+    let s = new_script()
+    let _ = load_script(mut s, "app", "{:a \"ok\"}")?
+    let short = Budget { temporary_bytes: 25 }
+    let failed = try artifact_with_budget(s.session, s.checker, mut short)
+    assert failed is .Err(e) && e.message.contains("during sorting fields")
+    let escape = Budget { temporary_bytes: 26 }
+    let encoded = try artifact_with_budget(s.session, s.checker, mut escape)
+    assert encoded is .Err(e) && e.message.contains("during JSON escaping")
+    assert artifact(s.session, s.checker)?.contains("\"a\":\"ok\"")
+}
+
+test "artifact order, escaping and unsupported values" {
+    let script = new_script()
+    let _ = load_script(mut script, "app", "{:z [nil] :a \"line\\n\\\"\"}")?
+    assert artifact(script.session, script.checker)? ==
+        "{\"format\":\"forma-data/v1\",\"value\":{\"a\":\"line\\n\\\"\",\"z\":[null]}}"
+    let _ = load_script(mut script, "bad", "(fn [x] x)")?
+    let invalid = try artifact(script.session, script.checker)
+    assert invalid.is_err()
+}
+
+test "type slots export resolved record schemas" {
+    let script = new_script()
+    let _ = load_script(mut script, "app", """
+        (type Request {:items (Vector Int)})
+        (form (schema t) :types {:t Type} :ir Type t)
+        (schema Request)
+        """)?
+    let json = artifact(script.session, script.checker)?
+    assert json.contains("\"items\":{\"type\":\"array\",\"items\":{\"type\":\"integer\"}}")
+    assert json.contains("\"required\":[\"items\"]")
+    let _ = load_script(mut script, "app", "(schema {:role (Optional (Union \"user\" \"admin\")) :id Int})")?
+    let optional = artifact(script.session, script.checker)?
+    assert optional.contains("\"required\":[\"id\"]")
+    assert optional.contains("\"enum\":[\"admin\",\"user\"]")
+}
