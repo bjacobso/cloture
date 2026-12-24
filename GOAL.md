@@ -90,7 +90,7 @@ Tracks in default priority order. Items within a track are ordered.
   - [x] EV-6d. Actions with local handlers (E1–E2).
 - [x] **EV-7. Standalone agreement.** 51 generated executables agreed across 17 rule templates. The [standalone profile](bench/README.md#standalone-executables) lists the unsupported `quot` operation and rules without templates.
 - [ ] **EV-8. Clean-room implementation. Finding.** In a fresh session given only `SPEC.md`, write a reader, checker and evaluator in a language other than Python and Blood. It must not see the Blood source, `reference.py` or the expected values. Log every question the spec did not answer. **Accept:** the pass rate on first contact with the fixtures, the ambiguity log, and a `SPEC.md` change or fixture for each ambiguity.
-- [ ] **EV-9. Deterministic budgets. Finding.** Logical budgets charge the same cost with and without structural sharing. Test whether budget exhaustion is portable: the same program and limit must stop at the same step on native, Wasm and standalone. **Accept:** a boundary sweep over ten programs, and either a spec rule for logical cost or a list of where the count is implementation-defined.
+- [x] **EV-9. Deterministic budgets. Finding.** [All 182 allowances](findings/0010-step-boundaries.md) agreed across native, Wasm and standalone. Exact costs remain implementation-defined across releases.
 
 ### CORE · A stated core
 
@@ -177,6 +177,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 192/192 across 27 rules. A1: 95 same, 2 different, 1 unchecked failure per Blood target | Probe rule interactions and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
+| Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP | Some generated sites still use printed positions; shared contracts live in `forma`. |
@@ -252,6 +253,7 @@ node bench/fuzz.mjs --feature classes --seed 1 --count 10000
 node bench/fuzz.mjs --feature templates --seed 1 --count 10000
 node bench/fuzz.mjs --feature actions --seed 1 --count 10000
 node bench/fuzz.mjs --standalone --seed 1 --count 51
+node bench/step-sweep.mjs
 node bench/soundness.mjs --seed 1 --count 10000
 node bench/revise-fuzz.mjs --seed 1 --count 1000
 node bench/revision-memory.mjs 10000

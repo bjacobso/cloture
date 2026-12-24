@@ -187,6 +187,13 @@ For example, `session.load("answer", "42", {checkSteps:4, solverSteps:4})` spend
 
 **Execution** steps cover evaluated expressions, declarations, general function applications, effect nodes, and element work in collection operations and structural equality. Local providers, live calls and replay each consume a request before dispatch. Exact counts may change with compiler optimizations.
 
+`node bench/step-sweep.mjs` checks each execution allowance from zero
+through first success for ten programs on native, Wasm and standalone.
+It compares failure locations as well as values. Exact costs of application
+dispatch, generated declarations, collection traversal and effect lowering
+are implementation-defined. Do not use a step count from another release
+as a portable execution guarantee.
+
 **Memory** counts cumulative logical allocations. Charges include source bytes (both staging and reading project files), 32 bytes per evaluated expression, declaration, application or effect step, and the payloads of strings, copied values, host data and result buffers. Releasing a value does not replenish the allowance.
 
 **Temporary allocations** have a separate cumulative allowance. Use `temporaryBytes` in JavaScript, `temporary_bytes` in Python and Blood, or `FORMA_TEMPORARY_BYTES` on the CLI. For example, `session.load("app", source, {temporaryBytes: 4 * 1024 * 1024})` allows 4 MiB of logical scratch space for the entire load. The diagnostic identifies the phase that ran out. Failed reservations leave the remaining bytes intact; earlier successful charges stay spent even on rollback.

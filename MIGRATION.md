@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-9. `node bench/step-sweep.mjs` compared every allowance
+from zero through first success on ten programs. Native, Wasm and standalone
+agreed at 182 boundaries, including identical exhaustion sites for shared
+and independent vector comparisons. [Counts and limits](findings/0010-step-boundaries.md)
+are specific to the current runtime. The first executable launch exceeded
+a five-second process timeout; the sweep now allows 30 seconds per launch.
+
 2026-12-24 · EV-7. `node bench/fuzz.mjs --standalone --seed 1 --count 51`
 compiled three programs per generated rule. All executable values agreed
 with native session, checked and dynamic Wasm, and Python. Input digest:
