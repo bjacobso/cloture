@@ -16,6 +16,8 @@ if (!draw) throw Error("Missing desktop scene");
 writeFileSync(`${stage}/scene.blood`, read("experiments/web/scene.blood.in") + "\n" +
   draw.replace("priv fn ui_draw(app: Desktop", "pub fn draw(app: Model"));
 const frame = `${stage}/tools/ui-preview/frame.blood`;
+if (read(`${stage}/scene.blood`).includes("Surface.open"))
+  throw Error("Only the frame's open_surface may create a surface");
 writeFileSync(frame,read(frame).replaceAll(/\bMsg\b/g,"UiMsg"));
 execFileSync("bash", [`${stage}/tools/ui-preview/build.sh`,`${stage}/scene.blood`,out],{stdio:"inherit"});
 const window = `${out}/window.js`;

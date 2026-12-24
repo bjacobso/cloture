@@ -6,6 +6,7 @@ export async function openScene(canvas) {
   const response = await fetch("./scene/surface.wasm");
   if (!response.ok) throw Error("Build the ui.web scene first");
   const surface = await openWindow(await response.arrayBuffer(), width, height, true);
+  canvas.dataset.opens = String(Number(canvas.dataset.opens ?? 0) + 1);
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext("2d");

@@ -15,10 +15,9 @@ pub fn on(mut model: Model, move change: UiMsg, move cmds: ui.Cmds<UiMsg>) -> ui
 pub fn rows(handle: u64, input: [u8]) -> bool {
     let .Ok(widgets) = try std.json.decode_bytes<Vec<Widget>>(input) else { return false }
     let .Some(s) = std.hot.try_box_take<State>(handle) else { return false }
-    // External model changes do not wake an idle ui.web surface. Rebuild
-    // the small scene; the keyed browser controls retain focus and selection.
-    s.surface = ui.web.Surface.open<UiMsg>(400.0, 320.0, true)
     s.model.widgets = widgets
+    // Wake an idle scene without replacing the window's input state.
+    s.surface.win.invalidate()
     std.hot.box_put<State>(handle, move s)
     true
 }

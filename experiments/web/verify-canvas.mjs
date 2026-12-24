@@ -27,7 +27,12 @@ try {
   };
   await check("Tasks   1 / 3 complete");
   const search = page.getByRole("searchbox",{name:"Search tasks"});
-  await search.fill("rainx");
+  await search.focus();
+  for (const [i,key] of [..."rainx"].entries()) {
+    await page.keyboard.type(key);
+    assert.equal(await search.evaluate(el=>el===document.activeElement && el.selectionStart),i+1);
+    assert.equal(await page.getAttribute("canvas","data-opens"),"1");
+  }
   await search.press("Backspace");
   await check("Tasks   0 / 1 complete");
   await search.press("Tab");

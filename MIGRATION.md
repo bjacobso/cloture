@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · UI-1a. `node experiments/web/build-scene.mjs` rebuilt the
+preview. With `PORT=48377 node experiments/web/serve.mjs`, `PORT=48377
+node experiments/web/verify-canvas.mjs` verified one open and five successive
+caret positions. The build rejects a second surface constructor in the view.
+The input is still HTML at this step. `node scripts/gate.mjs` passed before
+and after (128 Blood tests, 213 fixtures per target), as did the web verify,
+snapshots and lending scripts.
+
 2026-12-24 · Blood UI is the desktop host and the default browser app
 preview. The two targets share `ui_draw`. Browser controls retain native
 keyboard handling and accessible names. `node experiments/web/verify-canvas.mjs`
