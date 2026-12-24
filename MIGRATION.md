@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · WRITE-2. [Three findings](README.md#findings) reproduced
+from a clean local clone of `a327974` with the README tools on macOS.
+`node scripts/gate.mjs --full` passed with 125 uncached Blood tests.
+`node bench/revise-fuzz.mjs --seed 1 --count 1000` matched all 5,000
+edits. `node experiments/web/snapshots.mjs` passed. `./forma emit-json
+examples/lending-explore.lisp` and `node bench/lending.mjs` agreed on
+three changes and the first witness. This was a single-host test.
+
 2026-12-24 · LIVE-5. `node experiments/web/snapshots.mjs` verified
 live and fresh-session upgrades from v1, rejection before publication,
 v2 round trip, undo/redo and subsequent task updates. With the canvas

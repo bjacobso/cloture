@@ -30,6 +30,12 @@ What does `display-name` need to know about a user? Just that `:name` exists. Th
 
 Cloture is experimental. The executable is called `forma`.
 
+## Findings
+
+- [Which definitions survive a live edit?](findings/0005-incremental-limits.md) Changing the task heading rechecked two definitions and reused 29.
+- [What survives closing the workspace?](findings/0006-portable-workspaces.md) A fresh process restored the task list and reproduced the next event.
+- [Which borrowers notice a lower book limit?](findings/0007-lending-limits.md) Three of 42 decisions changed. The example replays the smallest changed account.
+
 ## Start a REPL
 
 Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), put `blood` on your `PATH`, and run these commands from the repository root:
@@ -149,8 +155,9 @@ node scripts/gate.mjs
 The gate builds the CLI and Wasm artifacts, runs Blood tests and lint,
 then checks native, Wasm and Python conformance. It stops at the first
 failure. Use `node scripts/gate.mjs --full` to include native and Wasm
-sessions, web, snapshots and lending. The full run also needs the
-[native build tools](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
+sessions, web, snapshots and lending. The full run also needs a C compiler,
+`nm` and `llvm-objcopy` (`objcopy` on Linux). See the
+[native build instructions](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
 Run `node bench/gate-failures.mjs` to verify failure handling in a disposable
 copy with an intentionally failing test and an incorrect fixture.
 
