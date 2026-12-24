@@ -6,6 +6,8 @@ From the repository root with the current `forma` executable:
 ./forma emit-core preludes/text.lisp | node backends/blood/library.mjs > build/text.blood.in
 ./forma emit-core preludes/dict.lisp | node backends/blood/library.mjs bench/dict-types.json > build/dict.blood.in
 node bench/blood-library.mjs
+node scripts/build-native.mjs
+node bench/blood-library.mjs --parity
 ```
 
 Put the generated source in a Blood package named `compiled` with a
@@ -51,3 +53,15 @@ is `{"value":"Int"}`. The host gets the same entry struct for both.
 An `(-> Int Int Int)` argument accepts `IntBinary` with `Add`, `Subtract`,
 `Multiply` and `Divide` (checked integer `quot`). These use the same
 primitive bodies as first-class calls inside the module.
+
+## Comparing library calls
+
+The host tests compare both policies on all 42 lending inputs against
+the Wasm interpreter and exercise the six dictionary
+assertions in `bench/keyed.mjs`. The text test is generated from the
+checked assertions in `examples/text.lisp` and calls the exported Blood
+functions. `--parity` also builds a separate executable. The existing
+`bench/money-days.py` suite sends it the same requests that the native
+Forma session received and compares each result before discarding the
+batch. The Python reference checks still run. The host uses integer JSON
+through Python and Blood to preserve the full signed 64-bit range.

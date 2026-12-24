@@ -3,12 +3,64 @@ import {mkdtempSync,writeFileSync,rmSync,readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import assert from "node:assert/strict";
 import {library} from "../backends/blood/library.mjs";
+import {coreGraph} from "./core-graph.mjs";
+import {createSession} from "../wasm/session.mjs";
 
 const blood=process.env.BLOOD??"blood";
 const compiler=blood.includes("/")?resolve(blood):blood;
 const dir=mkdtempSync("build/library-"), cwd=resolve(dir,"compiled");
+async function lendingOracle(){
+  const session=await createSession(readFileSync("build/forma-session-v1.wasm"));
+  const entry="examples/lending-explore.lisp";
+  try{
+    session.project({format:"forma-source/v1",entry:`/${entry}`,preludes:[],
+      files:[entry,"preludes/lending.lisp","preludes/sequence.lisp"].map(path=>
+        ({path:`/${path}`,source:readFileSync(path,"utf8")}))});
+    const expected=[];
+    for(const overdue of [false,true]) for(const today of [0,1,100]) for(let borrowed=0;borrowed<7;borrowed++){
+      const {before,after}=session.call("compare-loan",[{borrowed,today,overdue}]);
+      for(const {reason,due} of [before,after]){
+        assert.match(reason,/^[a-z]+$/);
+        assert.ok(Number.isSafeInteger(due));
+        expected.push(`lending.Row5 { reason: "${reason}", due: ${due} }`);
+      }
+    }
+    return `namespace compiled\npriv fn oracle() -> Vec<lending.Row5> { [${expected.join(",\n")}] }\n`;
+  }finally{session.dispose();}
+}
 function core(path){
   return JSON.parse(execFileSync("./forma",["emit-core",path],{encoding:"utf8",maxBuffer:16<<20}));
+}
+
+// Reuse the checked operands of the text assertions so the public calls
+// and their expected values cannot drift from examples/text.lisp.
+function textTests(){
+  const path="examples/text.lisp", doc=core(path), graph=coreGraph(doc);
+  const names=new Map(Object.entries(doc.modules[0].exports).map(([k,v])=>
+    [v,k.replaceAll("-","_").replace(/\?$/,"_p")]));
+  const children=n=>n.children.map(i=>graph.get(i));
+  function code(n){
+    if(n.tag==="Number" && /^-?\d+$/.test(n.text)) return n.text;
+    if(n.tag==="Text") return JSON.stringify(n.text.slice(1)).replaceAll("$","$$$$");
+    if(n.tag==="Vector") return `[${children(n).map(code).join(", ")}]`;
+    const [op,...args]=children(n);
+    if(op?.text==="not") return `!${code(args[0])}`;
+    if(names.has(op?.text)) return `text.${names.get(op.text)}(${args.map(code).join(", ")})?`;
+    throw Error(`${n.at}: unsupported text test ${n.text}`);
+  }
+  const checks=children(graph.get(doc.steps.at(-1).id));
+  const expected=execFileSync("./forma",["run",path],{encoding:"utf8"}).trim();
+  assert.equal(expected,`[${checks.map(()=>"true").join(" ")}]`);
+  return `test "text assertions from exported core" {\n${checks.map((n,i)=>{
+    const [op,a,b]=children(n);
+    if(op.text!=="=") return `assert ${code(n)}`;
+    const value=`result${i}`, init=`let ${value} = ${code(a)}\nassert ${value}`;
+    if(b.tag==="Vector") return `${init}.len() == ${b.children.length}`+
+      children(b).map((x,j)=>` && ${value}[${j}] == ${code(x)}`).join("");
+    if(b.text==="None") return `${init} is .None`;
+    if(children(b)[0]?.text==="Some") return `${init} is .Some(v) && v == ${code(children(b)[1])}`;
+    return `${init} == ${code(b)}`;
+  }).join("\n")}\n}\n`;
 }
 try{
   execFileSync(compiler,["new",cwd,"--name","compiled"]);
@@ -30,5 +82,13 @@ try{
   writeFileSync(bad,"(export later) (define later [n] (succeed (+ n 1)))");
   assert.throws(()=>library(core(bad)),/action\.lisp:1:\d+: unsupported Action/);
   writeFileSync(`${cwd}/main.blood`,readFileSync("bench/blood-library.blood.in"));
+  writeFileSync(`${cwd}/text_tests.blood`,"namespace compiled\n"+textTests());
+  writeFileSync(`${cwd}/oracle.blood`,await lendingOracle());
+  writeFileSync(`${cwd}/parity.blood`,readFileSync("bench/blood-parity.blood.in"));
   for(const op of ["check","test"]) execFileSync(compiler,[op],{cwd,stdio:"inherit"});
+  if(process.argv.includes("--parity")){
+    const exe=resolve(dir,"parity");
+    execFileSync(compiler,["build","-o",exe],{cwd,stdio:"inherit"});
+    execFileSync("python3",["bench/money-days.py",exe],{stdio:"inherit"});
+  }
 }finally{rmSync(dir,{recursive:true,force:true});}

@@ -1,5 +1,7 @@
 """Run from the repository root after node scripts/build-native.mjs."""
 import random
+import json
+import subprocess
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -50,7 +52,44 @@ def verify(name, values, reference, size):
             assert actual == reference(n), (n, actual, reference(n))
     print(name, len(values), "passed", flush=True)
 
-with Session() as session:
+class Comparison(Session):
+    """Optionally replay the exact native calls through a compiled Blood host."""
+    def __init__(self):
+        super().__init__()
+        self.pending = []
+        self.checked = 0
+
+    def call(self, name, args):
+        value = super().call(name, args)
+        if len(sys.argv) == 1:
+            return value
+        if name in ("days", "amounts"):
+            for n, result in zip(args[0], value, strict=True):
+                self.pending.append((dict(op=name, ns=[n], text=""), result))
+        else:
+            text = args[0] if name.startswith("read-") else ""
+            ns = [] if name.startswith("read-") else args[0] if name == "total" else args
+            self.pending.append((dict(op=name, ns=ns, text=text), value))
+        if len(self.pending) >= 1024:
+            self.flush()
+        return value
+
+    def flush(self):
+        if not self.pending:
+            return
+        payload = json.dumps([req for req, _ in self.pending], ensure_ascii=False)
+        data = subprocess.check_output([sys.argv[1]], input=payload, text=True)
+        for (req, expected), actual in zip(self.pending, json.loads(data), strict=True):
+            result = {"ok":actual["ok"], "value":actual["value"]}
+            if req["op"] in ("days", "amounts"):
+                result = {"text":actual["text"], "parsed":result}
+                if req["op"] == "days":
+                    result["weekday"] = actual["weekday"]
+            assert result == expected, (req, expected, result)
+        self.checked += len(self.pending)
+        self.pending.clear()
+
+with Comparison() as session:
     session.project(bundle)
     for s in ["", "1", "1.2", "1.234", "1.2x", "+1.23", "1,00.00", ",123.45",
               "1,,000.00", "1.23,000", "1.2.3", "€1.234,50", " 1.23", "--1.00",
@@ -73,3 +112,6 @@ with Session() as session:
     rng = random.Random(42)
     verify("amounts", [rng.randint(lo,hi) for _ in range(10000)], money, 8)
     verify("days", range((date(1900,1,1)-epoch).days, (date(2101,1,1)-epoch).days), day, 32)
+    session.flush()
+    if session.checked:
+        print("Blood library observations matched:", session.checked)

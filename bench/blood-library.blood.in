@@ -22,6 +22,8 @@ test "specialized dictionary" {
 }
 
 test "lending: both policies over the full account domain" {
+    let expected = oracle()
+    let i: u64 = 0
     let changed: i64 = 0
     for overdue in [false,true] {
         for today in [0u64,1,100] {
@@ -29,6 +31,9 @@ test "lending: both policies over the full account domain" {
                 let account = lending.Row3 { today: today.to_i64(), borrowed: borrowed.to_i64(), overdue }
                 let old = lending.decide_loan(lending.Row0 { collection: "books", limit: 5, days: 21 }, account)?
                 let next = lending.decide_loan(lending.Row0 { collection: "books", limit: 4, days: 21 }, account)?
+                assert old.reason == expected[i].reason && old.due == expected[i].due
+                assert next.reason == expected[i+1].reason && next.due == expected[i+1].due
+                i += 2
                 if old.reason != next.reason {
                     assert !overdue && borrowed == 4 && old.due == account.today + 21 && next.due == 0
                     changed += 1

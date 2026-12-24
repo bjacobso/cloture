@@ -1,0 +1,52 @@
+namespace compiled
+
+@derive(std.Json)
+priv struct Input { op: str, text: str, ns: Vec<i64> }
+@derive(std.Json)
+priv struct Output { ok: bool, value: i64, text: str = "", weekday: i64 = 0 }
+
+priv fn measure(input: Input) -> Output fails { money.Problem, days.Problem } {
+    let ns = input.ns
+    if input.op == "days" {
+        let text = days.format_day(ns[0])?
+        let parsed = days.parse_day(text)?
+        return Output { ok: parsed.ok, value: parsed.value, text, weekday: days.day_of_week(ns[0])? }
+    }
+    if input.op == "amounts" {
+        let text = money.format_money(ns[0])?
+        let parsed = money.parse_money(text)?
+        return Output { ok: parsed.ok, value: parsed.value, text }
+    }
+    if input.op == "read-day" {
+        let r = days.parse_day(input.text)?
+        return Output { ok: r.ok, value: r.value }
+    }
+    if input.op == "difference" {
+        let r = days.days_between(ns[0], ns[1])?
+        return Output { ok: r.ok, value: r.value }
+    }
+    if input.op == "read-money" {
+        let r = money.parse_money(input.text)?
+        return Output { ok: r.ok, value: r.value }
+    }
+    if input.op == "total" {
+        let r = money.sum_cents(ns)?
+        return Output { ok: r.ok, value: r.value }
+    }
+    let r = money.percent(ns[0], ns[1])?
+    Output { ok: r.ok, value: r.value }
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(1048576)?
+    let .Ok(s) = try data.to_str() else { return 1 }
+    let .Ok(inputs) = try std.json.decode<Vec<Input>>(s) else { return 2 }
+    let results: Vec<Output> = []
+    for input in inputs {
+        let attempt: Option<Output> = try measure(input)
+        let .Some(result) = attempt else { return 3 }
+        results.push(result)
+    }
+    std.sys.Stdio.write_out(std.json.encode(results))?
+    0
+}

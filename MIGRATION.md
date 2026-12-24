@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-2c. `node scripts/build-native.mjs` then
+`node bench/blood-library.mjs --parity` matched 83,525 individual date
+and money observations, including 73,414 consecutive days and 10,000
+seeded amounts. Seven Blood tests passed. The host reads the 34 text
+assertions from exported core. `node bench/lending.mjs` and `node
+bench/keyed.mjs` passed; the host repeated the dictionary assertions
+and compared both policies on 42 accounts to the Wasm session. The
+dictionary benchmark's large-input resource limits remain interpreter
+measurements. The full gate now includes the library comparison.
+
 2026-12-24 · BACK-2b. `node bench/blood-library.mjs` passed six tests
 in one package. `bench/dict-types.json` closes the row tails and chooses
 string keys and integer values for all six dictionary functions.
