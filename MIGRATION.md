@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · CORE-1. [Core rules and inventory](CORE.md) cover B1–2,
+N1, D1–2 and T1–2. `node bench/core-inventory.mjs` checks 21 successful
+expression variants and 24 primitive names against Blood. `Invalid` is
+excluded, and grouped syntax and action operations count once per variant.
+The four registries match `b7f7cc0`. The rules assume sufficient resources
+and exclude type-directed absence conversion and effects. This inventory
+does not establish soundness or minimality.
+
 2026-12-24 · LIVE-10. `node bench/revision-memory.mjs 10000` alternated
 the signed README example under 32 MiB per engine. Wasm peaked at
 15,138,816 bytes of linear capacity and 8,508 bytes of replay messages.

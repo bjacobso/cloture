@@ -1,0 +1,248 @@
+# Forma core: bindings, control and immutable data
+
+This describes the checked, pure fragment of [the draft](SPEC.md).
+The reference semantics below assume sufficient resources. They omit
+physical representation, expansion, services, typeclass resolution and
+the expected-type conversions of T3. The inventory at the end covers the
+larger Blood implementation, including extensions.
+
+## Grammar
+
+Use [R1](SPEC.md#r1--reading-and-locations) tokens and positions. In this
+grammar `*` repeats the preceding group, `?` marks an option, and quoted
+punctuation is literal. `x` ranges over names, `k` over literal keywords.
+
+```text
+program ::= item*
+item    ::= e | (type X t) | sig? (define x e)
+sig     ::= (signature x t)
+e       ::= nil | true | false | int | string | k | x | (quote datum)
+          | (fn "[" x* ("&" x)? "]" e) | (e e*) | (if e e e)
+          | (let "[" (x e)* "]" e) | (: e t)
+          | "[" e* "]" | "{" (k e)* "}"
+t       ::= Unit | Bool | Int | String | Syntax | a | X
+          | (Vector t) | "{" (k t)* "}" | (-> t* t)
+```
+
+Here `a` is a bound type parameter and `X` a transparent alias. A signature
+and definition must name the same binding. The reader distinguishes a
+declaration `(: x t)` from ascription of a literal or compound expression.
+Function definition sugar expands to `define` of `fn` (B1, T2).
+
+## Static judgments
+
+`Γ ⊢ e : t` checks an expression under a map of schemes. Each line is
+an inference rule: premises above the conclusion are written left of `⇒`.
+Commas join premises; semicolons separate rules. Repeated metavariables
+must unify. Apply substitutions throughout the environment before
+generalizing. `V a` means vector, `A → b` takes the **tuple** A, and
+`{k:a | r}` contains field k and a disjoint row r. An empty row closes
+a record. Type variables, keyword singleton types and row tails used
+internally need not have source spellings.
+
+### [B1](SPEC.md#b1--bindings-and-functions), [T1](SPEC.md#t1--inference-and-function-types): scope and inference
+
+```text
+GEN    σ = ∀(free(t) − free(Γ)).t                  ⇒ Gen(Γ,t) = σ
+USE    Γ(x)=∀a.t, b fresh for each a               ⇒ Γ ⊢ x : t[b/a]
+ATOM   c ∈ {nil, true, false, integer, string, k}  ⇒ Γ ⊢ c : kind(c)
+QUOTE  d is an R1 datum                            ⇒ Γ ⊢ (quote d) : Syntax
+FN     distinct x, Γ[x:A] ⊢ body : b              ⇒ Γ ⊢ (fn [x…] body) : A → b
+REST   distinct x,z, Γ[x:A,z:V a] ⊢ body : b      ⇒ Γ ⊢ (fn [x… & z] body) : (A,a*) → b
+APP    Γ ⊢ f : A → b, Γ ⊢ args : A               ⇒ Γ ⊢ (f args…) : b
+LET0   Γ ⊢ body : b                               ⇒ Γ ⊢ (let [] body) : b
+LET    Γ ⊢ e : t, Γ[x:Gen(Γ,t)] ⊢ (let [xs…] body) : b
+                                                    ⇒ Γ ⊢ (let [x e xs…] body) : b
+```
+
+`kind` maps the six cases to Unit, Bool, Bool, Int, String and the
+singleton k. Parameters are monomorphic. APP requires equal tuple lengths
+except that a rest tail matches zero or more arguments of its element
+type. A zero-argument arrow differs from a unary arrow returning an arrow.
+For USE, an unbound name fails at its occurrence. Unification decomposes
+equal constructors of equal arity and aligns record labels, solving open
+tails with the remaining fields. Solve `a=t` by substitution only if
+`a` is absent from `t` (discard `a=a`). Cycles give `infinite-type`;
+incompatible constructors or arities give `mismatch`.
+
+### [T2](SPEC.md#t2--signatures-and-annotations), B1, T1: declarations
+
+Write `Γ ⊢ items ↦ Γ′` for an environment transition. Start with primitive
+schemes. Global names are unique; duplicate definitions fail at the second
+definition. B1 forbids binding `+ - * quot = < <= > >= get assoc not nth`.
+Other primitives may be shadowed. Expand aliases capture-free before
+unification. `rigid(σ)` replaces quantified variables by distinct fresh
+constants that cannot escape into Γ.
+
+```text
+ALIAS  t well formed in Γ                         ⇒ Γ ⊢ (type X t) ↦ Γ[X≡t]
+ANN    Γ ⊢ e : t                                  ⇒ Γ ⊢ (: e t) : t
+DEF    Γ ⊢ e : t, x fresh                         ⇒ Γ ⊢ (define x e) ↦ Γ[x:Gen(Γ,t)]
+SIGNED σ=∀free(t).t, Γ ⊢ e : rigid(σ), x fresh    ⇒ Γ ⊢ (signature x t) (define x e) ↦ Γ[x:σ]
+GROUP  Δ=Γ[xᵢ:sᵢ], Δ ⊢ fnᵢ : target(sᵢ) for all i
+                                                    ⇒ Γ ⊢ group ↦ Γ[xᵢ:publish(sᵢ)]
+SEQ    Γ ⊢ items ↦ Δ, Δ ⊢ more ↦ Θ                ⇒ Γ ⊢ items more ↦ Θ
+EXPR   Γ ⊢ e : t                                  ⇒ Γ ⊢ e ↦ Γ
+```
+
+DEF and SIGNED apply to eager definitions. For adjacent functions,
+process strongly connected components in dependency order. GROUP assigns
+each unsigned member a fresh monotype shared across recursive uses;
+its target is that monotype and publication generalizes its solved type
+against Γ. A signed member gets its declared scheme, checks against its
+rigid instance and publishes the scheme. USE thus permits polymorphic
+recursive calls to signed members. An initializer ends the group.
+
+### [B2](SPEC.md#b2--control-and-checking), [N1](SPEC.md#n1--integers), [D1](SPEC.md#d1--records-and-equality), [D2](SPEC.md#d2--vectors), T1
+
+```text
+IF     Γ ⊢ p : Bool, Γ ⊢ yes : t, Γ ⊢ no : t      ⇒ Γ ⊢ (if p yes no) : t
+REC    distinct kᵢ, Γ ⊢ eᵢ : tᵢ for all i         ⇒ Γ ⊢ {kᵢ eᵢ …} : {kᵢ:tᵢ …}
+GET    Γ ⊢ e : {k:a | r}                          ⇒ Γ ⊢ (get e k) : a
+SET    Γ ⊢ e : {k:a | r}, Γ ⊢ v : b               ⇒ Γ ⊢ (assoc e k v) : {k:b | r}
+ADD    Γ ⊢ e : R closed, k absent, Γ ⊢ v : b      ⇒ Γ ⊢ (assoc e k v) : {k:b | R}
+VEC    a fresh, Γ ⊢ eᵢ : a for all i              ⇒ Γ ⊢ [eᵢ …] : V a
+PRIM   p : σ in table, p unshadowed               ⇒ Γ ⊢ p : fresh instance of σ
+```
+
+GET and SET require the field even on open inputs. ADD needs a known
+closed record. A missing required field fails at the record argument.
+GET, SET and ADD require direct application with a literal key. VEC
+leaves the fresh type unconstrained on empty input. IF checks both arms;
+FN checks unused bodies. Primitive schemes below quantify free variables.
+
+## Evaluation
+
+`ρ ⊢ e ⇓ v` evaluates under a lexical value environment. `f @ A ⇓ v`
+applies a value to evaluated arguments. Premises run left to right; a
+sequence premise evaluates each expression exactly once in source order.
+For every rule, if the next premise fails with error E after earlier
+premises succeed, the conclusion fails with E and later premises do not
+run (B1). Divergence has no finite successful derivation.
+
+### B1, B2, T2 and [R1](SPEC.md#r1--reading-and-locations)
+
+```text
+LIT    c literal                                   ⇒ ρ ⊢ c ⇓ c
+LOOK   ρ(x)=v                                      ⇒ ρ ⊢ x ⇓ v
+QUOTE  d datum                                     ⇒ ρ ⊢ (quote d) ⇓ syntax(d)
+CLOSE  parameters P                                ⇒ ρ ⊢ (fn P e) ⇓ ⟨P,e,ρ⟩
+CALL   ρ ⊢ f ⇓ g, ρ ⊢ args ⇓ A, g @ A ⇓ v         ⇒ ρ ⊢ (f args…) ⇓ v
+APPLY  bind(P,A)=B, ρ₀[B] ⊢ e ⇓ v                 ⇒ ⟨P,e,ρ₀⟩ @ A ⇓ v
+LET0   ρ ⊢ e ⇓ v                                   ⇒ ρ ⊢ (let [] e) ⇓ v
+LET    ρ ⊢ a ⇓ w, ρ[x:w] ⊢ (let [xs…] e) ⇓ v      ⇒ ρ ⊢ (let [x a xs…] e) ⇓ v
+TRUE   ρ ⊢ p ⇓ true, ρ ⊢ a ⇓ v                     ⇒ ρ ⊢ (if p a b) ⇓ v
+FALSE  ρ ⊢ p ⇓ false, ρ ⊢ b ⇓ v                    ⇒ ρ ⊢ (if p a b) ⇓ v
+ERASE  ρ ⊢ e ⇓ v                                   ⇒ ρ ⊢ (: e t) ⇓ v
+DEF    ρ ⊢ e ⇓ v                                   ⇒ ρ ⊢ (define x e) ↦ ρ[x:v]
+GROUP  ρ′=ρ[xᵢ:⟨Pᵢ,eᵢ,ρ′⟩]                        ⇒ ρ ⊢ group ↦ ρ′
+```
+
+`bind` pairs fixed names with arguments and packs any rest suffix into
+a vector; wrong arity fails. GROUP ties the recursive environment for
+adjacent functions. Process items in order, threading ρ through DEF
+and GROUP. Signatures and aliases leave ρ unchanged. Expression items
+produce observations without extending ρ. Checked execution begins only
+after checking the entire program. ERASE is restricted to this fragment.
+
+### N1, D1, D2: primitive application
+
+`I = [−2⁶³,2⁶³−1]`. All errors below locate the application. Integer
+arithmetic first computes a mathematical result; quotient truncates
+toward zero. A zero divisor takes precedence over the range test.
+
+```text
+INT    op ∈ {+,-,*,quot}, defined op(a,b)=z, z∈I   ⇒ op @ (a,b) ⇓ z
+OVF    same operation defined, z∉I                 ⇒ op @ (a,b) ⇓ error(overflow)
+ZERO   a∈I                                         ⇒ quot @ (a,0) ⇓ error(division-by-zero)
+CMP    op ∈ {<,<=,>,>=}, a,b∈I                    ⇒ op @ (a,b) ⇓ truth(a op b)
+EQ     structural(a,b)=q                           ⇒ = @ (a,b) ⇓ q
+REC    ρ ⊢ eᵢ ⇓ vᵢ in order                        ⇒ ρ ⊢ {kᵢ eᵢ …} ⇓ {kᵢ:vᵢ …}
+GET    R(k)=v                                      ⇒ get @ (R,k) ⇓ v
+ASSOC  R′ agrees with R except R′(k)=v             ⇒ assoc @ (R,k,v) ⇓ R′
+VEC    ρ ⊢ eᵢ ⇓ vᵢ in order                        ⇒ ρ ⊢ [eᵢ …] ⇓ [vᵢ …]
+COUNT  length(X)=n                                 ⇒ count @ (X) ⇓ n
+NTH    0 ≤ i < length(X)                           ⇒ nth @ (X,i) ⇓ X[i]
+BOUNDS i < 0 or i ≥ length(X)                      ⇒ nth @ (X,i) ⇓ error(bounds)
+CONJ   Y=X followed by v                           ⇒ conj @ (X,v) ⇓ Y
+EMPTY  h ∈ {map,filter}                            ⇒ h @ (f,[]) ⇓ []
+MAP    f @ (x) ⇓ y, map @ (f,X) ⇓ Y               ⇒ map @ (f,x::X) ⇓ y::Y
+FILTER f @ (x) ⇓ q, filter @ (f,X) ⇓ Y            ⇒ filter @ (f,x::X) ⇓ (if q then x::Y else Y)
+SEED   z value                                     ⇒ reduce @ (f,z,[]) ⇓ z
+FOLD   f @ (z,x) ⇓ w, reduce @ (f,w,X) ⇓ v        ⇒ reduce @ (f,z,x::X) ⇓ v
+```
+
+`::` denotes a head and suffix. Updates preserve the input, including
+nested values. Structural equality compares scalar tags and values,
+vectors pointwise at equal lengths, records recursively by identical key
+sets, and primitives and constructors by name. Closure comparison is
+always false, including inside data. No truthiness coercion applies.
+
+## Implementation inventory
+
+Count one core form per successful [Core](core.blood) expression variant,
+including variants used only by extensions. `Invalid` is a diagnostic.
+The separate top-level planner, type grammar, reader abbreviations and
+individual members of grouped opcodes are listed separately. Count one
+primitive per name with positive [primitive_arity](eval.blood). This
+measures dispatch surface; it does not measure implementation complexity.
+Run `node bench/core-inventory.mjs` to check both lists.
+
+| Core variant | Surface or generated spelling | Role |
+| --- | --- | --- |
+| Unit | `nil` | R1 |
+| Boolean | `true` `false` | R1 |
+| Number | integer, Float extension | N1 |
+| Text | string literal | R1 |
+| Keyword | `:key` | D1 |
+| Lookup | identifier | B1 |
+| Vector | `[ … ]` | D2 |
+| Record | `{ … }` | D1 |
+| Lambda | `fn` including `&` | B1 |
+| Let | `let` | B1 |
+| If | `if` | B2 |
+| Match | `match` with constructor or `_` patterns | T4, T7–8 |
+| Ascribe | `F#ascribe` | T2 |
+| Quote | `quote` | R1 |
+| Symbol | `F#symbol` | L1 symbol capture |
+| Schema | `F#type` | Type slot |
+| Reference | `F#ref` | Ref slot |
+| Entry | `F#entry` | EntryRef slot |
+| SyntaxOp | `F#input` `F#build` `F#syntax-kind` `F#syntax-token` `F#syntax-children` `F#syntax-error` | L5 |
+| Action | `succeed` `fail` `provide` `handle` `run-effect` `F#bind` `F#catch` `F#scope` | E1–2 and extensions |
+| Call | `(callee args …)` | B1 |
+| Invalid | bare `:`, empty call, malformed special forms | rejection only |
+
+| Classification | Other spellings | Interpretation |
+| --- | --- | --- |
+| Core declaration | `define`, `signature`, `type`, `service`, `typeclass`, `instance` | planner items; `Tagged` introduces constructors |
+| Core type syntax | `->`, `Vector`, `Optional`, `Nullable`, `Effect`, `where`, `has`, `without`, `*`, record and named type application | type, kind and constraint positions |
+| Elaboration | function `define`, declaration `:`, expression `:` | `define` of `fn`, signature, ascription |
+| Elaboration | `x.field`, vector and record parameter or `let` patterns | `get`, temporaries and projections with `nth` or `get` |
+| Elaboration | `cond` with `:else`, `do` | nested `if`, sequential `let` or `nil` |
+| Elaboration | `'`, backtick, `~`, `~@` | `quote`, `quasiquote`, `unquote`, `unquote-splicing` |
+| Elaboration | `form`, typed `macro`, `:types`, `:ir`, `Symbol`, `Type`, `Ref`, `EntryRef` slots | typed helpers, captures and calls |
+| Elaboration | template `macro`, `...`, `declarations`, `quasiquote`, `unquote`, `unquote-splicing` | substitute, splice (`F#splice` inside build), expand items |
+| Elaboration | `define-for-syntax`, `compute`, `syntax`, `syntax-kind`, `syntax-token`, `syntax-children`, `syntax-error` | expansion environment, literal computation and SyntaxOp |
+| Elaboration | `error`, `effect`, `await`, `do!`, `catch`, `with-resource` | tagged error, action construction, bind, recovery, scope |
+| Elaboration | `import`, `:as`, `export` | linker scopes and resolved names |
+
+| Primitive operation | Scheme or direct rule | Basis |
+| --- | --- | --- |
+| `+` `-` `*` `quot` | (Int,Int) → Int | N1 |
+| `<` `<=` `>` `>=` | (Int,Int) → Bool | N1 |
+| `=` | (a,a) → Bool | D1 |
+| `get` `assoc` | GET, SET, ADD | D1, T1 |
+| `count` | (V a) → Int | D2 |
+| `nth` | (V a,Int) → a | D2 |
+| `conj` | (V a,a) → V a | D2 |
+| `map` | ((a) → b,V a) → V b | D2 |
+| `filter` | ((a) → Bool,V a) → V a | D2 |
+| `reduce` | ((a,b) → a,a,V b) → a | D2 |
+| `not` | (Bool) → Bool | Boolean negation |
+| `first` | (V a) → a | vector head |
+| `reverse` | (V a) → V a | reverse order |
+| `concat` | (V a,V a) → V a | concatenate |
+| `str` | (a,b) → String | concatenate displays |
+| `sqrt` | (Float) → Float | extension |
+| `nullable-or` | (Nullable a,a) → a | T3 |

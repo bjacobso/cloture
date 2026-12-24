@@ -27,6 +27,7 @@ stage("build Wasm", node, "scripts/build-wasm.mjs");
 if (full) stage("build native session", node, "scripts/build-native.mjs");
 stage("blood test", blood, "test");
 stage("blood lint", blood, "lint");
+stage("core inventory", node, "bench/core-inventory.mjs");
 for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
