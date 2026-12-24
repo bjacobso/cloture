@@ -42,6 +42,7 @@ if (full) {
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
   stage("generated programs", node, "bench/fuzz.mjs", "--seed", "1", "--count", "100");
+  stage("generated standalone executables", node, "bench/fuzz.mjs", "--standalone");
   for (const feature of Object.keys(features)) {
     const args = ["bench/fuzz.mjs","--feature",feature,"--seed","1","--count","100"];
     stage(`generated ${feature}`,node,...args);

@@ -88,7 +88,7 @@ Tracks in default priority order. Items within a track are ordered.
   - [x] EV-6b. Typeclasses (T5–T6, T9).
   - [x] EV-6c. Template macros (L2).
   - [x] EV-6d. Actions with local handlers (E1–E2).
-- [ ] **EV-7. Standalone agreement.** Add compiled executables as a target in the generator wherever a rule applies. **Accept:** the unsupported rules are listed explicitly; everything else agrees.
+- [x] **EV-7. Standalone agreement.** 51 generated executables agreed across 17 rule templates. The [standalone profile](bench/README.md#standalone-executables) lists the unsupported `quot` operation and rules without templates.
 - [ ] **EV-8. Clean-room implementation. Finding.** In a fresh session given only `SPEC.md`, write a reader, checker and evaluator in a language other than Python and Blood. It must not see the Blood source, `reference.py` or the expected values. Log every question the spec did not answer. **Accept:** the pass rate on first contact with the fixtures, the ambiguity log, and a `SPEC.md` change or fixture for each ambiguity.
 - [ ] **EV-9. Deterministic budgets. Finding.** Logical budgets charge the same cost with and without structural sharing. Test whether budget exhaustion is portable: the same program and limit must stop at the same step on native, Wasm and standalone. **Accept:** a boundary sweep over ten programs, and either a spec rule for logical cost or a list of where the count is implementation-defined.
 
@@ -170,7 +170,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality | Prove the pure fragment's properties and measure further library alternatives |
-| Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors | More result types and standalone code |
+| Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors. EV-7: 51 standalone binaries across 17 rules | More result types; standalone `quot`; rules without generators |
 | Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7); typeclasses: 10,000 (3,334 T5, 3,333 each T6 and T9); template macros: 10,000 L2; local actions: 10,000 (5,000 each E1 and E2) | More varied declarations and host interactions |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
@@ -251,6 +251,7 @@ node bench/fuzz.mjs --feature tagged --seed 1 --count 10000
 node bench/fuzz.mjs --feature classes --seed 1 --count 10000
 node bench/fuzz.mjs --feature templates --seed 1 --count 10000
 node bench/fuzz.mjs --feature actions --seed 1 --count 10000
+node bench/fuzz.mjs --standalone --seed 1 --count 51
 node bench/soundness.mjs --seed 1 --count 10000
 node bench/revise-fuzz.mjs --seed 1 --count 1000
 node bench/revision-memory.mjs 10000

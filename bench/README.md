@@ -47,6 +47,23 @@ with an `effect` that awaits a typed failure and catches it locally.
 The service handler and recovery arm use generated integer inputs.
 Neither program needs host services.
 
+### Standalone executables
+
+`node bench/fuzz.mjs --standalone --seed 1 --count 51` cycles three times
+through the 17 distinct rules in the base and feature suites. Without
+`--count`, standalone mode visits each selected rule once. `--feature`
+restricts the selection. Each case gets a private Blood build, then the
+input file is removed and the program's printed value is compared with
+the native session result. Compilation and execution failures abort the
+run. Run this separately from other Blood builds.
+
+The generated subset excludes `quot` (N1): standalone arithmetic supports
+`+`, `-` and `*`. N1 uses multiplication, and B2 uses an out-of-bounds
+read in the skipped branch instead of division by zero. R1, B1, D1–2,
+T1–7, T9, L2 and E1–2 use the usual generator templates. A1, T8, T10–11,
+L1 and L3–7 have no separate generator templates. Coverage of a template
+does not imply support for the whole rule.
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs

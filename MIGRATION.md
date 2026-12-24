@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-7. `node bench/fuzz.mjs --standalone --seed 1 --count 51`
+compiled three programs per generated rule. All executable values agreed
+with native session, checked and dynamic Wasm, and Python. Input digest:
+`7d7a419939cf388883e4f5f5009864b0cd06341f16ec810d8552e2eb86f45993`.
+The emitter rejects `quot` even in dead branches. The [standalone
+profile](bench/README.md#standalone-executables) exercises multiplication
+and a skipped bounds error instead, and lists rules without generators.
+
 2026-12-24 · EV-6d. `node bench/fuzz.mjs --feature actions --seed 1 --count 10000`
 twice produced `b844150c2881c87d15d5852cc28edc2a8a110ddbcc17e54c19158fc63a7753fb`.
 All four targets agreed on 5,000 local providers and 5,000 caught failures.
