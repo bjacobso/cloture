@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Blood UI is the desktop host and the default browser app
+preview. The two targets share `ui_draw`. Browser controls retain native
+keyboard handling and accessible names. `node experiments/web/verify-canvas.mjs`
+checks first paint in Chrome, input, reload, resume, migration and recovery
+after an unavailable scene. HTML also hosts the editor and inspector.
+
 2026-12-24 · APP-2c. Tasks now have `:title String` and import `index-of`.
 Blood UI passed eight native snapshots, input, reload, rollback and reset.
 Web session tests checked Unicode

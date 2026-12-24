@@ -138,7 +138,7 @@ A host can keep a session open, load checked source and call functions with plai
 | Start here | What you can try |
 | --- | --- |
 | [Language guide](LANGUAGE.md) | Modules, pattern matching, macros, effects and editor support |
-| [Live browser workspace](experiments/web/README.md) | Edit a task list, save and resume it, and compare DOM and Blood UI canvas previews |
+| [Live browser workspace](experiments/web/README.md) | Preview the app in Blood UI, edit the task list, and save or resume a workspace |
 | [Lending exploration](examples/lending-explore.lisp) | Run `node bench/lending.mjs` to compare 42 accounts and replay the smallest changed decision |
 | [Blood UI desktop](experiments/blood-ui/README.md) | Run the same application source in a native macOS window with checked live reload |
 | [Embedding guide](EMBEDDING.md) | Use native or Wasm sessions, set resource limits and call host services |

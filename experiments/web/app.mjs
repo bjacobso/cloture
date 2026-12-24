@@ -9,12 +9,30 @@ const buttons = document.querySelectorAll("[data-app]");
 const apps = new Map();
 let current;
 let scene;
+const renderer = byId("canvas");
+const canvas = document.querySelector("canvas");
+async function openScene() {
+  const ui = await import("./canvas.mjs");
+  scene = await ui.openScene(canvas);
+  canvas.hidden = false;
+  byId("preview").classList.add("scene");
+  renderer.setAttribute("aria-pressed","true");
+}
+async function tryScene() {
+  try {
+    await openScene();
+    byId("renderer-note").hidden = true;
+  } catch (e) {
+    byId("renderer-note").hidden = false;
+    console.warn("Blood UI unavailable", e);
+  }
+}
 function closeScene() {
   scene?.close();
   scene = undefined;
   byId("preview").classList.remove("scene");
-  document.querySelector("canvas").hidden = true;
-  byId("canvas").setAttribute("aria-pressed","false");
+  canvas.hidden = true;
+  renderer.setAttribute("aria-pressed","false");
   for (const node of panel.children) node.removeAttribute("style");
 }
 
@@ -154,19 +172,13 @@ try {
     apps.set(name, app);
   }
   for (const button of buttons) button.onclick = () => select(button.dataset.app);
-  byId("canvas").onclick = async () => {
+  renderer.onclick = async () => {
     if (scene) return closeScene();
-    byId("canvas").disabled = true;
+    renderer.disabled = true;
     try {
-      const {openScene} = await import("./canvas.mjs");
-      const canvas = document.querySelector("canvas");
-      scene = await openScene(canvas);
-      canvas.hidden = false;
-      byId("preview").classList.add("scene");
-      byId("canvas").setAttribute("aria-pressed","true");
+      await tryScene();
       render();
-    } catch (e) { error.textContent = `Canvas unavailable: ${e.message}`; }
-    finally { byId("canvas").disabled = false; }
+    } finally { renderer.disabled = false; }
   };
   byId("reset").onclick = () => dispatch();
   byId("snapshot").onclick = () => run(0,false,null,"save");
@@ -211,6 +223,7 @@ try {
       if (field === source) run(); else evaluate();
     }
   };
+  await tryScene();
   for (const control of document.querySelectorAll("button,textarea")) control.disabled = false;
   select("tasks");
   document.querySelector("#status").textContent = "● Wasm running";

@@ -1,28 +1,32 @@
 # Forma live workspace
 
-From the repository root, run `node experiments/web/serve.mjs` and open
-http://127.0.0.1:48137/ (override with `PORT`). Requires the existing
-`build/forma-session-v1.wasm` from `node scripts/build-session.mjs`.
-
-Node serves only the demo files. The browser runs [the shared Forma apps](../ui/)
-in independent Wasm sessions. HTML controls display `view` and forward events
-to `update`. Switch apps to retain state, reset to call `init`, or refresh to
-reload both original sources. DOM is the default preview.
-
-## Blood UI canvas
-
-With Blood and `wasm-ld` on PATH, build the optional preview from the
-pinned Blood release. Use `BLOOD_SRC` to select an existing source checkout.
+Blood UI renders the [shared Forma apps](../ui/) by default. From the repo
+root, with Blood 0.0.19, `wasm-ld` 21 and Binaryen on `PATH`, build the
+session and scene, then open http://127.0.0.1:48137/ (override with `PORT`).
+Clone Blood once, or set `BLOOD_SRC` to an existing v0.0.19 checkout.
 
 ```sh
 git clone --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood.git build/.blood-src
+node scripts/build-session.mjs
 node experiments/web/build-scene.mjs
+node experiments/web/serve.mjs
+```
+
+Node serves only the demo files. The browser runs independent Wasm sessions.
+Switch apps to retain state, reset to call `init`, or refresh to reload both
+original sources. The editor, REPL and model inspector use HTML.
+
+## Blood UI canvas
+
+```sh
 npm install --prefix build/web-tools --no-save playwright@1.58.2
 # With the server running and Chrome installed:
 node experiments/web/verify-canvas.mjs
 ```
 
-**Canvas** switches between DOM and `ui.web`. The build stages the desktop
+**Blood UI** toggles between `ui.web` and HTML without resetting state.
+If the scene fails to load, the browser keeps HTML controls available.
+The build stages the desktop
 `ui_draw` function with Blood’s preview wrapper. A separate Wasm surface
 turns each Forma view into a 400×320 frame. Canvas paints quads and text;
 native HTML search and checkbox controls follow the frame’s accessibility

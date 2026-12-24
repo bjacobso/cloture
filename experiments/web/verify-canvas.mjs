@@ -17,7 +17,6 @@ try {
     };
   });
   await page.goto(`http://127.0.0.1:${process.env.PORT || 48137}/`);
-  await page.click("#canvas");
   await page.waitForFunction(() => window.painted.length || document.querySelector("[role=alert]").textContent);
   const check = async label => {
     assert.equal(await page.textContent("[role=alert]"), "");
@@ -50,7 +49,6 @@ try {
   await page.click("#resume");
   await page.waitForFunction(() => document.querySelector("h1")?.textContent.startsWith("Today"));
   assert.equal(await search.inputValue(),"rain");
-  await page.click("#canvas");
   await page.waitForSelector("#canvas[aria-pressed=true]");
   await check("Today   1 / 1 complete");
   assert.equal(await page.isVisible("#migration"),false);
@@ -71,6 +69,20 @@ try {
   assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
   await page.click("#canvas");
   assert.equal(await page.isVisible("canvas"),false);
+  await page.click("#canvas");
+  await page.waitForSelector("#canvas[aria-pressed=true]");
+  await check("Light on");
+  await page.route("**/scene/surface.wasm", route => route.fulfill({status:404}));
+  await page.reload();
+  await page.waitForSelector("#renderer-note");
+  assert.equal(await page.isVisible("canvas"),false);
+  await search.fill("rain");
+  assert.equal(await page.textContent("h1"),"Tasks   0 / 1 complete");
+  await page.unroute("**/scene/surface.wasm");
+  await page.click("#canvas");
+  await page.waitForSelector("#canvas[aria-pressed=true]");
+  await check("Tasks   0 / 1 complete");
+  assert.equal(await page.isVisible("#renderer-note"),false);
   assert.deepEqual(errors,[]);
-  console.log("Chrome: canvas text, keyboard, selection, reload, rollback, resume, lamp and DOM passed");
+  console.log("Chrome: default Blood UI, keyboard, selection, reload, rollback, resume, lamp, HTML fallback and retry passed");
 } finally { await browser.close(); }

@@ -13,7 +13,7 @@
   small {margin-left:auto; color:#407264; font:13px monospace; letter-spacing:0}
   article {background:white; border:1px solid #d9e0d9; border-radius:20px; box-shadow:0 12px 38px #1b432609; overflow:hidden}
   nav,footer {padding:16px 22px; gap:6px}
-  nav {border-bottom:1px solid #e7ebe6}
+  nav {border-bottom:1px solid #e7ebe6;flex-wrap:wrap}
   button,a {font:600 14px system-ui; color:#45635c; cursor:pointer}
   button {padding:9px 14px; border:0; border-radius:9px; background:transparent}
   button:hover,label:hover {background:#f3f7f4}
@@ -80,8 +80,9 @@
     <nav aria-label="Examples">
       <button data-app="tasks" disabled>Task list</button>
       <button data-app="light" disabled>Reading lamp</button>
-      <button id="canvas" aria-pressed="false" disabled>Canvas</button>
+      <button id="canvas" aria-pressed="false" title="Toggle the Blood UI preview" disabled>Blood UI</button>
     </nav>
+    <div id="renderer-note" class="note" role="status" hidden>Using HTML controls. Build the Blood UI scene and reload to enable the canvas.</div>
     <div id="preview"><canvas hidden aria-hidden="true"></canvas><section aria-label="Running application"></section></div>
     <footer><a target="_blank" rel="noopener"></a><button id="reset" disabled>↺ Reset</button></footer>
   </article>
