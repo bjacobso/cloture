@@ -14,7 +14,7 @@
 | RQ4 · Is the specification sufficient? | Someone holding only `SPEC.md` can build an implementation that passes. | EV, SPEC |
 | RQ5 · Is it enough for a real program? | A complete application of about 1,000 lines can be written in Forma, with every missing capability supplied by a library or by a primitive whose need is shown. | APP |
 
-**Where we are.** The five live development milestones passed on 2026-12-24 (`8efb7ba` to `b7f7cc0`); see [Completed](#completed). They work on hand-written cases and narrow inputs. The next batch replaces hand-written confidence with generated evidence, writes the core down, and widens live editing past its current limits.
+**Where we are.** The five live development milestones and the first batch of experiments are complete. The [expense desk](#next-mission--a-real-program) tests RQ5: how much of a real application can we express in Forma, and what must the language supply?
 
 ## The loop
 
@@ -96,7 +96,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | --- | --- | --- | ---: | ---: | --- |
 | | | | | | |
 
-**Items in order.** Starting point: the commit that adds this section.
+**Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
 - [ ] **APP-1. Journeys before code.** Write `examples/expenses/README.md` describing the scenario, and `examples/expenses/journeys.lisp` holding at least 16 cases as data: inputs, expected decision, expected reasons. Cover an approved line, each kind of rejection, a missing receipt, a missing fact as distinct from a failing one, a line exactly on a limit, a manager chain of two, a foreign-looking malformed line and an empty batch. **Accept:** the journeys load and check as data, and a runner reports all of them as unimplemented rather than failing to start.
 
@@ -218,6 +218,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
+| Expense desk · RQ5 | Baseline `3308559`: 24 primitives, 217 library lines | Start with executable examples of the policy outcomes (APP-1) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
