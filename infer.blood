@@ -15,6 +15,7 @@ priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: s
         return arrow([atom("Int"), atom("Int")], atom("Bool"))
     }
     if op is .Negate { return arrow([atom("Bool")], atom("Bool")) }
+    if op is .TextChars { return arrow([atom("String")], vector_of(atom("String"))) }
     if op is .Root { return arrow([atom("Float")], atom("Float")) }
     let a = fresh(mut solver)
     let b = fresh(mut solver)

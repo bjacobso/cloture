@@ -313,6 +313,21 @@ priv fn collection_runtime() -> str {
         if v is .Text(s) { append(mut text, mut budget, at, s)? }
         else { display(mut text, mut budget, cancel, at, v)? }
     }
+    priv fn text_chars(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
+        let .Text(s) = item else { fail Problem { message: "$$at: text-chars expects a string" } }
+        let out: Vec<Item> = []
+        let start: u64 = 0
+        while start < s.len() {
+            visit(mut budget, cancel, at)?
+            let end = start + 1
+            while end < s.len() && s.byte(end) >= 128 && s.byte(end) < 192 { end += 1 }
+            scratch(mut budget, at, 32, "text-chars")?
+            reserve(mut budget, at, 32 + (end - start))?
+            out.push(.Text(s[start..end].clone()))
+            start = end
+        }
+        .Vector(out)
+    }
     priv fn join_items(mut budget: Budget, cancel: Atomic<bool>, at: str, a: Item, b: Item) -> Item fails { Problem } {
         let writer = ItemWriter { internal: true }
         string_part(mut writer, mut budget, cancel, at, a)?

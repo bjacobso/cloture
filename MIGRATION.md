@@ -29,6 +29,11 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2a. `text-chars` splits strings into Unicode scalars.
+`node scripts/gate.mjs --full` passed 128 Blood tests, 213 fixtures on
+native, Wasm, Python and isolated Python, 62 core checks and direct and
+indirect standalone calls. [Text finding](findings/0011-text.md).
+
 2026-12-24 · APP-1. `node examples/expenses/run.mjs` checks and exports
 20 journeys through `forma-data/v1`. Each reports `unimplemented`.
 The examples reuse `preludes/journeys.lisp`; no domain behavior lives

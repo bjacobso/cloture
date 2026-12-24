@@ -25,5 +25,6 @@ if (import.meta.main) {
      (reduce + 0 [4 5]) (reduce - 9 [3])])`;
   assert.equal(compiled(source),"[2 7 42 3 9 6]");
   assert.equal(compiled(readFileSync("examples/aot-effects.lisp","utf8")),"42");
+  assert.equal(compiled('(let [f text-chars] [(f "") (text-chars "é🙂")])'),'[[] ["é" "🙂"]]');
   console.log("Primitive slots, shadowing, effect recovery and providers passed");
 }

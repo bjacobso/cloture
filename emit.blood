@@ -309,12 +309,13 @@ priv fn transform_op(op: Direct) -> bool {
 
 priv fn collection_op(op: Direct) -> bool {
     op is .Default || op is .Negate || op is .Get || op is .Assoc || op is .Head || op is .Index ||
-        op is .Count || op is .Reverse || op is .Append || op is .Concat || op is .Stringify
+        op is .Count || op is .Reverse || op is .Append || op is .Concat || op is .Stringify || op is .TextChars
 }
 
 priv fn emit_operation(direct: Direct, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
     let prefix = "{ "
     if collection_op(direct) {
+        if direct is .TextChars { return "text_chars(mut budget, cancel, $site, ${args[0]})?" }
         if direct is .Stringify { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
         if direct is .Default { return "nullable_or(mut budget, $site, ${args[0]}, ${args[1]})?" }
         if direct is .Head { return "index_item(mut budget, $site, ${args[0]}, 0)?" }

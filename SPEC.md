@@ -98,6 +98,14 @@ Comparing user-defined functions returns `false`, even for two references to the
 
 All elements of `[e ...]` must unify with a single element type. An empty vector has a fresh element type. `nth` uses a zero-based index and produces `run/bounds` at the call for an invalid index. `count` returns an `Int`. `map` applies a function to each element in order. `filter` retains elements for which its callback returns `true`. `(reduce f seed xs)` calls `f` with accumulator then element, left to right, and returns `seed` for an empty vector.
 
+`text-chars` has type `(-> String (Vector String))`. It returns one
+single-scalar string per Unicode scalar value, in order, without
+normalization. Empty input yields `[]`. For example, `é` is one scalar
+while `e` followed by U+0301 is two. Supplementary characters occupy
+one position each. Positions in the result are zero-based; `nth` at a
+negative position or at or beyond the scalar count raises `run/bounds`.
+Source diagnostic columns retain their existing units.
+
 ## 4. Types and declarations
 
 ### T1 · Inference and function types
