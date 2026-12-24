@@ -101,6 +101,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Policy and reporting lines | Typed declarations and cross-references | `org.lisp`, `expenses.lisp` | 0 | 64 library, 14 app | A typed form checks one declaration. A template inspects inline siblings; expansion cannot read a runtime org binding. `syntax-token` needs a wrapper to pass to `map`. |
 | Compiling money and decisions | Existing N1 `quot` rejected by standalone emitter | Compiler | 4 | 0 | `./forma emit-blood examples/expenses/summary.lisp` stopped at `money.lisp:49:13` even though `percent` was unused. No new primitive. |
 | Import | Quoted fields and located row errors | `delimited.lisp` | 0 | 60 library, 31 app | Single-line fields, one-based scalar columns |
+| Desk restart | Arbitrary checked models and imported modules | Web workspace | 0 | 17 app | `ui-accept` checks the model; grants never persist |
 
 **Items in order.** The mission text first landed with EV-8 in `3308559`. Measure the application, libraries and changes to Blood separately against that baseline. Count source lines with `wc -l` and report tests separately.
 
@@ -122,7 +123,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-7. Import with located errors.** `node bench/expense-import.mjs` verified 32 records and eight located failures in [40 data rows](examples/expenses/sample.txt) on native and Wasm, plus blank lines, CRLF and semicolons.
 
-- [ ] **LIVE-11. Workspaces for any data-only model.** As specified under [Later](#live--live-forma-development). Done here because APP-8 needs it. **Accept:** as written there, plus the expense desk model saves and restores with no host code specific to it.
+- [x] **LIVE-11. Workspaces for any data-only model.** `node experiments/web/data-workspaces.mjs` checks the imported batch and lending model across process restarts.
 
 - [ ] **APP-8. The review desk.** A model-view-update application over the shared UI library: import a batch, list the queue with decision and reasons, search by text, filter by status and category, select a line, approve or reject with a note, and show totals by category and by approver. **Accept:** the same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process; the UI library gains only widgets a second application could use, each listed in the gap ledger.
 
@@ -184,7 +185,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 
 ### LIVE · Live Forma development
 
-- [ ] **LIVE-11. Workspaces for any data-only model.** Workspace v1 is a profile for the task and lamp models. Derive the snapshot contract from the application's checked model type so a new application needs no host code. Specify how host grants are requested again after restore. **Accept:** the lending example saves and restores with no change to `live.mjs`, and a model containing a function or handle is rejected when saving, with the offending field named.
+- [x] **LIVE-11. Workspaces for any data-only model.** [Checked snapshot contract and grant renewal](experiments/web/README.md). Lending and desk models restore without host branches. Functions and handles fail with field paths.
 - [ ] **LIVE-12. Exploration as a library.** The lending comparison enumerates 42 hand-listed accounts for one rule. Write a Forma library that takes two revisions of a decision function and a description of finite input bounds, enumerates the inputs, and returns the changed cases with a minimal one first. **Accept:** `examples/lending-explore.lisp` shrinks to a call into the library with the same 3 of 42 result; a second domain uses it unchanged; the report always states its bounds and never claims equivalence beyond them.
 - [ ] **LIVE-13. Canvas layout.** The canvas scene is fixed-size and rebuilds per view. Add scrolling and a responsive width, and expose roles and labels so a screen reader can operate the task list. **Accept:** `verify-canvas.mjs` covers a list longer than the viewport and two widths, plus an accessibility-tree check; note what was not tested with a real screen reader.
 - [ ] **LIVE-8. Debugger.** Inspect suspended evaluations and local bindings. **Accept:** stop inside a nested call in the task list, read two locals, resume, and get the same result as an uninterrupted run on native and Wasm.
@@ -229,7 +230,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21/21 journeys on three targets, 32 records and 8 import errors; 25 primitives, 588 library lines | General workspaces (LIVE-11) |
+| Expense desk · RQ5 | 21/21 journeys, imported batch restored in a fresh process; 25 primitives, 588 library lines | Review desk (APP-8) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
@@ -237,7 +238,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7); typeclasses: 10,000 (3,334 T5, 3,333 each T6 and T9); template macros: 10,000 L2; local actions: 10,000 (5,000 each E1 and E2) | More varied declarations and host interactions |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
-| Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
+| Workspace migration | Live and saved task upgrades; fresh Wasm lending and expense workspaces, field-path rejection and typed scalar round trips | Session data only; identical dependencies; host grants requested again |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 213/213 across 27 rules. A1: 108 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |

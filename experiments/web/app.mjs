@@ -1,5 +1,5 @@
 import {Workspace} from "./live.mjs";
-import {createSession} from "./session.mjs";
+import {createSession} from "../../wasm/session.mjs";
 
 const panel = document.querySelector("section");
 const byId = id => document.getElementById(id);

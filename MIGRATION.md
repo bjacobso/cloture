@@ -29,6 +29,20 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-11. `node experiments/web/data-workspaces.mjs`
+restored lending and the 32-record desk in new processes with matching
+views and next events. The checked `ui-accept` contract replaces model
+allowlists. Functions and handles fail at `model.batch.records[0].project`.
+The v3 codec preserves big integers, keywords and boxed floats. Only
+session-bridge data is supported. The host must obtain new grants.
+`wc -l examples/expenses/desk.lisp examples/lending-ui.lisp
+experiments/web/{model,data-workspaces}.mjs` gives 17 app, 11 example,
+57 host codec and 67 test lines. No Blood or prelude changes. Before and
+after `node scripts/gate.mjs` passed (213 per target). Also passed:
+`node experiments/web/verify.mjs`, `node experiments/web/snapshots.mjs`,
+`node bench/revision-memory.mjs 60`, `node bench/sessions.mjs`,
+`python3 bench/native.py`, `node bench/lending.mjs`, `node bench/expenses.mjs`.
+
 2026-12-24 · APP-7. `node bench/expense-import.mjs` verified identical
 32 records and eight errors on native and Wasm. Header plus 40 data rows;
 blank lines, escaped quotes, CRLF, Unicode positions and a second separator

@@ -6,6 +6,8 @@ const routes = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
   ["/live.mjs", ["live.mjs", "text/javascript"]],
+  ["/model.mjs", ["model.mjs", "text/javascript"]],
+  ["/wasm/session.mjs", ["../../wasm/session.mjs", "text/javascript"]],
   ["/canvas.mjs", ["canvas.mjs", "text/javascript"]],
   ["/scene/surface.wasm", ["../../build/scene/surface.wasm", "application/wasm"]],
   ...["window","render","abi","trap"].map(name =>

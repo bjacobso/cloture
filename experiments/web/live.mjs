@@ -1,3 +1,5 @@
+import {packModel, unpackModel} from "./model.mjs";
+
 const contract = `
 (define ui-accept [m] (if true m (init)))
 (signature ui-check (-> Event View))
@@ -17,7 +19,7 @@ const library = `(import "./preludes/sequence.lisp" :as seq)
 (define frequencies-by seq/frequencies-by)
 (define group-by seq/group-by)`;
 
-export function uiProject(name, source, prelude, sequence="", textLibrary="") {
+export function uiProject(name, source, prelude, sequence="", textLibrary="", modules=[]) {
   const files = [
     {path:"/ui.lisp", source:prelude},
     {path:`/${name}.lisp`, source},
@@ -34,6 +36,7 @@ export function uiProject(name, source, prelude, sequence="", textLibrary="") {
     files.push({path:"/preludes/sequence.lisp", source:sequence}, {path:"/library.lisp", source:library});
     preludes.unshift("/library.lisp");
   }
+  files.push(...modules);
   return {format:"forma-source/v1", entry:"/contract.lisp", preludes, files};
 }
 
@@ -48,20 +51,6 @@ function fields(record, names) {
     Object.keys(record).length === names.length && names.every(k => Object.hasOwn(record,k));
 }
 
-// This is the expanded type returned by inspecting the original task init.
-// Only this known type can enter the generated contract.
-const oldTasks = "{:query String :selected String :tasks (Vector {:id String :title String :done Bool})}";
-function checkModel(name, model, extended=false) {
-  if (name === "light" && typeof model === "boolean") return;
-  const keys = ["query","selected","tasks"];
-  if (extended && typeof model?.showDone === "boolean") keys.push("showDone");
-  if (name === "tasks" && fields(model, keys) &&
-      typeof model.query === "string" && typeof model.selected === "string" &&
-      Array.isArray(model.tasks) && model.tasks.every(t =>
-        fields(t, ["id","title","done"]) && typeof t.id === "string" &&
-        typeof t.done === "boolean" && typeof t.title === "string")) return;
-  throw new Error("Unsupported workspace model");
-}
 function slice(bytes, start, end) {
   return text.decode(bytes.subarray(start,end));
 }
@@ -83,57 +72,69 @@ function view(session, model) {
 
 // Keep source revisions and one session with the active module graph.
 export class Workspace {
-  constructor(openSession, prelude, name, sequence="", textLibrary="") {
+  constructor(openSession, prelude, name, sequence="", textLibrary="", modules=[]) {
     Object.assign(this, {openSession, prelude, name, revisions:[], transitions:[], index:-1, log:[]});
     this.sequence = sequence;
     this.textLibrary = textLibrary;
+    this.modules = modules;
   }
   get source() { return this.revisions[this.index]; }
 
+  project(source) {
+    return uiProject(this.name, source, this.prelude, this.sequence, this.textLibrary, this.modules);
+  }
+
   dependencies() {
-    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence, this.textLibrary)));
+    return digest(JSON.stringify(this.project("")));
   }
 
   async snapshot() {
     const {name, index, model} = this;
     const revisions = [...this.revisions];
-    const extended = this.transitions.some(Boolean) || Object.hasOwn(model,"showDone");
-    checkModel(name, model, extended);
-    const history = extended ? {transitions:structuredClone(this.transitions)} : {};
-    const payload = JSON.stringify({name, revisions, index, model, ...history, dependencies:await this.dependencies()});
+    if (!this.session) throw new Error("No checked workspace");
+    const extended = this.transitions.some(Boolean);
+    const history = extended ? {transitions:this.transitions} : {};
+    const packed = packModel({model,...history});
+    // ui-accept unifies its argument with the checked result of (init).
+    this.session.call("ui-accept",[model]);
+    const format = packed.typed ? "forma-workspace/v3" : extended ? "forma-workspace/v2" : "forma-workspace/v1";
+    const payload = JSON.stringify({name, revisions, index, ...packed.value, dependencies:await this.dependencies()});
     if (utf8.encode(payload).length > 4 * 1024 * 1024) throw new Error("Workspace too large");
-    return JSON.stringify({format:extended ? "forma-workspace/v2" : "forma-workspace/v1", payload, sha256:await digest(payload)});
+    return JSON.stringify({format, payload, sha256:await digest(payload)});
   }
 
   async restore(saved, {upgrade} = {}) {
     if (typeof saved !== "string" || saved.length > 8 * 1024 * 1024) throw new Error("Invalid workspace");
     const envelope = JSON.parse(saved);
+    const typed = envelope?.format === "forma-workspace/v3";
     const extended = envelope?.format === "forma-workspace/v2";
-    if (!fields(envelope, ["format","payload","sha256"]) || (!extended && envelope.format !== "forma-workspace/v1") ||
+    if (!fields(envelope, ["format","payload","sha256"]) || (!typed && !extended && envelope.format !== "forma-workspace/v1") ||
         typeof envelope.payload !== "string" || utf8.encode(envelope.payload).length > 4 * 1024 * 1024 ||
         await digest(envelope.payload) !== envelope.sha256) throw new Error("Invalid workspace");
     const data = JSON.parse(envelope.payload);
-    const keys = ["name","revisions","index","model","dependencies"];
+    const keys = ["name","revisions","index","dependencies",typed ? "data" : "model"];
     if (extended) keys.push("transitions");
     if (!fields(data, keys) ||
         data.name !== this.name || data.dependencies !== await this.dependencies() ||
         !Array.isArray(data.revisions) || data.revisions.length > 30 ||
         !data.revisions.every(s => typeof s === "string") || !Number.isInteger(data.index) ||
         data.index < 0 || data.index >= data.revisions.length) throw new Error("Incompatible workspace");
-    checkModel(this.name, data.model, extended);
-    if (extended) {
-      if (this.name !== "tasks" || !Array.isArray(data.transitions) ||
+    if (typed) {
+      const decoded = unpackModel(data.data);
+      if (!fields(decoded,["model"]) && !fields(decoded,["model","transitions"]))
+        throw new Error("Invalid workspace data");
+      Object.assign(data,decoded);
+    }
+    if (Object.hasOwn(data,"transitions")) {
+      if (!Array.isArray(data.transitions) ||
           data.transitions.length !== data.revisions.length || data.transitions[0] !== null)
         throw new Error("Invalid migration history");
       for (const edge of data.transitions) {
         if (edge === null) continue;
-        if (!fields(edge,["before","after"]) || typeof edge.after?.showDone !== "boolean")
-          throw new Error("Invalid migration");
-        checkModel(this.name,edge.before);
-        checkModel(this.name,edge.after,true);
+        if (!fields(edge,["before","after"])) throw new Error("Invalid migration");
       }
     }
-    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.textLibrary);
+    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.textLibrary, this.modules);
     staged.revisions = data.revisions;
     staged.transitions = data.transitions ?? data.revisions.map(() => null);
     staged.model = data.model;
@@ -150,7 +151,7 @@ export class Workspace {
   }
 
   load(session, source) {
-    session.project(uiProject(this.name, source, this.prelude, this.sequence, this.textLibrary));
+    session.project(this.project(source));
   }
 
   async apply(source, {reset=false, index, retain=false, migrate=false} = {}) {
@@ -158,24 +159,22 @@ export class Workspace {
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       let model, rows;
-      const bundle = uiProject(this.name,source,this.prelude,this.sequence,this.textLibrary);
+      const bundle = this.project(source);
       const previous = this.model;
       const edge = index === undefined || retain ? null : this.transitions[Math.max(index,this.index)];
       if (migrate) {
-        if (reset || index !== undefined || this.name !== "tasks" || !this.session ||
-            this.session.inspect("migration","(init)") !== oldTasks)
-          throw new Error("Migration requires the original task model");
-        checkModel(this.name,previous);
+        if (reset || index !== undefined || !this.session)
+          throw new Error("Migration requires an active model");
+        const previousType = this.session.inspect("migration","(init)");
+        this.session.call("ui-accept",[previous]);
         bundle.files.find(f => f.path === bundle.entry).source += `
-(signature ui-migrate (-> ${oldTasks} Model))
+(signature ui-migrate (-> ${previousType} Model))
 (define ui-migrate [old] (migrate old))`;
       }
       const report = candidate.reviseProject(bundle, call => {
         const initial = call("init");
         if (migrate) {
           model = call("ui-accept",[call("ui-migrate",[previous])]);
-          checkModel(this.name,model,true);
-          if (typeof model.showDone !== "boolean") throw new Error("Migration requires showDone");
         } else {
           const input = edge ? (index < this.index ? edge.before : edge.after) : previous;
           model = reset || (!this.session && !retain) ? initial : call("ui-accept", [input]);
