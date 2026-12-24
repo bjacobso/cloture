@@ -29,6 +29,11 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-2. `node bench/revise-fuzz.mjs --seed 1 --count 1000`
+matched clean sessions for 4,203 accepted edits and 797 rejections on
+both targets. No divergence required a fixture. The full gate samples
+20 sequences. See [reuse by edit and sampling limits](findings/0002-generated-revisions.md).
+
 2026-12-24 · LIVE-9g. `node scripts/gate.mjs --full` covers imported
 function edits, rejected caller types and changed imports on native and
 Wasm. `node experiments/web/verify.mjs` changes the task heading and
