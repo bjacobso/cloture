@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-1b.1. `node scripts/gate.mjs` passed 218/218
+fixtures on native, Wasm and Python, including five new D2 cases.
+`node bench/independent.mjs` passed all 218 after relocation.
+`node bench/core-export.mjs` validated 114 successful fixture graphs;
+`node backends/effect/verify.mjs` passed 45 goldens. `scalar-code`
+and `scalar-text` use out-of-domain sentinels (−1 and empty string).
+They preserve NUL, reject surrogate code points and do no normalization.
+The ledger records why a table of scalar literals is impractical.
+`node bench/standalone.mjs` passed, including first-class scalar calls.
+`node bench/targets.mjs --programs-only` matched 128/132 Blood, 88/132
+Effect and 87 on both, including all three new successful cases. Both
+planted mutations were detected.
+
 2026-12-24 · DATA-1a. `./forma run examples/json-paths.lisp` passed
 seven path checks. `node bench/blood-library.mjs` passed eight tests;
 `node backends/effect/verify.mjs` checked and ran the recursive library

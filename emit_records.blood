@@ -313,6 +313,19 @@ priv fn collection_runtime() -> str {
         if v is .Text(s) { append(mut text, mut budget, at, s)? }
         else { display(mut text, mut budget, cancel, at, v)? }
     }
+    priv fn scalar_code(at: str, item: Item) -> Item fails { Problem } {
+        let .Text(s) = item else { fail Problem { message: "$$at: scalar-code expects a string" } }
+        if s.is_empty() || s.len() > 4 { return .Int(-1) }
+        let code = std.text.scalar_at(s, 0)
+        if std.text.from_scalar(code).len() != s.len() { return .Int(-1) }
+        .Int(code.to_i64())
+    }
+    priv fn scalar_text(mut budget: Budget, at: str, n: i64) -> Item fails { Problem } {
+        if n < 0 || n > 1114111 || (n >= 55296 && n <= 57343) { return .Text("") }
+        let s = std.text.from_scalar(n.to_u32())
+        reserve(mut budget, at, s.len())?
+        .Text(s)
+    }
     priv fn text_chars(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
         let .Text(s) = item else { fail Problem { message: "$$at: text-chars expects a string" } }
         let out: Vec<Item> = []

@@ -95,7 +95,7 @@ structural checks do not repeat type checking.
 `Lookup` without a binding can denote `+`, `-`, `*`, `quot`, `=`, `<`,
 `<=`, `>`, `>=`, `not`, `sqrt`, `get`, `assoc`, `first`, `nth`, `count`,
 `reverse`, `conj`, `concat`, `map`, `filter`, `reduce`, `nullable-or`,
-`str`, `text-chars`, `Some` or `None`. A field projection becomes a `get`
+`str`, `text-chars`, `scalar-code`, `scalar-text`, `Some` or `None`. A field projection becomes a `get`
 call with a keyword. Optional construction wraps supplied fields listed in
 `optional` in `Some` and inserts `None` for missing ones.
 

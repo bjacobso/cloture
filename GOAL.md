@@ -109,7 +109,9 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - [ ] **DATA-1. JSON as a value.** `preludes/json.lisp`: a `Json` tagged type, a parser with located errors, a printer, a canonical printer with sorted keys in compact and indented forms, and lookup and update by path. **Accept:** round trips over a seeded corpus including deep nesting, escapes, large integers and non-ASCII text; canonical output is byte-identical on the interpreter and both targets; malformed input yields an error value with line and column.
 
   - [x] DATA-1a. `./forma run examples/json-paths.lisp` passed seven checks. Blood and strict Effect hosts exercised recursive values, lookup and immutable replacement.
-  - [ ] DATA-1b. Located parser and printer, scalar escapes and key ordering.
+  - [x] DATA-1b.1. Unicode scalar conversion passed five D2 fixtures and both compiled targets.
+  - [ ] DATA-1b.2. Ordinary and canonical printers, scalar escapes and key ordering.
+  - [ ] DATA-1b.3. Located parser, including escaped surrogate pairs.
   - [ ] DATA-1c. Seeded round trips and canonical byte agreement across all three targets.
 
 - [ ] **DATA-2. Digests. Finding.** Programs that package data need SHA-256. Try it as a Forma library first, adding only the integer primitives it needs, and measure it on 1 KiB, 1 MiB and 16 MiB inputs. Then decide between the library and a `sha256` primitive, with the gap ledger row. **Accept:** the standard test vectors pass on the interpreter and both targets; the note gives the cost of each choice.
@@ -142,6 +144,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | APP-4 | Render and validate submissions | Money and Gregorian date libraries | 0 | 105 | Checked cents, ISO weekdays, explicit epoch |
 | APP-3 | Count and rank reasons by computed key | Dictionary, set and stable sort libraries | 0 | 61 | [Vector costs](findings/0013-keyed-collections.md); added lines include sequence helpers |
 | APP-2, APP-7 | Inspect a submitted string | `text-chars` | 36 | 0 | `first`, `nth` and `count` reject strings; `str` only concatenates. Added lines include the standalone runtime. |
+| DATA-1 | Decode `\u` escapes and compare arbitrary Unicode keys | `scalar-code`, `scalar-text` | 37 | 0 | Splitting, testing equality and joining cannot construct an unseen scalar. A lookup table would need 1,112,064 scalar entries, exceeding the default step budget just to traverse. |
 | APP-2, APP-4, APP-7 | Search, split and parse text | `preludes/text.lisp` | 0 | 105 | Twelve operations; [contracts and budget measurements](findings/0011-text.md). |
 
 **Items in order.** Starting point: the commit that adds this section.
@@ -231,6 +234,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-24 (`b7f7cc0`) | 13,308 | 217 | 21 | 24 |
 | 2026-12-24 (MIN-1, [retained](findings/0003-vector-library.md)) | 13,655 | 217 | 21 | 24 |
 | 2026-12-24 (APP-2a, Unicode scalars) | 13,840 | 217 | 21 | 25 |
+| 2026-12-24 (DATA-1b.1, scalar codes) | 14,333 | 660 | 21 | 27 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
@@ -289,7 +293,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 111 fixture values and 10,000 generated programs; six Blood libraries passed eight host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 84/129 programs matched on both targets | Both targets support JSON paths. Effect supports lending; dictionary, text, days and money remain unsupported |
+| Two targets | Source-free evaluation matched 114 fixture values and previously 10,000 generated programs; six Blood libraries passed eight host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 87/132 programs matched on both targets | Both targets support JSON paths. Effect supports lending; dictionary, text, days and money remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
@@ -299,7 +303,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks and 34 text checks; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
-| V2 language draft | Native, Wasm, Python and relocated Python passed 213/213 across 27 rules. A1: 108 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
+| V2 language draft | Native, Wasm, Python and relocated Python passed 218/218 across 27 rules. A1: 111 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |

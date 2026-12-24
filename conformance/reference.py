@@ -372,6 +372,7 @@ def primitives():
                   "nth": arrow(vector(a), "Int", a), "first": arrow(vector(a), a),
                   "reverse": arrow(vector(a), vector(a)),
                   "text-chars": arrow("String", vector("String")),
+                  "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
                   "syntax-error": arrow("Tree", "String", a),
@@ -976,6 +977,11 @@ def apply(f, args, site):
         return args[0][::-1]
     if f == "text-chars":
         return list(args[0])
+    if f == "scalar-code":
+        return ord(args[0]) if len(args[0]) == 1 else -1
+    if f == "scalar-text":
+        n = args[0]
+        return chr(n) if 0 <= n <= 0x10ffff and not 0xd800 <= n <= 0xdfff else ""
     if f == "str":
         return "".join(x if isinstance(x, str) else display(x) for x in args)
     if f == "nullable-or":

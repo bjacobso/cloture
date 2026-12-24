@@ -138,6 +138,8 @@ function primitives() {
   add("reduce",arrow(arrow(a,b,a),a,vector(b),a));
   add("str",arrow(a,b,"String"));
   add("text-chars",arrow("String",vector("String")));
+  add("scalar-code",arrow("String","Int"));
+  add("scalar-text",arrow("Int","String"));
   add("nullable-or",arrow(["Nullable",a],a,a));
   add("Some",arrow(a,["Optional",a]));
   add("None",["Optional",a]);
@@ -366,6 +368,8 @@ function primitive(name,[x,y,z]) {
     case "conj": return [...x,y];
     case "reverse": return x.toReversed();
     case "text-chars": return Array.from(x);
+    case "scalar-code": return Array.from(x).length===1?BigInt(x.codePointAt(0)):-1n;
+    case "scalar-text": return x<0n||x>1114111n||x>=55296n&&x<=57343n?"":String.fromCodePoint(Number(x));
     case "concat": return x.concat(y);
     case "nullable-or": return x??y;
     case "str": return [x,y].map(v=>typeof v==="string"?v:show(v)).join("");

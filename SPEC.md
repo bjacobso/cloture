@@ -106,6 +106,13 @@ one position each. Positions in the result are zero-based; `nth` at a
 negative position or at or beyond the scalar count raises `run/bounds`.
 Source diagnostic columns retain their existing units.
 
+`scalar-code : (-> String Int)` returns the Unicode scalar value of a
+single-scalar string. Empty input or multiple scalars return `-1`.
+`scalar-text : (-> Int String)` returns the corresponding one-scalar
+string for 0 through 0x10FFFF except 0xD800 through 0xDFFF. All other
+integers return `""`. Neither operation normalizes text. In particular
+U+0000 round-trips and a combining sequence can contain several scalars.
+
 ## 4. Types and declarations
 
 ### T1 · Inference and function types

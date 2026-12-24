@@ -188,6 +188,9 @@ export function generate(doc:Document):string{
         return key==="get"?`(${x})[${field}]`:`({ ...${x}, ${field}: ${z} })`;
       }
       case "text-chars":return `Array.from(${x})`;
+      case "scalar-code":case "scalar-text":
+        helpers.add(key);
+        return `${key==="scalar-code"?"scalarCode":"scalarText"}(${x})`;
       case "nth":case "first":
         helpers.add("nth");
         return `nth(${x}, ${key==="first"?"0n":y})`;
@@ -214,6 +217,10 @@ export function generate(doc:Document):string{
           return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
         }
         if(n.text==="text-chars") return "((text: string) => Array.from(text))";
+        if(n.text==="scalar-code"||n.text==="scalar-text"){
+          helpers.add(n.text);
+          return n.text==="scalar-code"?"scalarCode":"scalarText";
+        }
         if(n.text==="None") return "Option.none()";
         return reject(n,n.text);
       case "Vector":return `[${xs.map(expr).join(", ")}]`;
@@ -277,6 +284,13 @@ export function generate(doc:Document):string{
     });
     declarations.push(`export const ${family}Schema: Schema.Schema<${family}> = Schema.Union([${members.join(", ")}]);`);
   }
+  if(helpers.has("scalar-code")) declarations.push(`function scalarCode(s: string): bigint {
+    const n = s.codePointAt(0);
+    return n === undefined || (n >= 55296 && n <= 57343) || s.length !== (n > 65535 ? 2 : 1) ? -1n : BigInt(n);
+  }`);
+  if(helpers.has("scalar-text")) declarations.push(`function scalarText(n: bigint): string {
+    return n < 0n || n > 1114111n || (n >= 55296n && n <= 57343n) ? "" : String.fromCodePoint(Number(n));
+  }`);
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
   return imports.length?`import { ${imports.join(", ")} } from "effect";\n${body}`:body;

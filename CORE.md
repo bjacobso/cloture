@@ -291,5 +291,7 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | `concat` | (V a,V a) → V a | concatenate |
 | `str` | (a,b) → String | concatenate displays |
 | `text-chars` | String → Vector String | Unicode scalars in input order |
+| `scalar-code` | String → Int | One scalar's code, or −1 |
+| `scalar-text` | Int → String | One scalar, or empty for an invalid code |
 | `sqrt` | (Float) → Float | extension |
 | `nullable-or` | (Nullable a,a) → a | T3 |
