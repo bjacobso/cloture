@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-5. `node bench/soundness.mjs --seed 1 --count 10000`
+compared 30,000 inputs across native, Wasm and Python. All mutations
+were rejected and all runtime failures matched N1 or D2. An initial test
+could select an omitted operand; the driver now verifies each source
+changes. See [method and limits](findings/0008-checked-failures.md).
+
 2026-12-24 · EV-3. `node conformance/run.mjs --coverage` enumerates
 27 rules from the spec and counts 192 distinct fixtures. Each rule has
 at least three ordinary successes and two rejections or erasure boundaries.

@@ -22,6 +22,17 @@ the same disagreeing targets. It reports a local minimum. The test counts
 parenthesized forms, including nested calls. A real disagreement exits
 nonzero and prints the reduced source and observations for review.
 
+## Checked failures
+
+`node bench/soundness.mjs --seed 1 --count 10000` generates three inputs
+per sample: an EV-4 program, a mutation of an Int operand present in its
+source, and a checked program with an intentional runtime error. It compares
+native, Wasm and reference Python outcomes. Mutants may be rejected or
+run safely. Only overflow, division by zero and vector bounds are admitted
+as runtime errors. The native adapter distinguishes inspection from
+execution failures, and transport failures abort the batch. A disagreement
+prints the seed, sample number, source and observations.
+
 # Interpreter baseline · 2026-12-22
 
 Can we keep interactive evaluation fast as we port the checker? This measures **source to printed value**, using fresh bindings on every call. Neither path requests static type checking. V1 is Forma's TypeScript `Engine.evaluate` using Effect, not code generated for an Effect application. V2 is the Blood interpreter compiled to WebAssembly, not Lisp compiled to WebAssembly.
