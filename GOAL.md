@@ -69,7 +69,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **CORE-1. Write `CORE.md`.** [Grammar, typing, evaluation and implementation inventory](CORE.md) for B1–2, N1, D1–2 and T1–2. `node bench/core-inventory.mjs` checks the expression and primitive lists and [baseline counts](#min--minimality-experiments).
 
-- [ ] **MIN-1. `map`, `filter`, `reduce` as a library. Finding.** Define them in Forma over `count`, `nth` and `conj` and run the D2 fixtures against the library versions. Report Blood lines removable, Forma lines added, the change in `node bench/compare.mjs` and in logical budget, and whether diagnostics still point at the author's source. **Accept:** the note states whether these can leave the core and at what cost; if they can, the Blood versions are removed and all three implementations still pass.
+- [x] **MIN-1. `map`, `filter`, `reduce` as a library. Finding.** [Keep the primitives](findings/0003-vector-library.md). All D2 fixtures passed with Forma definitions on all three targets. D1 equality changed and a 512-element map exhausted the default memory budget.
 
 - [ ] **LIVE-5. When the model's type changes. Finding.** Workspace v1 covers the task and lamp models and rejects a snapshot whose dependencies differ. A revision that changes the model's type can only be rejected or reset. Add an explicit migration function, checked from the old model type to the new one, applied inside the revision transaction and when restoring an older snapshot. Undo restores the old model. **Accept:** the task list survives adding a required field, live and across a save and restore into fresh Wasm; a migration that does not check is rejected and leaves the session untouched; the note compares the design with dynamic software updating, Unison and Erlang code change, with sources looked up.
 
@@ -104,6 +104,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | Date | Blood lines | Forma library lines | Core forms | Primitives |
 | --- | ---: | ---: | ---: | ---: |
 | 2026-12-24 (`b7f7cc0`) | 13,308 | 217 | 21 | 24 |
+| 2026-12-24 (MIN-1, [retained](findings/0003-vector-library.md)) | 13,655 | 217 | 21 | 24 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
@@ -163,7 +164,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names | Prove the pure fragment's properties and measure library alternatives |
+| Core size | [CORE.md](CORE.md): 21 successful expression variants and 24 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
@@ -242,6 +243,8 @@ node bench/fuzz.mjs --seed 1 --count 10000
 node bench/revise-fuzz.mjs --seed 1 --count 1000
 node bench/revision-memory.mjs 10000
 node bench/core-inventory.mjs
+node bench/vector-library.mjs
+node bench/compare.mjs --vector-library
 node conformance/run.mjs
 node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py

@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · MIN-1. `node bench/vector-library.mjs` passed five D2 cases
+and callback locations on all three implementations. D1 equality changed
+for all three closures. `node bench/compare.mjs --vector-library` measured
+123.10 vs 2,447.53 µs on sumSquares. [Costs and counterexample](findings/0003-vector-library.md)
+explain why the 17-line experiment stays under `bench/`. Production
+counts use `wc -l *.blood` and `wc -l preludes/*.lisp`.
+
 2026-12-24 · CORE-1. [Core rules and inventory](CORE.md) cover B1–2,
 N1, D1–2 and T1–2. `node bench/core-inventory.mjs` checks 21 successful
 expression variants and 24 primitive names against Blood. `Invalid` is

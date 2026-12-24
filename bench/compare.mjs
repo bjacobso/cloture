@@ -26,7 +26,21 @@ async function engine(name) {
   };
 }
 
-if (process.argv[2] === "--memory") {
+if (process.argv[2] === "--vector-library") {
+  const run = await engine("wasm");
+  const [,source,expected] = cases.find(([label]) => label === "sumSquares");
+  const programs = [source,readFileSync("bench/vector-library.lisp","utf8")+"\n"+source];
+  const samples = [[],[]];
+  for (let round=0; round<12; round++) {
+    for (const i of round%2 ? [1,0] : [0,1]) {
+      const start = performance.now();
+      for (let j=0; j<100; j++) assert.equal(await run(programs[i]),expected);
+      if (round>=3) samples[i].push((performance.now()-start)*10);
+    }
+  }
+  const [primitive,library] = samples.map(s => s.sort((a,b) => a-b)[4]);
+  console.log("sumSquares µs/call",{primitive,library,ratio:library/primitive});
+} else if (process.argv[2] === "--memory") {
   const run=await engine(process.argv[3]);
   for (let i=0;i<100;i++) for (const [,source,expected] of cases)
     assert.equal(await run(source),expected);
