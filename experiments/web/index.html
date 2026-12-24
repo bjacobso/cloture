@@ -42,6 +42,7 @@
   .columns {display:grid; grid-template-columns:minmax(0,1.55fr) minmax(330px,1fr); gap:20px; align-items:start}
   .stack {display:grid;gap:18px;min-width:0}
   .bar {display:flex;align-items:center;gap:6px;padding:12px 16px;flex-wrap:wrap}
+  .bar[hidden] {display:none}
   .bar b {font-size:14px;margin-right:auto}
   .bar button {padding:8px 10px}
   button:disabled {opacity:.4;cursor:default}
@@ -86,6 +87,7 @@
   </article>
   <article><details open><summary>Live model</summary><pre id="model"></pre></details>
     <div class="bar"><button id="snapshot" disabled>Save workspace</button><button id="resume" disabled>Resume workspace</button></div>
+    <div class="bar" id="migration" hidden><button id="migrate" disabled>Migrate current tasks</button><button id="upgrade" disabled>Resume and migrate saved tasks</button></div>
   </article>
   </div>
   </div>

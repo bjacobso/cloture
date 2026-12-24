@@ -42,10 +42,14 @@ function fields(record, names) {
     Object.keys(record).length === names.length && names.every(k => Object.hasOwn(record,k));
 }
 
-// A deliberately closed profile: only the two demo models can be persisted.
-function checkModel(name, model) {
+// This is the expanded type returned by inspecting the original task init.
+// Only this known type can enter the generated contract.
+const oldTasks = "{:query String :selected String :tasks (Vector {:id String :letters (Vector String) :done Bool})}";
+function checkModel(name, model, extended=false) {
   if (name === "light" && typeof model === "boolean") return;
-  if (name === "tasks" && fields(model, ["query","selected","tasks"]) &&
+  const keys = ["query","selected","tasks"];
+  if (extended && typeof model?.showDone === "boolean") keys.push("showDone");
+  if (name === "tasks" && fields(model, keys) &&
       typeof model.query === "string" && typeof model.selected === "string" &&
       Array.isArray(model.tasks) && model.tasks.every(t =>
         fields(t, ["id","letters","done"]) && typeof t.id === "string" &&
@@ -75,7 +79,7 @@ function view(session, model) {
 // Keep source revisions and one session with the active module graph.
 export class Workspace {
   constructor(openSession, prelude, name, sequence="") {
-    Object.assign(this, {openSession, prelude, name, revisions:[], index:-1, log:[]});
+    Object.assign(this, {openSession, prelude, name, revisions:[], transitions:[], index:-1, log:[]});
     this.sequence = sequence;
   }
   get source() { return this.revisions[this.index]; }
@@ -87,29 +91,53 @@ export class Workspace {
   async snapshot() {
     const {name, index, model} = this;
     const revisions = [...this.revisions];
-    checkModel(name, model);
-    const payload = JSON.stringify({name, revisions, index, model, dependencies:await this.dependencies()});
+    const extended = this.transitions.some(Boolean) || Object.hasOwn(model,"showDone");
+    checkModel(name, model, extended);
+    const history = extended ? {transitions:structuredClone(this.transitions)} : {};
+    const payload = JSON.stringify({name, revisions, index, model, ...history, dependencies:await this.dependencies()});
     if (utf8.encode(payload).length > 4 * 1024 * 1024) throw new Error("Workspace too large");
-    return JSON.stringify({format:"forma-workspace/v1", payload, sha256:await digest(payload)});
+    return JSON.stringify({format:extended ? "forma-workspace/v2" : "forma-workspace/v1", payload, sha256:await digest(payload)});
   }
 
-  async restore(saved) {
+  async restore(saved, {upgrade} = {}) {
     if (typeof saved !== "string" || saved.length > 8 * 1024 * 1024) throw new Error("Invalid workspace");
     const envelope = JSON.parse(saved);
-    if (!fields(envelope, ["format","payload","sha256"]) || envelope.format !== "forma-workspace/v1" ||
+    const extended = envelope?.format === "forma-workspace/v2";
+    if (!fields(envelope, ["format","payload","sha256"]) || (!extended && envelope.format !== "forma-workspace/v1") ||
         typeof envelope.payload !== "string" || utf8.encode(envelope.payload).length > 4 * 1024 * 1024 ||
         await digest(envelope.payload) !== envelope.sha256) throw new Error("Invalid workspace");
     const data = JSON.parse(envelope.payload);
-    if (!fields(data, ["name","revisions","index","model","dependencies"]) ||
+    const keys = ["name","revisions","index","model","dependencies"];
+    if (extended) keys.push("transitions");
+    if (!fields(data, keys) ||
         data.name !== this.name || data.dependencies !== await this.dependencies() ||
         !Array.isArray(data.revisions) || data.revisions.length > 30 ||
         !data.revisions.every(s => typeof s === "string") || !Number.isInteger(data.index) ||
         data.index < 0 || data.index >= data.revisions.length) throw new Error("Incompatible workspace");
-    checkModel(this.name, data.model);
+    checkModel(this.name, data.model, extended);
+    if (extended) {
+      if (this.name !== "tasks" || !Array.isArray(data.transitions) ||
+          data.transitions.length !== data.revisions.length || data.transitions[0] !== null)
+        throw new Error("Invalid migration history");
+      for (const edge of data.transitions) {
+        if (edge === null) continue;
+        if (!fields(edge,["before","after"]) || typeof edge.after?.showDone !== "boolean")
+          throw new Error("Invalid migration");
+        checkModel(this.name,edge.before);
+        checkModel(this.name,edge.after,true);
+      }
+    }
     const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence);
     staged.revisions = data.revisions;
+    staged.transitions = data.transitions ?? data.revisions.map(() => null);
     staged.model = data.model;
-    await staged.apply(data.revisions[data.index], {index:data.index, retain:true});
+    try {
+      await staged.apply(data.revisions[data.index], {index:data.index, retain:true});
+      if (upgrade !== undefined) await staged.apply(upgrade,{migrate:true});
+    } catch (error) {
+      staged.session?.dispose();
+      throw error;
+    }
     const previous = this.session;
     Object.assign(this, staged);
     previous?.dispose();
@@ -119,21 +147,48 @@ export class Workspace {
     session.project(uiProject(this.name, source, this.prelude, this.sequence));
   }
 
-  async apply(source, {reset=false, index, retain=false} = {}) {
+  async apply(source, {reset=false, index, retain=false, migrate=false} = {}) {
     const candidate = this.session ?? await this.openSession();
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       let model, rows;
-      const report = candidate.reviseProject(uiProject(this.name,source,this.prelude,this.sequence), call => {
+      const bundle = uiProject(this.name,source,this.prelude,this.sequence);
+      const previous = this.model;
+      const edge = index === undefined || retain ? null : this.transitions[Math.max(index,this.index)];
+      if (migrate) {
+        if (reset || index !== undefined || this.name !== "tasks" || !this.session ||
+            this.session.inspect("migration","(init)") !== oldTasks)
+          throw new Error("Migration requires the original task model");
+        checkModel(this.name,previous);
+        bundle.files.find(f => f.path === bundle.entry).source += `
+(signature ui-migrate (-> ${oldTasks} Model))
+(define ui-migrate [old] (migrate old))`;
+      }
+      const report = candidate.reviseProject(bundle, call => {
         const initial = call("init");
-        model = reset || (!this.session && !retain) ? initial : call("ui-accept", [this.model]);
+        if (migrate) {
+          model = call("ui-accept",[call("ui-migrate",[previous])]);
+          checkModel(this.name,model,true);
+          if (typeof model.showDone !== "boolean") throw new Error("Migration requires showDone");
+        } else {
+          const input = edge ? (index < this.index ? edge.before : edge.after) : previous;
+          model = reset || (!this.session && !retain) ? initial : call("ui-accept", [input]);
+        }
         rows = view({call}, model);
       });
       Object.assign(this, {session:candidate, model, rows, outline, report});
-      if (index !== undefined) this.index = index;
+      if (index !== undefined) {
+        if (edge) edge[index < this.index ? "after" : "before"] = previous;
+        this.index = index;
+      }
       else if (source !== this.source) {
         this.revisions.splice(this.index + 1, Infinity, source);
-        if (this.revisions.length > 30) this.revisions.shift();
+        this.transitions.splice(this.index + 1, Infinity, migrate ? {before:previous,after:model} : null);
+        if (this.revisions.length > 30) {
+          this.revisions.shift();
+          this.transitions.shift();
+          this.transitions[0] = null;
+        }
         this.index = this.revisions.length - 1;
       }
     } catch (e) {
@@ -143,6 +198,7 @@ export class Workspace {
   }
 
   move(delta) {
+    if (Math.abs(delta) !== 1) throw new RangeError("Move one revision at a time");
     const index = this.index + delta;
     if (!Object.hasOwn(this.revisions, index)) throw new RangeError("No such revision");
     return this.apply(this.revisions[index], {index});

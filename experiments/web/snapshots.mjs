@@ -3,6 +3,7 @@ import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {Workspace} from "./live.mjs";
+import {upgrade} from "./task-upgrade.mjs";
 import {createSession} from "../../wasm/session.mjs";
 
 const read = path => readFileSync(path,"utf8");
@@ -50,6 +51,36 @@ try {
     assert.equal(state(),after);
     await app.move(1);
     assert.equal(app.rows[0].label,"Today   0 / 1 complete");
-    console.log("Fresh process: model, history, rejected snapshots and next event passed");
+    const next = upgrade(app.source);
+    const bad = next.replace(":showDone false",':showDone "no"');
+    const live = state(), active = app.session;
+    await assert.rejects(app.apply(bad,{migrate:true}),/Bool|String/);
+    await assert.rejects(app.restore(saved,{upgrade:bad}),/Bool|String/);
+    await assert.rejects(app.apply(next.replace(":showDone false",":showDone (= (quot 1 0) 1)"),{migrate:true}),
+      /division by zero/);
+    assert.equal(app.session,active);
+    assert.equal(state(),live);
+    const old = app.model;
+    await app.apply(next,{migrate:true});
+    assert.deepEqual(app.model,{...old,showDone:false});
+    await app.move(-1);
+    assert.deepEqual(app.model,old);
+    await app.move(1);
+    assert.deepEqual(app.model,{...old,showDone:false});
+    const fresh = open(), resumed = open();
+    try {
+      const {model,revisions,index} = JSON.parse(JSON.parse(saved).payload);
+      await fresh.restore(saved,{upgrade:upgrade(revisions[index])});
+      assert.deepEqual(fresh.model,{...model,showDone:false});
+      assert.equal(fresh.rows[0].label,"Tasks   0 / 0 complete");
+      await resumed.restore(await fresh.snapshot());
+      assert.deepEqual(resumed.model,fresh.model);
+      await resumed.move(-1);
+      assert.deepEqual(resumed.model,model);
+      await resumed.move(1);
+      resumed.update(event);
+      assert.equal(resumed.rows[0].label,"Tasks   0 / 1 complete");
+    } finally { fresh.session?.dispose(); resumed.session?.dispose(); }
+    console.log("Fresh process: model, migration, rollback, undo/redo and next event passed");
   }
 } finally { app.session?.dispose(); }

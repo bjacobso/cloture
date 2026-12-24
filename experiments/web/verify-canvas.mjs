@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {upgrade} from "./task-upgrade.mjs";
 import {chromium} from "../../build/web-tools/node_modules/playwright/index.mjs";
 
 const browser = await chromium.launch({channel:"chrome",headless:true});
@@ -52,6 +53,17 @@ try {
   await page.click("#canvas");
   await page.waitForSelector("#canvas[aria-pressed=true]");
   await check("Today   1 / 1 complete");
+  assert.equal(await page.isVisible("#migration"),false);
+  for (const action of ["migrate","upgrade"]) {
+    await page.fill("#source",upgrade(source));
+    await page.click(`#${action}`);
+    await page.waitForFunction(() => !document.querySelector("#apply").disabled);
+    await check("Tasks   0 / 0 complete");
+    assert.equal(await search.inputValue(),"rain");
+    await page.click("#undo");
+    await page.waitForFunction(() => !document.querySelector("#apply").disabled);
+    await check("Today   1 / 1 complete");
+  }
   await page.click("[data-app=light]");
   await page.getByRole("checkbox").click();
   await check("Light on");

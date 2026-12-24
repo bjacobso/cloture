@@ -71,6 +71,7 @@ const storageKey = () => `forma:source:v1:${current}`;
 function controls() {
   const app = apps.get(current);
   const dirty = source.value !== app.source;
+  byId("migration").hidden = current !== "tasks" || !dirty || !/\(define\s+migrate\s/.test(source.value);
   byId("discard").hidden = !dirty;
   byId("revision").textContent = `Revision ${app.index+1}/${app.revisions.length}${dirty ? " · Edited" : ""}`;
   byId("undo").disabled = dirty || app.index === 0;
@@ -109,7 +110,9 @@ async function run(delta=0, reset=false, submission=null, action="") {
   const before = app.source;
   try {
     const key = `forma:workspace:v1:${current}`;
-    if (action) {
+    if (action === "migrate") await app.apply(draft,{migrate:true});
+    else if (action === "upgrade") await app.restore(localStorage.getItem(key),{upgrade:draft});
+    else if (action) {
       if (draft !== before) throw new Error("Run or discard edits first.");
       if (action === "save") localStorage.setItem(key, await app.snapshot());
       else await app.restore(localStorage.getItem(key));
@@ -168,6 +171,8 @@ try {
   byId("reset").onclick = () => dispatch();
   byId("snapshot").onclick = () => run(0,false,null,"save");
   byId("resume").onclick = () => run(0,false,null,"resume");
+  byId("migrate").onclick = () => run(0,false,null,"migrate");
+  byId("upgrade").onclick = () => run(0,false,null,"upgrade");
   byId("apply").onclick = () => run();
   byId("restart").onclick = () => run(0,true);
   byId("undo").onclick = () => run(-1);

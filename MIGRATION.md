@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-5. `node experiments/web/snapshots.mjs` verified
+live and fresh-session upgrades from v1, rejection before publication,
+v2 round trip, undo/redo and subsequent task updates. With the canvas
+server on 48139, `PORT=48139 node experiments/web/verify-canvas.mjs`
+exercised both migration buttons and undo in Chrome. [Finding](findings/0004-task-migration.md):
+the host accepts one known task model transition, with unchanged dependencies.
+
 2026-12-24 · MIN-1. `node bench/vector-library.mjs` passed five D2 cases
 and callback locations on all three implementations. D1 equality changed
 for all three closures. `node bench/compare.mjs --vector-library` measured

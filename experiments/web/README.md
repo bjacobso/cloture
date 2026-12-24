@@ -88,3 +88,31 @@ corruption; only open trusted snapshots. Run `node experiments/web/snapshots.mjs
 to compare the next event after a process restart.
 
 Run `node experiments/web/verify.mjs` to check session behavior.
+
+### Migrate an existing task list
+
+Save a workspace with the original task list. In the editor add
+`:showDone Bool` inside the `Model` record type, add `:showDone true` to
+the record returned by `init`, and append:
+
+```lisp
+(define migrate [old]
+  {:query old.query :selected old.selected :tasks old.tasks :showDone false})
+```
+
+Choose **Migrate current tasks** or **Resume and migrate saved tasks**.
+The first uses the running model; the second reads the saved workspace
+into a fresh session and applies the draft before publishing it. The
+[test edit](task-upgrade.mjs) also uses `showDone` to hide completed tasks.
+Programmatically, use `await app.apply(draft,{migrate:true})` or
+`await app.restore(saved,{upgrade:draft})`. Normal Run never calls `migrate`.
+
+This profile accepts the original expanded task type and adds one required
+Boolean field. The contract checks a call to `migrate` from that type to
+the draft's `Model`. Dependencies must still match. Undo across this edit
+restores the prior model; redo restores the last model on the new side.
+Ordinary source edits continue to carry the current model across revisions.
+`forma-workspace/v2` adds `transitions`, an array aligned with `revisions`.
+Each entry is null or a pair of `before` and `after` models for the move
+from the previous source. The first entry is always null. The same size,
+history and trust limits apply. Unchanged v1 profiles still save as v1.
