@@ -232,3 +232,18 @@ test "signed REPL replacements retain their signature and reuse unrelated functi
     let bad = try submit(mut book, "(define fee [n] true)")
     assert bad.is_err()
 }
+
+test "a signature-only edit invalidates the caller's inferred type" {
+    let book = Notebook { initial: new_script(), current: new_script() }
+    let _ = submit(mut book, "(signature f (-> Int Int))")?
+    let _ = submit(mut book, "(define f [x] x)")?
+    let _ = submit(mut book, "(define g [x] (f x))")?
+    let _ = submit(mut book, "(define other [x] x)")?
+    assert submit(mut book, ":type g")? == "(-> Int Int)"
+    let _ = submit(mut book, "(signature f (-> Bool Bool))")?
+    let _ = submit(mut book, "(define f [x] x)")?
+    assert submit(mut book, ":changes")?.contains("reused 1, rechecked 2")
+    assert submit(mut book, ":type g")? == "(-> Bool Bool)"
+    let _ = submit(mut book, ":undo")?
+    assert submit(mut book, ":type g")? == "(-> Int Int)"
+}

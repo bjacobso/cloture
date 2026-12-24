@@ -27,6 +27,7 @@ try {
         const result = live.revise("app", source);
         assert.ok(result.startsWith(report), report);
         if (report.includes("reused 1")) assert.match(result, /reused: \["other"\]$/);
+        assert.equal(live.inspect("test",expr),clean.inspect("test",expr));
       }
       assert.equal(live.probe("test", expr), expected);
     } finally { clean.dispose(); }

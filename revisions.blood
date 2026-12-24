@@ -82,7 +82,10 @@ priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64
     let dirty: Set<u64> = Set.new()
     for i in 0..roots.len() {
         positions.insert(file.names[i].clone(), i)
-        if old.forms[i] != file.forms[i] { queue.push(i); let _ = dirty.insert(i) }
+        if old.forms[i] != file.forms[i] || old.signatures[i] != file.signatures[i] {
+            queue.push(i)
+            let _ = dirty.insert(i)
+        }
     }
     for i in 0..roots.len() {
         live_edges(nodes, nodes[roots[i]].children[2], i, positions, mut graph, mut budget)?
@@ -139,7 +142,6 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     else {
         for i in 0..file.names.len() {
             if old.names[i] != file.names[i] { reason = "binding order changed"; break }
-            if old.signatures[i] != file.signatures[i] { reason = "signature changed"; break }
         }
     }
     let work: Vec<u64> = []

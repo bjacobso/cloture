@@ -36,6 +36,7 @@ class NativeSessions(unittest.TestCase):
                         clean.load("app", source)
                         self.assertEqual(clean.probe("test", expr), expected)
                         self.assertTrue(live.revise("app", source).startswith(report))
+                        self.assertEqual(live.inspect("test", expr), clean.inspect("test", expr))
                     self.assertEqual(live.probe("test", expr), expected)
 
     def test_editor_operations(self):

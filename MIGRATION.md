@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9b. `./forma repl` with signed identity `f`, forwarding
+`g` and independent `other`: changing only `(signature f (-> Int Int))`
+to `(signature f (-> Bool Bool))` and resubmitting the same definition
+changed `:type g` to `(-> Bool Bool)`, rechecked two, reused one and
+restored `(-> Int Int)` on `:undo`. `node scripts/gate.mjs --full` exercises
+the same signature-only change with valid and invalid callers on both
+session targets. Comparison uses source text, so cosmetic edits can recheck.
+
 2026-12-24 · LIVE-9a. Run the signed `./forma repl` example in README.
 `:changes` reported `fee` and `total` rechecked, `other` reused; `:compare`
 gave 12 and 14. The invalid Boolean edit kept the signature and undo

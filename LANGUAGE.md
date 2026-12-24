@@ -122,7 +122,9 @@ Run `./forma repl examples/customer.lisp` and enter one form per line:
 
 Only definitions entered interactively can be replaced. A `signature` line
 returns `pending`; the REPL checks it together with the next definition.
-Replacing only the body retains the signature. `:source` shows both lines.
+Replacing only the body retains the signature. Submit a new `signature`
+followed by the definition to change the contract. The REPL rechecks
+callers even if the body is identical. `:source` shows both lines.
 Failed updates preserve the previous working state. `:compare` evaluates
 one expression on two revisions; it does not establish equivalence for every
 input. `:changes` reports reuse and rechecking or the reason for replay.

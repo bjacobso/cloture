@@ -9,5 +9,9 @@
   ["(define fee [n] (+ n 10)) (quot 1 0)", "(fee 5)", "14", null],
   ["(signature fee (-> Int Int)) (define fee [n] (+ n 1)) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "12", "revision 7: rebuilt 4"],
   ["(signature fee (-> Int Int)) (define fee [n] (+ n 2)) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "14", "revision 8: reused 1, rechecked 2"],
-  ["(signature fee (-> Int Int)) (define fee [n] true) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "14", null]
+  ["(signature fee (-> Int Int)) (define fee [n] true) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "14", null],
+  ["(signature fee (-> Int Int)) (define fee [n] n) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "10", "revision 9: reused 1, rechecked 2"],
+  ["(signature fee (-> Bool Bool)) (define fee [n] n) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "10", null],
+  ["(signature fee (-> Int Int)) (define fee [n] n) (define total [n] (fee n)) (define other [x] x)", "(total 5)", "5", "revision 10: reused 2, rechecked 1"],
+  ["(signature fee (-> Bool Bool)) (define fee [n] n) (define total [n] (fee n)) (define other [x] x)", "(total true)", "true", "revision 11: reused 1, rechecked 2"]
 ]
