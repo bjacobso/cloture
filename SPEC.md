@@ -18,7 +18,23 @@ The portable subset has three layers:
 | T1–11, L1–7 | Static checking, domain declarations, expansion and traces |
 | E1–2 | Inert actions, requirements, typed failures and local execution |
 
-Unchecked evaluation, packages, persistence, resource budgets, host interfaces and tooling have separate compatibility obligations. This draft leaves them outside its conformance claim. Domain-specific resource kinds and decision rules belong to libraries.
+The agreement rule below concerns successful checked sources. General unchecked evaluation, packages, persistence, resource budgets, host interfaces and tooling have separate compatibility obligations. Domain-specific resource kinds and decision rules belong to libraries.
+
+### A1 · Agreement under erasure
+
+For a portable program that checks and evaluates successfully, an implementation
+offering unchecked evaluation must produce the same last value when it skips
+checking, provided no type-directed construction is required. Compare values
+using the same printing rules, with fresh environments and sufficient budgets.
+This rule makes no claim about programs rejected by the checker.
+
+T3 optional-field insertion and wrapping are type-directed. Unchecked evaluation
+erases the annotation and evaluates the record as written. An omitted field
+stays absent; reading it fails. A supplied bare value stays bare. An explicitly
+constructed optional needs no conversion and remains subject to agreement.
+The checked protocol still carries `expect` only; a fixture's optional
+`unchecked` observation (`value` or `failure`) describes the separate
+erasure test. Without it, the expected value is the checked value.
 
 ## 2. Source and grammar
 

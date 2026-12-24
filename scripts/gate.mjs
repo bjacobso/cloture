@@ -30,6 +30,7 @@ stage("blood lint", blood, "lint");
 for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
+stage("unchecked agreement", node, "bench/agreement.mjs");
 if (full) {
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");

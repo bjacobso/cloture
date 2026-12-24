@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-2. `node scripts/gate.mjs` passed 122 Blood tests, lint
+and 161/161 checked cases per implementation. `node bench/independent.mjs`
+passed all 161 relocated cases. `node bench/agreement.mjs` found 74 equal
+values, two different values and one dynamic failure per target. All three
+exceptions require T3 construction. [Finding 0001](findings/0001-checked-and-dynamic.md)
+records the scope of A1. The unchecked comparison runs on both Blood targets.
+
 2026-12-24 · EV-1. `node scripts/gate.mjs --full` passed all 13 stages:
 CLI, Wasm and native builds, 122 Blood tests, lint, 157 conformance cases
 each on native, Wasm and Python, both session suites, web, snapshots and

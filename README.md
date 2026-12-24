@@ -20,7 +20,7 @@ Consider a function that reads one field from a record:
 ; => ["Ada"]
 ```
 
-What does `display-name` need to know about a user? Just that `:name` exists. The checker can infer that requirement from the body, accept records with extra fields and point to a missing field before the program runs. You can also evaluate the same code dynamically.
+What does `display-name` need to know about a user? Just that `:name` exists. The checker can infer that requirement from the body, accept records with extra fields and point to a missing field before the program runs. You can also evaluate the same code dynamically. For records with optional fields, [checking can change the value](findings/0001-checked-and-dynamic.md).
 
 ## What we're exploring
 
