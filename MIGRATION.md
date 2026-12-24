@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-1. `node scripts/gate.mjs --full` passed all 13 stages:
+CLI, Wasm and native builds, 122 Blood tests, lint, 157 conformance cases
+each on native, Wasm and Python, both session suites, web, snapshots and
+lending. `node bench/gate-failures.mjs` ran the gate twice in a disposable
+copy. An assertion stopped it at Blood tests and a wrong expected value at
+native conformance. The full gate exercises the web workspace in Node;
+Chrome and desktop rendering still require their separate build recipes.
+
 2026-12-24 · Final regression pass. A replacement could introduce a
 reference to a later REPL cell and break a subsequent full replay. The REPL
 now rejects this edit; whole-file revisions retain recursive groups.

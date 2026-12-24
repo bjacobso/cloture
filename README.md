@@ -139,12 +139,16 @@ A host can keep a session open, load checked source and call functions with plai
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
 
 ```sh
-blood test
-blood lint
-node scripts/build-wasm.mjs
-node conformance/run.mjs
-node conformance/run.mjs python3 conformance/reference.py
+node scripts/gate.mjs
 ```
+
+The gate builds the CLI and Wasm artifacts, runs Blood tests and lint,
+then checks native, Wasm and Python conformance. It stops at the first
+failure. Use `node scripts/gate.mjs --full` to include native and Wasm
+sessions, web, snapshots and lending. The full run also needs the
+[native build tools](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
+Run `node bench/gate-failures.mjs` to verify failure handling in a disposable
+copy with an intentionally failing test and an incorrect fixture.
 
 See the [executable language examples](conformance/cases.json), [development goals](GOAL.md) and [benchmark methodology](bench/README.md).
 

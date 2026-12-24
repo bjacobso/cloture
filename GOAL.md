@@ -48,7 +48,7 @@
 
 Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the tracks under [Later](#later).
 
-- [ ] **EV-1. One gate command.** Add `node scripts/gate.mjs` that builds, then runs `blood test`, `blood lint` and the conformance suite on native, Wasm and Python. Print one line per stage and exit nonzero on the first failure. `--full` adds the session, web, snapshot and lending checks from step 4. **Accept:** a deliberately broken fixture and a deliberately broken Blood test each fail the gate at the right stage.
+- [x] **EV-1. One gate command.** Add `node scripts/gate.mjs` that builds, then runs `blood test`, `blood lint` and the conformance suite on native, Wasm and Python. Print one line per stage and exit nonzero on the first failure. `--full` adds the session, web, snapshot and lending checks from step 4. **Accept:** a deliberately broken fixture and a deliberately broken Blood test each fail the gate at the right stage.
 
 - [ ] **EV-2. Checked versus dynamic agreement. Finding.** The README says the same code can be checked or evaluated dynamically, and `SPEC.md` leaves unchecked evaluation outside its claim. Run every successful conformance case through unchecked evaluation on native and Wasm. Classify each as same value, different value or dynamic failure. T3 is the known suspect: an omitted `Optional` field is filled in from the annotation. **Accept:** a committed harness (`bench/agreement.mjs`), a table per rule, and for each difference either a fix or a `SPEC.md` rule stating that the form is type-directed. Add a rule ID for the agreement property with fixtures on both sides of it.
 
@@ -155,6 +155,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
+| Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Live development | CLI undo and dependency counts; eight revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Broader model support; reclaim old syntax in long sessions |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Blood native, Blood Wasm and independent Python each passed 157/157. Python also passed all 157 relocated cases in isolation. | Broaden fixture coverage and test standalone language programs. |
@@ -226,6 +227,8 @@ Open items moved to HOST, MIN and LIVE.
 After building the CLI and combined Wasm module as described in [README.md](README.md):
 
 ```sh
+node scripts/gate.mjs --full
+node bench/gate-failures.mjs
 node conformance/run.mjs
 node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py

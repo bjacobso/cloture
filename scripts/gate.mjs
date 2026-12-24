@@ -1,0 +1,39 @@
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
+
+const args = process.argv.slice(2);
+if (args.length > 1 || args.some(arg => arg !== "--full")) {
+  console.error("Usage: node scripts/gate.mjs [--full]");
+  process.exit(2);
+}
+const full = args.includes("--full");
+const cwd = fileURLToPath(new URL("../", import.meta.url));
+const blood = process.env.BLOOD || "blood";
+const node = process.execPath;
+
+function stage(name, command, ...args) {
+  const run = spawnSync(command, args, {cwd, encoding:"utf8", maxBuffer:16 << 20});
+  if (run.error || run.status !== 0) {
+    console.error(`FAIL ${name}`);
+    console.error(run.error?.message || run.signal || `${run.stdout}${run.stderr}`.trim());
+    process.exit(run.status || 1);
+  }
+  const summary = (run.stdout || run.stderr).trim().split("\n").at(-1);
+  console.log(`PASS ${name}${summary ? ` — ${summary}` : ""}`);
+}
+
+stage("build CLI", blood, "build");
+stage("build Wasm", node, "scripts/build-wasm.mjs");
+if (full) stage("build native session", node, "scripts/build-native.mjs");
+stage("blood test", blood, "test");
+stage("blood lint", blood, "lint");
+for (const target of ["native","wasm"])
+  stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
+stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
+if (full) {
+  stage("Wasm sessions", node, "bench/sessions.mjs");
+  stage("native sessions", "python3", "bench/native.py");
+  stage("web", node, "experiments/web/verify.mjs");
+  stage("snapshots", node, "experiments/web/snapshots.mjs");
+  stage("lending", node, "bench/lending.mjs");
+}
