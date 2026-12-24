@@ -7,14 +7,14 @@ priv fn needs_items(nodes: Vec<Node>, checked: Checked) -> bool {
     for step in checked.steps {
         if step.item is .Define(_) {
             let rhs = nodes[step.id].children[2]
-            if form_head(nodes, rhs) != "fn" { return true }
+            if !(nodes[rhs].core is .Lambda(_, _)) { return true }
             let _ = direct.insert(step.id)
             let _ = direct.insert(rhs)
         }
     }
     for id in checked.types.keys_view() {
         let n = nodes[id]
-        if n.text == "(" && n.children.len() > 0 && nodes[n.children[0]].text != "(" {
+        if call_form(n) && !call_form(nodes[n.children[0]]) {
             let _ = direct.insert(n.children[0])
         }
     }

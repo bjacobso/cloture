@@ -26,7 +26,27 @@ async function engine(name) {
   };
 }
 
-if (process.argv[2] === "--vector-library") {
+if (process.argv[2] === "--baseline") {
+  const runs = await Promise.all([process.argv[3],wasm].map(path=>load(readFileSync(path))));
+  const median = xs=>xs.toSorted((a,b)=>a-b)[Math.floor(xs.length/2)];
+  // Let both modules reach optimized Wasm before timing the shortest case.
+  // A cold pair can penalize the second module even when roles are reversed.
+  for (let i=0;i<200;i++) for (const [,source,expected] of cases)
+    for (const run of runs) assert.equal(run(source),expected);
+  for (const [label,source,expected] of cases) {
+    const samples=[[],[]];
+    for (let round=0;round<24;round++) {
+      for (const index of round%2 ? [1,0] : [0,1]) {
+        const start=performance.now();
+        for (let i=0;i<100;i++) assert.equal(runs[index](source),expected);
+        if (round>=6) samples[index].push((performance.now()-start)*10);
+      }
+    }
+    const [before,after]=samples.map(median);
+    console.log(label,before.toFixed(2),after.toFixed(2),"µs",`${(after/before).toFixed(3)}x`);
+    if (after>before*1.10) process.exitCode=1;
+  }
+} else if (process.argv[2] === "--vector-library") {
   const run = await engine("wasm");
   const [,source,expected] = cases.find(([label]) => label === "sumSquares");
   const programs = [source,readFileSync("bench/vector-library.lisp","utf8")+"\n"+source];

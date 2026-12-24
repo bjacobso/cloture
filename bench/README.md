@@ -64,6 +64,18 @@ T1–7, T9, L2 and E1–2 use the usual generator templates. A1, T8, T10–11,
 L1 and L3–7 have no separate generator templates. Coverage of a template
 does not imply support for the whole rule.
 
+## Comparing core changes
+
+Before changing the interpreter, save `build/forma.wasm` from a passing
+gate as `build/before-core3.wasm`. Rebuild with the same compiler and run
+`node bench/compare.mjs --baseline build/before-core3.wasm`. This mode
+loads two Wasm engines side by side, exercises every program 200 times
+on each engine to warm the JIT, and alternates which goes first.
+Each workload uses six warm-up rounds and eighteen measured rounds of
+100 evaluations per engine. The columns show median microseconds per
+evaluation and the new-to-old ratio. A slowdown above 10% fails the run.
+Use an idle machine; the smallest programs take only a few microseconds.
+
 ## Replaying first contact
 
 `node bench/first-contact.mjs` uses Git history at `121f243` and the

@@ -65,34 +65,34 @@ pub fn name(n: Node) -> str fails { Problem } {
 
 namespace forma.evaluator
 
-priv fn calculate(at: str, key: str, left: forma.Value, right: forma.Value) -> forma.Value fails { forma.Problem } {
-    if key != "quot" && (left is .Float(_) || right is .Float(_)) {
+priv fn calculate(at: str, op: forma.Direct, key: str, left: forma.Value, right: forma.Value) -> forma.Value fails { forma.Problem } {
+    if !(op is .Quot) && (left is .Float(_) || right is .Float(_)) {
         let x = as_float(left, at)?
         let y = as_float(right, at)?
-        if key == "<" { return .Bool(x < y) }
-        if key == "<=" { return .Bool(x <= y) }
-        if key == ">" { return .Bool(x > y) }
-        if key == ">=" { return .Bool(x >= y) }
-        let value = if key == "+" { x + y } else if key == "-" { x - y } else { x * y }
+        if op is .Lt { return .Bool(x < y) }
+        if op is .Le { return .Bool(x <= y) }
+        if op is .Gt { return .Bool(x > y) }
+        if op is .Ge { return .Bool(x >= y) }
+        let value = if op is .Add { x + y } else if op is .Sub { x - y } else { x * y }
         if !value.is_finite() { fail forma.problem_at(at, "Float overflow", .General) }
         return .Float(value)
     }
     let bad = forma.problem_at(at, "$key expects integers", .General)
     let .Int(a) = left else { fail bad }
     let .Int(b) = right else { fail bad }
-    if key == "<" { return .Bool(a < b) }
-    if key == "<=" { return .Bool(a <= b) }
-    if key == ">" { return .Bool(a > b) }
-    if key == ">=" { return .Bool(a >= b) }
-    if key == "quot" {
+    if op is .Lt { return .Bool(a < b) }
+    if op is .Le { return .Bool(a <= b) }
+    if op is .Gt { return .Bool(a > b) }
+    if op is .Ge { return .Bool(a >= b) }
+    if op is .Quot {
         if b == 0 { fail forma.problem_at(at, "division by zero", .General) }
         let quotient: Option<i64> = try a.checked_div(b)
         let .Some(q) = quotient else { fail forma.problem_at(at, "integer overflow", .General) }
         return .Int(q)
     }
     let result = try {
-        if key == "+" { a.checked_add(b)? }
-        else if key == "-" { a.checked_sub(b)? }
+        if op is .Add { a.checked_add(b)? }
+        else if op is .Sub { a.checked_sub(b)? }
         else { a.checked_mul(b)? }
     }
     let .Ok(v) = result else { fail forma.problem_at(at, "integer overflow", .General) }
@@ -120,10 +120,9 @@ priv fn eval_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Bindi
     forma.scratch(mut budget.temporary_bytes, 1, 32, at, "evaluation")?
     forma.reserve(mut budget, 32, at)?
     if depth > 128 || depth > budget.depth { fail forma.problem_at(at, "evaluation depth limit", .General) }
-    let s = n.text
     // Keep the call evaluator's locals off the Wasm stack while traversing
     // nested data literals, which may reach the full parser depth.
-    if s == "(" { return eval_call_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)? }
+    if forma.call_form(n) { return eval_call_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)? }
     return eval_data_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)?
 }
 
@@ -156,7 +155,7 @@ priv fn eval_data_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
         let i: u64 = 0
         while i < n.children.len() {
             let field = nodes[n.children[i]]
-            if !field.text.starts_with(":") || field.text == ":" {
+            if !(field.core is .Keyword) {
                 fail forma.problem_at(field.at, "expected keyword field", .General)
             }
             if fields.contains(field.text) { fail forma.problem_at(field.at, "duplicate field ${field.text}", .General) }
@@ -196,9 +195,9 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
     let op = nodes[xs[0]]
     let key = op.text
     if n.core is .SyntaxOp { return forma.eval_tree(nodes, xs, globals, locals, limit, depth, mut budget, cancel)? }
-    if n.core is .Ascribe(_, _) {
-        let value = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
-        if nodes[xs[2]].text == "Float" && value is .Int(i) { return .Float(i.to_f64()) }
+    if n.core is .Ascribe(value_id, _, floating) {
+        let value = eval(nodes, value_id, globals, locals, limit, depth + 1, mut budget, cancel)?
+        if floating && value is .Int(i) { return .Float(i.to_f64()) }
         return value
     }
     if n.core is .Action {
@@ -206,7 +205,7 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
     }
     if n.core is .Quote || n.core is .Reference || n.core is .Symbol || n.core is .Schema || n.core is .Entry {
         if n.core is .Quote && xs.len() != 2 { fail forma.problem_at(at, "quote expects one expression", .General) }
-        if key != "F#ref" && xs.len() != 2 { fail forma.problem_at(at, "invalid syntax literal", .General) }
+        if !(n.core is .Reference) && xs.len() != 2 { fail forma.problem_at(at, "invalid syntax literal", .General) }
         let text = forma.syntax_text(nodes, xs[1], mut budget.temporary_bytes)?
         forma.reserve(mut budget, text.len(), at)?
         if n.core is .Schema { return .Schema(forma.Schema { id, text }) }
@@ -260,12 +259,11 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
     }
     // Direct scalar calls have fixed operands. Keep first-class primitives
     // on the general apply path but avoid allocating a vector per operation.
-    if xs.len() == 3 && (key == "+" || key == "-" || key == "*" || key == "quot" ||
-        key == "<" || key == "<=" || key == ">" || key == ">=" || key == "=") {
+    if xs.len() == 3 && n.core is .Call(_, direct) && !(direct is .Apply) && !(direct is .Get) && !(direct is .Assoc) {
         let left = eval(nodes, xs[1], globals, locals, limit, depth + 1, mut budget, cancel)?
         let right = eval(nodes, xs[2], globals, locals, limit, depth + 1, mut budget, cancel)?
-        if key == "=" { return .Bool(forma.equal(left, right, at, mut budget, cancel)?) }
-        return calculate(at, key, left, right)?
+        if direct is .Equal { return .Bool(forma.equal(left, right, at, mut budget, cancel)?) }
+        return calculate(at, direct, key, left, right)?
     }
     // Borrow a named closure and fill its frame directly. Evaluate each
     // argument in the caller's environment, including recursive calls.
@@ -280,7 +278,7 @@ priv fn eval_call_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.
         }
         return eval(nodes, c.body, globals, frame, c.limit, depth + 1, mut budget, cancel)?
     }
-    if !forma.builtin(key) && key != "(" && key != "Some" && !locals.contains(key) && !globals.contains(key) {
+    if !forma.builtin(key) && !forma.call_form(op) && key != "Some" && !locals.contains(key) && !globals.contains(key) {
         fail forma.problem_at(op.at, "unknown function $key", .General)
     }
     let f = eval(nodes, xs[0], globals, locals, limit, depth + 1, mut budget, cancel)?

@@ -251,7 +251,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return .Vector(out)
     }
-    calculate(at, key, args[0], args[1])?
+    calculate(at, forma.direct_operator(key), key, args[0], args[1])?
 }
 
 namespace forma

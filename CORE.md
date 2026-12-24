@@ -211,6 +211,15 @@ canonical printing of all open types or nested data.
 
 ## Implementation inventory
 
+The arena assigns each expression a `Core` tag at construction, including
+rebuilt nodes after expansion. `Call` carries the callee index and a
+`Direct` tag for reserved arithmetic, comparison and record operations.
+The general application path still checks lexical and global bindings
+before using a shadowable primitive. `Ascribe` records whether the target
+is the Float extension. Origin links stay separate from these operands.
+The dispatch test in `core.blood` changes the written operator and call
+delimiters after lowering and requires the original result.
+
 Count one core form per successful [Core](core.blood) expression variant,
 including variants used only by extensions. `Invalid` is a diagnostic.
 The separate top-level planner, type grammar, reader abbreviations and

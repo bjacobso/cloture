@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · CORE-3a. Reserved calls now carry operator tags. A test
+rewrites `+` to `-` and both delimiters after lowering and still obtains
+42. Blood 0.0.19 introduced a `__udivti3` host dependency in the session
+build's path handling. Using `--opt s` for that build preserved the
+existing import list; the CLI and evaluator Wasm flags are unchanged.
+`node bench/compare.mjs --baseline build/before-core3.wasm` compares
+against the `3308559` evaluator. A cold comparison penalized whichever
+engine ran second on arithmetic, so the test warms both modules first.
+During compilation fib10 measured 1.183×. After the full gate passed
+(126 tests, lint clean, 207 fixtures), arithmetic, closure, record,
+sumSquares and fib10 measured 0.977×, 1.019×, 1.015×, 1.011× and
+1.006× respectively. These timings are sensitive to concurrent builds.
+
 2026-12-24 · EV-8. `node bench/first-contact.mjs` reproduced 171/192
 matches on the original draft. The [finding](findings/0009-first-contact.md)
 links the frozen implementation and 35 logged questions. Clarified

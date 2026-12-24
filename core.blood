@@ -5,8 +5,33 @@ namespace forma
 priv enum Core {
     Unit, Boolean(bool), Number, Text, Keyword, Lookup, Vector, Record,
     Lambda(u64, u64), Let(u64, u64), If(u64, u64, u64), Match,
-    Ascribe(u64, u64), Quote, Symbol, Schema, Reference, Entry,
-    SyntaxOp, Action, Call(u64), Invalid(str)
+    Ascribe(u64, u64, bool), Quote, Symbol, Schema, Reference, Entry,
+    SyntaxOp, Action, Call(u64, Direct), Invalid(str)
+}
+
+// Only operators that cannot be shadowed can bypass ordinary application.
+@derive(Copy)
+pub enum Direct {
+    Apply, Get, Assoc, Add, Sub, Mul, Quot, Equal, Lt, Le, Gt, Ge
+}
+
+pub fn direct_operator(key: str) -> Direct {
+    if key == "+" { return .Add }
+    if key == "-" { return .Sub }
+    if key == "*" { return .Mul }
+    if key == "quot" { return .Quot }
+    if key == "=" { return .Equal }
+    if key == "<" { return .Lt }
+    if key == "<=" { return .Le }
+    if key == ">" { return .Gt }
+    if key == ">=" { return .Ge }
+    if key == "get" { return .Get }
+    if key == "assoc" { return .Assoc }
+    .Apply
+}
+
+pub fn call_form(n: Node) -> bool {
+    n.children.len() > 0 && !(n.core is .Vector) && !(n.core is .Record)
 }
 
 pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
@@ -23,6 +48,9 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
     }
     if xs.len() == 0 { return .Invalid("empty call") }
     let op = nodes[xs[0]].text
+    // All special forms have at least two bytes. Single-character
+    // arithmetic and computed calls need no syntax or action lookup.
+    if op.len() == 1 { return .Call(xs[0], direct_operator(op)) }
     if op == "if" {
         if xs.len() != 4 { return .Invalid("if expects three arguments") }
         return .If(xs[1], xs[2], xs[3])
@@ -35,7 +63,7 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
         if xs.len() != 3 || nodes[xs[1]].text != "[" { return .Invalid("let expects bindings and a body") }
         return .Let(xs[1], xs[2])
     }
-    if op == "F#ascribe" && xs.len() == 3 { return .Ascribe(xs[1], xs[2]) }
+    if op == "F#ascribe" && xs.len() == 3 { return .Ascribe(xs[1], xs[2], nodes[xs[2]].text == "Float") }
     if op == "match" { return .Match }
     if op == "quote" { return .Quote }
     if op == "F#symbol" { return .Symbol }
@@ -44,7 +72,23 @@ pub fn core_expr(nodes: Vec<Node>, token: str, xs: Vec<u64>) -> Core {
     if op == "F#entry" { return .Entry }
     if tree_op(op) { return .SyntaxOp }
     if action_form(op) { return .Action }
-    .Call(xs[0])
+    .Call(xs[0], direct_operator(op))
+}
+
+test "evaluation uses lowered control and scalar operators after token changes" {
+    let nodes: Vec<Node> = []
+    let budget = Budget {}
+    let roots = read_file(mut nodes, "dispatch", "(if true (+ 40 2) 0)", mut budget)?
+    let root = roots[0]
+    let branch = nodes[root].children[2]
+    let operator = nodes[branch].children[0]
+    nodes[operator].text = "-"
+    nodes[root].text = "["
+    nodes[branch].text = "{"
+    provide { LocalCheckpoint } {
+        let result = evaluator.eval(nodes, root, Map.new(), Map.new(), 0, 0, mut budget, Atomic.new<bool>(false))?
+        assert result is .Int(n) && n == 42
+    }
 }
 
 // A plan indexes the session's source arena. Both the dynamic interpreter

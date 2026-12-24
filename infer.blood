@@ -94,7 +94,7 @@ priv fn infer_record(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<
     let i: u64 = 0
     while i < xs.len() {
         let key = nodes[xs[i]]
-        if !key.text.starts_with(":") || key.text == ":" {
+        if !(key.core is .Keyword) {
             fail forma.problem_at(key.at, "expected keyword field", .General)
         }
         if !seen.insert(key.text.clone()) { fail forma.problem_at(key.at, "duplicate field ${key.text}", .General) }
@@ -211,12 +211,11 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
     let n = nodes[id]
     let at = n.at
     let xs = n.children
-    let op = nodes[xs[0]].text
     if n.core is .SyntaxOp { return forma.infer_tree(mut solver, nodes, env, xs)? }
-    if n.core is .Ascribe(_, _) {
+    if n.core is .Ascribe(_, _, floating) {
         let expected = read_type(mut solver, nodes, xs[2], Map.new())?
         let actual = infer(mut solver, nodes, env, xs[1])?
-        if nodes[xs[2]].text == "Float" && root(mut solver, actual, at)?.tag() == "Int" { return expected }
+        if floating && root(mut solver, actual, at)?.tag() == "Int" { return expected }
         check_expected(mut solver, nodes, xs[1], expected, actual)?
         return expected
     }
@@ -283,11 +282,11 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
         }
         return infer(mut solver, nodes, scope, body_id)?
     }
-    if op == "get" || op == "assoc" {
-        return infer_access(mut solver, nodes, env, xs, op == "assoc")?
+    let .Call(_, op) = n.core else { fail forma.problem_at(at, "expected a call", .General) }
+    if op is .Get || op is .Assoc {
+        return infer_access(mut solver, nodes, env, xs, op is .Assoc)?
     }
-    if xs.len() == 3 && (op == "+" || op == "-" || op == "*" || op == "<" ||
-        op == "<=" || op == ">" || op == ">=") {
+    if xs.len() == 3 && !(op is .Apply) && !(op is .Quot) && !(op is .Equal) {
         let a = infer(mut solver, nodes, env, xs[1])?
         let b = infer(mut solver, nodes, env, xs[2])?
         let left = root(mut solver, a, at)?
@@ -296,7 +295,7 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
         let numeric = atom(if floating { "Float" } else { "Int" })
         if left.tag() != "Int" { forma.unify_at(mut solver, nodes, xs[1], numeric, a)? }
         if right.tag() != "Int" { forma.unify_at(mut solver, nodes, xs[2], numeric, b)? }
-        if op == "+" || op == "-" || op == "*" { return numeric }
+        if op is .Add || op is .Sub || op is .Mul { return numeric }
         return atom("Bool")
     }
     let callee = infer(mut solver, nodes, env, xs[0])?
@@ -314,8 +313,8 @@ priv fn infer_call(mut solver: forma.Solver, nodes: Vec<forma.Node>, env: Map<st
     // literal arguments. Evaluation still proceeds left to right.
     let literals: Vec<u64> = []
     for i in 1..xs.len() {
-        let text = nodes[xs[i]].text
-        if text == "[" || text == "{" || text.starts_with("\"") { literals.push(i); continue }
+        let core = nodes[xs[i]].core
+        if core is .Vector || core is .Record || core is .Text { literals.push(i); continue }
         let arg = infer(mut solver, nodes, env, xs[i])?
         forma.unify_at(mut solver, nodes, xs[i], slots[i - 1], arg)?
     }

@@ -8,7 +8,9 @@ import {buildEngine} from "./session-engine.mjs";
 import {boundMemory} from "./bounded-wasm.mjs";
 
 const raw = resolve("build/session-all.wasm");
-buildEngine("wasm", ["--target", "wasm32", "--emit", "cdylib", "-o", raw]);
+// Blood 0.0.19's default optimizer can introduce an unresolved __udivti3
+// in path normalization. Optimize for size and keep the host ABI closed.
+buildEngine("wasm", ["--target", "wasm32", "--opt", "s", "--emit", "cdylib", "-o", raw]);
 const keep = ["memory", "__wasm_call_ctors", "blood_alloc", "blood_free", "forma_session_v1"];
 const moduleOf = path => new WebAssembly.Module(readFileSync(path));
 const graph = WebAssembly.Module.exports(moduleOf(raw)).map(({name}) =>

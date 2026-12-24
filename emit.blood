@@ -118,7 +118,7 @@ priv fn emit_expr(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<st
     let site = location(nodes[id].at)
     let code = emit_value(nodes, id, mut globals, locals, level, site)?
     let expression = "{ tick(mut budget, cancel, $site, depth + $level, 32, \"evaluation\")?\n$code }"
-    if nodes[id].origin == 0 || nodes[id].text != "(" { return expression }
+    if nodes[id].origin == 0 || !call_form(nodes[id]) { return expression }
     let suffix = location(traced_problem(nodes, nodes[id].origin, Problem { message: "" }).message)
     """
     { let attempt$id = try $expression
@@ -140,9 +140,12 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
     let n = nodes[id]
     let key = n.text
     let boxed = globals.boxed
-    if boxed && key == "nil" { return "unit()" }
-    if key == "true" || key == "false" { return if boxed { "flag($key)" } else { key.clone() } }
-    if number(key) {
+    if boxed && n.core is .Unit { return "unit()" }
+    if n.core is .Boolean(b) {
+        let flag = if b { "true" } else { "false" }
+        return if boxed { "flag($flag)" } else { flag.clone() }
+    }
+    if n.core is .Number {
         let int: Option<i64> = try std.num.parse_i64(key)
         let .Some(i) = int else { fail Problem { message: "${n.at}: invalid integer" } }
         return if boxed { "num($i)" } else { "integer($i)" }
@@ -171,19 +174,19 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         let body = if key == "map" || key == "filter" || key == "reduce" {
             let code = emit_transform(id, key, globals, 1, args, "at")
             "{ $code }"
-        } else { emit_operation(key, args, "at", true, n.at)? }
+        } else { emit_operation(direct_operator(key), key, args, "at", true, n.at)? }
         globals.primitives.insert(key.clone(), body)
         return "primitive(${location(key)})"
     }
-    if boxed && key.starts_with("\"") {
+    if boxed && n.core is .Text {
         let text = key[1..key.len()].clone()
         return "reserve(mut budget, $site, ${text.len()})?\nliteral(${location(text)})"
     }
-    if boxed && key.starts_with(":") {
+    if boxed && n.core is .Keyword {
         return "reserve(mut budget, $site, ${key.len()})?\nkeyword(${location(key)})"
     }
     let xs = n.children
-    if key == "[" && boxed {
+    if n.core is .Vector && boxed {
         let src = "{ scratch(mut budget, $site, ${xs.len() * 32}, \"vector construction\")?\n"
         src.push("let items$id: Vec<Item> = []\n")
         for child in xs {
@@ -192,7 +195,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         }
         return "${src}vector(items$id) }"
     }
-    if key == "{" && boxed {
+    if n.core is .Record && boxed {
         let src = "{ scratch(mut budget, $site, ${(xs.len() / 2) * 48}, \"record construction\")?\n"
         if n.optional.len() > 0 {
             src.push("scratch(mut budget, $site, ${n.optional.len() * 48}, \"optional fields\")?\n")
@@ -212,7 +215,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         }
         return "${src}record(fields$id) }"
     }
-    if key != "(" || xs.len() == 0 {
+    if !call_form(n) {
         fail Problem { message: "${n.at}: unsupported value for Blood target" }
     }
     let op = nodes[xs[0]].text
@@ -222,7 +225,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         return "scratch(mut budget, ${location(name.at)}, ${name.text.len()}, \"syntax rendering\")?\nreserve(mut budget, $site, ${name.text.len()})?\nsymbol(${location(name.text)})"
     }
     if n.core is .Action { return emit_action(nodes, id, mut globals, locals, level, site)? }
-    if n.core is .Ascribe(_, _) && globals.annotations.contains(id) {
+    if n.core is .Ascribe(_, _, _) && globals.annotations.contains(id) {
         return emit_expr(nodes, xs[1], mut globals, locals, level + 1)?
     }
     if n.core is .Match { return emit_match(nodes, id, mut globals, locals, level, site)? }
@@ -252,7 +255,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
         src.push("$result }")
         return src
     }
-    let indirect = locals.contains(op) || globals.constants.contains(op) || globals.constructors.contains(op) || op == "(" ||
+    let indirect = locals.contains(op) || globals.constants.contains(op) || globals.constructors.contains(op) || call_form(nodes[xs[0]]) ||
         globals.operations.contains(op) || (op == "Some" && !globals.names.contains(op))
     let transform = !indirect && !globals.names.contains(op) && (op == "map" || op == "filter" || op == "reduce")
     let args: Vec<str> = []
@@ -291,7 +294,8 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
             return "$prefix$transform_code }"
         }
     }
-    let operation = emit_operation(op, args, site, boxed, n.at)?
+    let .Call(_, direct) = n.core else { fail Problem { message: "${n.at}: unsupported call for Blood target" } }
+    let operation = emit_operation(direct, op, args, site, boxed, n.at)?
     return "$prefix$operation }"
 }
 
@@ -300,7 +304,7 @@ priv fn collection_op(op: str) -> bool {
         op == "count" || op == "reverse" || op == "conj" || op == "concat" || op == "str"
 }
 
-priv fn emit_operation(op: str, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
+priv fn emit_operation(direct: Direct, op: str, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
     let prefix = "{ "
     if collection_op(op) {
         if op == "str" { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
@@ -316,28 +320,29 @@ priv fn emit_operation(op: str, args: Vec<str>, site: str, boxed: bool, at: str)
             if boxed { return "${prefix}flag(!as_bool(${args[0]}, $site)?) }" }
             return "$prefix(!${args[0]}) }"
         }
-        let method = if op == "get" { "access" } else { "update" }
+        let method = if direct is .Get { "access" } else { "update" }
         return "$prefix$method(mut budget, $site, ${std.text.join(args, ", ")})? }"
     }
     if args.len() == 2 {
         let a = args[0]
         let b = args[1]
         if boxed {
-            if op == "=" { return "${prefix}flag(same(mut budget, cancel, $site, $a, $b)?) }" }
+            if direct is .Equal { return "${prefix}flag(same(mut budget, cancel, $site, $a, $b)?) }" }
             a = "as_int($a, $site)?"
             b = "as_int($b, $site)?"
         }
-        if op == "+" || op == "-" || op == "*" {
-            let method = if op == "+" { "checked_add" } else if op == "-" { "checked_sub" } else { "checked_mul" }
+        if direct is .Add || direct is .Sub || direct is .Mul {
+            let method = if direct is .Add { "checked_add" } else if direct is .Sub { "checked_sub" } else { "checked_mul" }
             prefix.push("let value: Option<i64> = try ($a).$method($b)\n")
             prefix.push("let .Some(result) = value else { fail Problem { message: diagnostic($site, \"integer overflow\") } }\n")
             if boxed { return "${prefix}num(result) }" }
             return "${prefix}result }"
         }
-        if op == "=" { return "$prefix($a == $b) }" }
-        if op == "<" || op == "<=" || op == ">" || op == ">=" {
-            if boxed { return "${prefix}flag($a $op $b) }" }
-            return "$prefix($a $op $b) }"
+        if direct is .Equal { return "$prefix($a == $b) }" }
+        if direct is .Lt || direct is .Le || direct is .Gt || direct is .Ge {
+            let cmp = if direct is .Lt { "<" } else if direct is .Le { "<=" } else if direct is .Gt { ">" } else { ">=" }
+            if boxed { return "${prefix}flag($a $cmp $b) }" }
+            return "$prefix($a $cmp $b) }"
         }
     }
     fail Problem { message: "$at: unsupported call for Blood target" }
