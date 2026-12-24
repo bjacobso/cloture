@@ -95,6 +95,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
 | APP-2, APP-7 | Inspect a submitted string | `text-chars` | 36 | 0 | `first`, `nth` and `count` reject strings; `str` only concatenates. Added lines include the standalone runtime. |
+| APP-2, APP-4, APP-7 | Search, split and parse text | `preludes/text.lisp` | 0 | 105 | Twelve operations; [contracts and budget measurements](findings/0011-text.md). |
 
 **Items in order.** Starting point: the commit that adds this section.
 
@@ -102,7 +103,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [ ] **APP-2. Text. Finding.** Find the smallest set of string primitives from which a Forma library can build `split`, `join`, `trim`, `index-of`, `slice`, `starts-with?`, `ends-with?`, `upper`, `lower`, `pad-left`, `parse-int` and `format-int`. Decide and specify what a position counts (bytes, code points or something else) and what happens at an invalid position. Write `preludes/text.lisp` over those primitives. **Accept:** fixtures for each primitive on all three implementations, including non-ASCII text and boundaries; library tests for empty input, no match and repeated separators; the task list stores titles as plain strings and its `matches` uses the library; the note reports the primitive count and what a pure-library version without them would have cost.
   - [x] APP-2a. [One primitive](findings/0011-text.md) exposes Unicode scalar values as a vector of strings. Six new D2 fixtures and standalone calls passed.
-  - [ ] APP-2b. Build and test the twelve text operations in Forma and document their boundaries and cost.
+  - [x] APP-2b. All twelve operations in Forma, with [boundaries and cost](findings/0011-text.md). `node bench/text.mjs` passes 34 checks on three targets.
   - [ ] APP-2c. Move the task list to string titles and library search; verify workspace compatibility and finish the finding.
 
 - [ ] **APP-3. Keyed collections. Finding.** Records have literal keys only. Write `preludes/dict.lisp` and `preludes/set.lisp` with keys computed at run time (`dict-get`, `dict-put`, `dict-remove`, `dict-keys`, `dict-merge-with`, membership, union) and `sort-by` in `preludes/sequence.lisp`, first as plain Forma over vectors. Measure them at 10, 1,000 and 100,000 entries on native and Wasm with time and logical budget. Only then decide whether a primitive is justified. **Accept:** the types infer without annotations at use sites; the measurements are in the note; `group-by` and `frequencies` in the sequence library are rebuilt on the dictionary if that is faster.
@@ -232,7 +233,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors. EV-7: 51 standalone binaries across 17 rules | More result types; standalone `quot`; rules without generators |
 | Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7); typeclasses: 10,000 (3,334 T5, 3,333 each T6 and T9); template macros: 10,000 L2; local actions: 10,000 (5,000 each E1 and E2) | More varied declarations and host interactions |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
-| Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
+| Libraries and UI | Twelve sequence checks and 34 text checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 213/213 across 27 rules. A1: 108 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
@@ -341,6 +342,9 @@ node experiments/web/verify.mjs
 node experiments/web/snapshots.mjs
 node bench/lending.mjs
 node examples/expenses/run.mjs
+node bench/text.mjs
+node bench/text-search.mjs
+node bench/text-cost.mjs
 ./forma run examples/lending.lisp
 ./forma run examples/sequence.lisp
 ```

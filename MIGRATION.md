@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2b. `node bench/text.mjs` passed 34 checks on native,
+Wasm and a standalone executable using `preludes/text.lisp`. Invalid
+half-open slices and decimal overflow yield `None`. Case conversion
+is ASCII-only; literal search counts Unicode scalars. `node
+bench/text-cost.mjs` measured 821 steps for the task search example
+including library startup. See [the contract and costs](findings/0011-text.md).
+
 2026-12-24 · APP-2a. `text-chars` splits strings into Unicode scalars.
 `node scripts/gate.mjs --full` passed 128 Blood tests, 213 fixtures on
 native, Wasm, Python and isolated Python, 62 core checks and direct and
