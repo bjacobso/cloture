@@ -8,8 +8,8 @@ import {createSession} from "../../wasm/session.mjs";
 
 const read = path => readFileSync(path,"utf8");
 const module = await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
-const open = () => new Workspace(() => createSession(module), read("experiments/ui/ui.lisp"),
-  "tasks", read("preludes/sequence.lisp"));
+const open = (text=read("preludes/text.lisp")) => new Workspace(() => createSession(module),
+  read("experiments/ui/ui.lisp"), "tasks", read("preludes/sequence.lisp"), text);
 const app = open();
 const event = {target:"book",value:""};
 const state = () => JSON.stringify([app.index,app.revisions,app.rows,app.model]);
@@ -47,6 +47,25 @@ try {
     incompatible.sequence += "\n";
     await assert.rejects(incompatible.restore(saved), /Incompatible/);
     assert.equal(incompatible.session,undefined);
+    await assert.rejects(open("; changed text module").restore(saved), /Incompatible/);
+    const earlier = open(""), replay = open();
+    try {
+      await earlier.apply(`(type Task {:id String :letters (Vector String) :done Bool})
+        (type Model {:query String :selected String :tasks (Vector Task)})
+        (signature init (-> Model))
+        (define init [] {:query "" :selected "" :tasks [{:id "a" :letters ["π"] :done false}]})
+        (define view [m] [(heading "title" (first (get (first m.tasks) :letters)))])
+        (define update [m e] m)`);
+      for (const migrate of [false,true]) {
+        if (migrate) await earlier.apply(upgrade(earlier.source),{migrate:true});
+        const legacy = await earlier.snapshot();
+        await replay.restore(legacy);
+        assert.equal(await replay.snapshot(),legacy);
+        assert.equal(replay.rows[0].label,"π");
+      }
+      await replay.restore(saved);
+      assert.equal(replay.model.tasks[0].title,"book train");
+    } finally { earlier.session?.dispose(); replay.session?.dispose(); }
     app.update(event);
     assert.equal(state(),after);
     await app.move(1);

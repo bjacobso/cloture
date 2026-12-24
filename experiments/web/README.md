@@ -63,6 +63,8 @@ checks without executing. `:compare` evaluates in the preceding and current
 source revisions, independently of UI event history. `:help` lists commands.
 
 The workspace explicitly loads [sequence.lisp](../../preludes/sequence.lisp).
+The task list imports `index-of` from [text.lisp](../../preludes/text.lisp)
+to search plain string titles.
 The inspector shows current state; `(init)` always returns fresh state.
 Use trusted programs; evaluation runs on the UI thread.
 
@@ -78,7 +80,11 @@ between hosts, pass the string from `await app.snapshot()` to
 contains `name`, `revisions` (1–30 source strings), `index` (zero-based),
 `model` and `dependencies` (SHA-256 of the UTF-8 `JSON.stringify` output
 of `uiProject` with empty app source). Supply matching UI, contract and
-sequence sources locally. Only the selected revision is checked immediately;
+sequence sources locally, plus the text module for current tasks.
+Earlier task workspaces with `letters` vectors replay their own source
+using the original dependency set. Restoring them preserves their model
+and history. Start a fresh task list to use string titles.
+Only the selected revision is checked immediately;
 undo and redo check other revisions on demand.
 
 Models are limited to a lamp Boolean or the task list’s query, selection
@@ -107,7 +113,8 @@ into a fresh session and applies the draft before publishing it. The
 Programmatically, use `await app.apply(draft,{migrate:true})` or
 `await app.restore(saved,{upgrade:draft})`. Normal Run never calls `migrate`.
 
-This profile accepts the original expanded task type and adds one required
+This profile accepts either known task type (string titles or legacy
+letter vectors) and adds one required
 Boolean field. The contract checks a call to `migrate` from that type to
 the draft's `Model`. Dependencies must still match. Undo across this edit
 restores the prior model; redo restores the last model on the new side.

@@ -38,10 +38,17 @@ priv fn widgets(script: Script, model: Data) -> Vec<Widget> fails { Problem } {
     rows
 }
 
-priv fn mount(prelude: str, path: str, source: str, previous: Option<Data>) -> Desktop fails { Problem } {
+struct Libraries { ui: str, text: str }
+
+priv fn mount(prelude: Libraries, path: str, source: str, previous: Option<Data>) -> Desktop fails { Problem } {
     let script = new_script()
-    let _ = load_script(mut script, "ui.lisp", prelude)?
-    let _ = load_script(mut script, path, source)?
+    let parts = std.text.split(path, "/")
+    let entry = "/experiments/ui/${parts[parts.len() - 1]}"
+    let sources: Map<str, str> = Map.new()
+    sources.insert("/ui.lisp", prelude.ui.clone())
+    sources.insert("/preludes/text.lisp", prelude.text.clone())
+    sources.insert(entry.clone(), source.clone())
+    let _ = load_project(mut script, Project { entry, sources, preludes: ["/ui.lisp"] })?
     // Unify both the update result and a retained model with the new init type.
     // The unchosen branch is checked but never reinitializes the live model.
     let _ = load_script(mut script, "ui-contract",
@@ -52,7 +59,7 @@ priv fn mount(prelude: str, path: str, source: str, previous: Option<Data>) -> D
     Desktop { script, model, widgets: rows }
 }
 
-priv fn reload(mut app: Desktop, prelude: str, path: str, source: str, reset: bool) needs { std.sys.Stdio } {
+priv fn reload(mut app: Desktop, prelude: Libraries, path: str, source: str, reset: bool) needs { std.sys.Stdio } {
     let previous: Option<Data> = if reset { .None } else { .Some(app.model.clone()) }
     let pending = try mount(prelude, path, source, previous)
     match move pending {
@@ -115,7 +122,7 @@ priv fn tap(mut scene: ui.Scene<UiMsg>, mut app: Desktop, key: str) -> bool need
     true
 }
 
-priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: str, move source: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let sh = ui.Window.open(400.0, 320.0, "Forma", .Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
     defer sh.close()
@@ -181,7 +188,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     if args.len() < 2 { std.sys.Stdio.eprintln("usage: forma-ui ui.lisp app.lisp"); return 2 }
     let p: Option<str> = try std.sys.Fs.read_text(args[0])
     let a: Option<str> = try std.sys.Fs.read_text(args[1])
-    let .Some(prelude) = p else { std.sys.Stdio.eprintln("cannot read ${args[0]}"); return 2 }
+    let .Some(widgets) = p else { std.sys.Stdio.eprintln("cannot read ${args[0]}"); return 2 }
+    let dir = std.path.parent(args[0]) ?? "."
+    let file = std.path.normalize(std.path.join(dir, "../../preludes/text.lisp"))
+    let library: Option<str> = try std.sys.Fs.read_text(file)
+    let prelude = Libraries { ui: widgets, text: library ?? "" }
     let .Some(source) = a else { std.sys.Stdio.eprintln("cannot read ${args[1]}"); return 2 }
     let loaded = try mount(prelude, args[1], source, .None)
     if loaded is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }

@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2c. Tasks now have `:title String` and import `index-of`.
+Blood UI passed eight native snapshots, input, reload, rollback and reset.
+Rune's native transition test passed. Web session tests checked Unicode
+matching, dependency invalidation and both workspace formats. Saved v1
+and v2 workspaces from `2b00b2a` round-tripped byte-for-byte and handled
+the next event after returning to the original model. Legacy workspaces
+keep the saved program and letter vectors; no source rewrite is attempted.
+See [the text finding](findings/0011-text.md) for reproduction.
+
 2026-12-24 · APP-2b. `node bench/text.mjs` passed 34 checks on native,
 Wasm and a standalone executable using `preludes/text.lisp`. Invalid
 half-open slices and decimal overflow yield `None`. Case conversion

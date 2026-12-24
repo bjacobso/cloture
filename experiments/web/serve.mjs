@@ -13,6 +13,7 @@ const routes = new Map([
   ["/session.mjs", ["../../wasm/session.mjs", "text/javascript"]],
   ["/session.wasm", ["../../build/forma-session-v1.wasm", "application/wasm"]],
   ["/sequence.lisp", ["../../preludes/sequence.lisp", "text/plain; charset=utf-8"]],
+  ["/text.lisp", ["../../preludes/text.lisp", "text/plain; charset=utf-8"]],
   ...["ui", "tasks", "light"].map(name =>
     [`/${name}.lisp`, [`../ui/${name}.lisp`, "text/plain; charset=utf-8"]])
 ]);

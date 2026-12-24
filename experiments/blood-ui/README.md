@@ -24,7 +24,10 @@ without carrying state forward. There is no automatic migration.
 
 The build stages a separate entry point and manifest in `build/blood-ui`.
 This keeps UI dependencies out of the standard Forma package. The executable
-calls `load_script` and `call_script` directly. No Rust toolchain, C session
+loads a project containing the UI prelude, the application and the text
+library at `../../preludes/text.lisp` relative to the prelude. On reload
+it reuses the same library sources. The host checks its contract with
+`load_script` and dispatches events with `call_script`. No Rust toolchain, C session
 protocol, JavaScript runtime or separate Forma library is required.
 
 Both this host and [Rune](../rune/README.md) use [the same prelude](../ui/ui.lisp).

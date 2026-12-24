@@ -17,7 +17,7 @@ const library = `(import "./preludes/sequence.lisp" :as seq)
 (define frequencies-by seq/frequencies-by)
 (define group-by seq/group-by)`;
 
-export function uiProject(name, source, prelude, sequence="") {
+export function uiProject(name, source, prelude, sequence="", textLibrary="") {
   const files = [
     {path:"/ui.lisp", source:prelude},
     {path:`/${name}.lisp`, source},
@@ -28,6 +28,7 @@ export function uiProject(name, source, prelude, sequence="") {
     files.push({path:"/preludes/sequence.lisp", source:sequence}, {path:"/library.lisp", source:library});
     preludes.unshift("/library.lisp");
   }
+  if (textLibrary) files.push({path:"/preludes/text.lisp",source:textLibrary});
   return {format:"forma-source/v1", entry:"/contract.lisp", preludes, files};
 }
 
@@ -42,9 +43,11 @@ function fields(record, names) {
     Object.keys(record).length === names.length && names.every(k => Object.hasOwn(record,k));
 }
 
-// This is the expanded type returned by inspecting the original task init.
-// Only this known type can enter the generated contract.
-const oldTasks = "{:query String :selected String :tasks (Vector {:id String :letters (Vector String) :done Bool})}";
+// Only known initializer types can enter the generated migration contract.
+const taskTypes = new Set([
+  "{:query String :selected String :tasks (Vector {:id String :title String :done Bool})}",
+  "{:query String :selected String :tasks (Vector {:id String :letters (Vector String) :done Bool})}"
+]);
 function checkModel(name, model, extended=false) {
   if (name === "light" && typeof model === "boolean") return;
   const keys = ["query","selected","tasks"];
@@ -52,9 +55,10 @@ function checkModel(name, model, extended=false) {
   if (name === "tasks" && fields(model, keys) &&
       typeof model.query === "string" && typeof model.selected === "string" &&
       Array.isArray(model.tasks) && model.tasks.every(t =>
-        fields(t, ["id","letters","done"]) && typeof t.id === "string" &&
-        typeof t.done === "boolean" && Array.isArray(t.letters) &&
-        t.letters.every(s => typeof s === "string"))) return;
+        typeof t?.id === "string" && typeof t.done === "boolean" &&
+        ((fields(t, ["id","title","done"]) && typeof t.title === "string") ||
+         (fields(t, ["id","letters","done"]) && Array.isArray(t.letters) &&
+          t.letters.every(s => typeof s === "string"))))) return;
   throw new Error("Unsupported workspace model");
 }
 function slice(bytes, start, end) {
@@ -78,14 +82,16 @@ function view(session, model) {
 
 // Keep source revisions and one session with the active module graph.
 export class Workspace {
-  constructor(openSession, prelude, name, sequence="") {
+  constructor(openSession, prelude, name, sequence="", textLibrary="") {
     Object.assign(this, {openSession, prelude, name, revisions:[], transitions:[], index:-1, log:[]});
     this.sequence = sequence;
+    this.textLibrary = textLibrary;
+    this.availableText = textLibrary;
   }
   get source() { return this.revisions[this.index]; }
 
-  dependencies() {
-    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence)));
+  dependencies(library=this.textLibrary) {
+    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence, library)));
   }
 
   async snapshot() {
@@ -110,7 +116,7 @@ export class Workspace {
     const keys = ["name","revisions","index","model","dependencies"];
     if (extended) keys.push("transitions");
     if (!fields(data, keys) ||
-        data.name !== this.name || data.dependencies !== await this.dependencies() ||
+        data.name !== this.name ||
         !Array.isArray(data.revisions) || data.revisions.length > 30 ||
         !data.revisions.every(s => typeof s === "string") || !Number.isInteger(data.index) ||
         data.index < 0 || data.index >= data.revisions.length) throw new Error("Incompatible workspace");
@@ -127,7 +133,13 @@ export class Workspace {
         checkModel(this.name,edge.after,true);
       }
     }
-    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence);
+    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.availableText);
+    if (data.dependencies !== await staged.dependencies()) {
+      // Replay earlier snapshots with their exact dependency set.
+      if (this.name !== "tasks" || data.dependencies !== await staged.dependencies(""))
+        throw new Error("Incompatible workspace");
+      staged.textLibrary = "";
+    }
     staged.revisions = data.revisions;
     staged.transitions = data.transitions ?? data.revisions.map(() => null);
     staged.model = data.model;
@@ -144,7 +156,7 @@ export class Workspace {
   }
 
   load(session, source) {
-    session.project(uiProject(this.name, source, this.prelude, this.sequence));
+    session.project(uiProject(this.name, source, this.prelude, this.sequence, this.textLibrary));
   }
 
   async apply(source, {reset=false, index, retain=false, migrate=false} = {}) {
@@ -152,12 +164,13 @@ export class Workspace {
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       let model, rows;
-      const bundle = uiProject(this.name,source,this.prelude,this.sequence);
+      const bundle = uiProject(this.name,source,this.prelude,this.sequence,this.textLibrary);
       const previous = this.model;
       const edge = index === undefined || retain ? null : this.transitions[Math.max(index,this.index)];
       if (migrate) {
+        const oldTasks = this.session?.inspect("migration","(init)");
         if (reset || index !== undefined || this.name !== "tasks" || !this.session ||
-            this.session.inspect("migration","(init)") !== oldTasks)
+            !taskTypes.has(oldTasks))
           throw new Error("Migration requires the original task model");
         checkModel(this.name,previous);
         bundle.files.find(f => f.path === bundle.entry).source += `

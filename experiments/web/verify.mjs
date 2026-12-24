@@ -7,9 +7,10 @@ import {createSession} from "../../wasm/session.mjs";
 const module = await WebAssembly.compile(await readFile("build/forma-session-v1.wasm"));
 const read = name => readFile(`experiments/ui/${name}.lisp`, "utf8");
 const sequence = await readFile("preludes/sequence.lisp", "utf8");
-const app = new Workspace(() => createSession(module), await read("ui"), "tasks", sequence);
+const textLibrary = await readFile("preludes/text.lisp","utf8");
+const app = new Workspace(() => createSession(module), await read("ui"), "tasks", sequence, textLibrary);
 const tasks = await read("tasks"), lamp = await read("light");
-const project = uiProject("tasks", tasks, app.prelude, sequence);
+const project = uiProject("tasks", tasks, app.prelude, sequence, textLibrary);
 const cli = execFileSync("./forma", ["project","call","-","init"],
   {input:JSON.stringify(project), encoding:"utf8"}).trim();
 const linked = await createSession(module);
@@ -37,6 +38,8 @@ try {
 } finally { linked.dispose(); }
 try {
   await app.apply(tasks);
+  assert.equal(app.model.tasks[0].title,"book train");
+  assert.equal(app.session.call("matches",["🙂π",{id:"test",title:"a🙂π",done:false}]),true);
   app.update({target:"search",value:"rain"});
   app.update({target:"book",value:""});
   assert.equal(await app.evaluate("(define square [x] (* x x))"), "Defined square");

@@ -157,13 +157,18 @@ pub struct App {
 impl App {
     pub fn load(path: &Path) -> Result<Self> {
         let mut session = Session::open()?;
-        for p in [
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../ui/ui.lisp"),
-            path.to_owned(),
-        ] {
-            let source = std::fs::read_to_string(&p).with_context(|| p.display().to_string())?;
-            session.exchange("load", &p.to_string_lossy(), &source, &[])?;
-        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |p: &Path| std::fs::read_to_string(p).with_context(|| p.display().to_string());
+        let project = serde_json::json!({
+            "format":"forma-source/v1", "entry":"/experiments/ui/app.lisp",
+            "preludes":["/ui.lisp"],
+            "files":[
+                {"path":"/ui.lisp","source":read(&root.join("experiments/ui/ui.lisp"))?},
+                {"path":"/preludes/text.lisp","source":read(&root.join("preludes/text.lisp"))?},
+                {"path":"/experiments/ui/app.lisp","source":read(path)?}
+            ]
+        });
+        session.exchange("project", "project", &project.to_string(), &[])?;
         let model = session.call("init", &[])?;
         let widgets = decode(session.call("view", &model)?)?;
         Ok(Self {
