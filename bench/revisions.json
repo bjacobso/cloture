@@ -3,7 +3,7 @@
   ["(define fee [n] (+ n 2)) (define total [n] (* 2 (fee n))) (define other [fee] (+ fee 7)) (define bill [n] (total n))", "(bill 5)", "14", "revision 2: reused 1, rechecked 3"],
   ["(define fee [n] false) (define total [n] (* 2 (fee n))) (define other [fee] (+ fee 7)) (define bill [n] (total n))", "(bill 5)", "14", null],
   ["(define fee [n] (+ n 1)) (define total [n] (* 2 (fee n))) (define other [fee] (+ fee 7)) (define bill [n] (total n))", "(bill 5)", "12", "revision 3: reused 1, rechecked 3"],
-  ["(define even? [n] (if (= n 0) true (odd? (- n 1)))) (define odd? [n] (if (= n 0) false (even? (- n 1)))) (define other [n] n)", "(odd? 3)", "true", "revision 4: rebuilt 3"],
+  ["(define even? [n] (if (= n 0) true (odd? (- n 1)))) (define odd? [n] (if (= n 0) false (even? (- n 1)))) (define other [n] n)", "(odd? 3)", "true", "revision 4: reused 0, rechecked 3"],
   ["(define even? [n] (if (= n 0) false (odd? (- n 1)))) (define odd? [n] (if (= n 0) false (even? (- n 1)))) (define other [n] n)", "(odd? 3)", "false", "revision 5: reused 1, rechecked 2"],
   ["(signature fee (-> Int Int)) (define fee [n] (+ n 9))", "(fee 5)", "14", "revision 6: rebuilt 2"],
   ["(define fee [n] (+ n 10)) (quot 1 0)", "(fee 5)", "14", null],
@@ -14,10 +14,13 @@
   ["(signature fee (-> Bool Bool)) (define fee [n] n) (define total [n] (* 2 (fee n))) (define other [x] x)", "(total 5)", "10", null],
   ["(signature fee (-> Int Int)) (define fee [n] n) (define total [n] (fee n)) (define other [x] x)", "(total 5)", "5", "revision 10: reused 2, rechecked 1"],
   ["(signature fee (-> Bool Bool)) (define fee [n] n) (define total [n] (fee n)) (define other [x] x)", "(total true)", "true", "revision 11: reused 1, rechecked 2"],
-  ["(define d 2) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "7", "revision 12: rebuilt 5"],
+  ["(define d 2) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "7", "revision 12: reused 0, rechecked 5"],
   ["(define d 3) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "5", "revision 13: reused 1, rechecked 4"],
   ["(define d 0) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "5", null],
   ["(define d other) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "5", null],
   ["(define d 3) (define f [n] (quot n d)) (define added [n] (f n)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "(added 30)", "10", "revision 14: reused 5, rechecked 1"],
-  ["(define d 3) (define f [n] (quot n d)) (define added [n] (f n)) (define a (f 12)) (define b (+ a 1)) (define other 7) (define other 8)", "other", "7", null]
+  ["(define d 3) (define f [n] (quot n d)) (define added [n] (f n)) (define a (f 12)) (define b (+ a 1)) (define other 7) (define other 8)", "other", "7", null],
+  ["(define d 3) (define f [n] (quot n d)) (define a (f 12)) (define b (+ a 1)) (define other 7)", "b", "5", "revision 15: reused 5, rechecked 0"],
+  ["(define d 3) (define a (f 12)) (define b (+ a 1)) (define other 7)", "(f 12)", "4", null],
+  ["(define d 3) (define f [n] (quot n d)) (define a (added 12)) (define b (+ a 1)) (define other 7)", "b", "5", null]
 ]

@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9e. `node scripts/gate.mjs --full` checks removal from
+the type and runtime environments. Deleting `added` reused all five
+surviving definitions. Deleting `f` while `a` still calls it failed and
+the original `f` remained callable. Complete replacement with no shared
+names still takes the rebuild path. Removed syntax remains in the arena.
+`node bench/sessions.mjs` also exercises all 16 subsets of four definitions;
+eight were rejected for a missing dependency, with the prior result intact.
+
 2026-12-24 · LIVE-9d. `node scripts/gate.mjs --full` includes an insertion
 in the middle of a file and a duplicate-name attempt in `bench/revisions.json`.
 The revision index maps names to the previous form and signature, so

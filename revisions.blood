@@ -75,12 +75,14 @@ priv fn live_definitions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
 
 priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64>,
                  previous: Map<str,u64>, mut budget: Budget) -> Set<u64> needs { Checkpoint } fails { Problem } {
-    let positions: Map<str,u64> = Map.new()
+    let positions = previous.clone()
+    let retained: Set<str> = Set.new()
     let graph = Callers {}
     let queue: Vec<u64> = []
     let dirty: Set<u64> = Set.new()
     for i in 0..roots.len() {
         positions.insert(file.names[i].clone(), i)
+        let _ = retained.insert(file.names[i].clone())
         let prior = previous.lookup(file.names[i]) ?? old.names.len()
         if prior == old.names.len() || old.forms[prior] != file.forms[i] || old.signatures[prior] != file.signatures[i] {
             queue.push(i)
@@ -89,6 +91,17 @@ priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64
     }
     for i in 0..roots.len() {
         live_edges(nodes, nodes[roots[i]].children[2], i, positions, mut graph, mut budget)?
+    }
+    // A removed definition has no candidate index. Start invalidation at
+    // any remaining references so the checker diagnoses the missing name.
+    for key in old.names {
+        if retained.contains(key) { continue }
+        let link = graph.heads.lookup(key) ?? 0
+        while link > 0 {
+            let edge = graph.edges[link - 1]
+            if dirty.insert(edge.index) { queue.push(edge.index) }
+            link = edge.next
+        }
     }
     // Reused globals are visible in the candidate environment. If an edge
     // crosses an eager initializer forwards, check the entire sequence so
@@ -143,27 +156,34 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     scratch(mut budget.temporary_bytes, old.names.len() + file.names.len(), 96, path, "revision index")?
     let previous: Map<str,u64> = Map.new()
     for i in 0..old.names.len() { previous.insert(old.names[i].clone(), i) }
+    let seen: Set<str> = Set.new()
+    let removed: Vec<str> = []
     let reason = ""
     if !pure { file.names = []; reason = "unsupported declaration or expression" }
     else if old.names.len() == 0 { reason = "no reusable definitions" }
     else if old.path != path { reason = "file changed" }
     else {
-        let seen: Set<str> = Set.new()
         let next: u64 = 0
         for key in file.names {
             if !seen.insert(key.clone()) { reason = "duplicate binding"; break }
             if previous.lookup(key) is .Some(index) {
-                if index != next { reason = "binding order changed"; break }
-                next += 1
+                if index < next { reason = "binding order changed"; break }
+                next = index + 1
             }
         }
-        if next != old.names.len() && reason.is_empty() { reason = "binding removed" }
+        if next == 0 && reason.is_empty() { reason = "no shared bindings" }
     }
     let work: Vec<u64> = []
     let names: Vec<str> = []
     let reused: Vec<str> = []
     if reason.is_empty() {
         let dirty = affected(old, file, pending.session.nodes, definitions, previous, mut budget)?
+        for key in old.names {
+            if seen.contains(key) { continue }
+            let _ = pending.checker.env.remove(key)
+            let _ = pending.session.globals.remove(key)
+            removed.push(key.clone())
+        }
         for i in 0..definitions.len() {
             let key = file.names[i]
             if !dirty.contains(i) { reused.push(key.clone()); continue }
@@ -184,6 +204,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let report = if reason.is_empty() {
         "revision ${file.revision}: reused ${reused.len()}, rechecked ${names.len()} (edits and dependents): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
     } else { "revision ${file.revision}: rebuilt ${work.len()} forms: $reason" }
+    if removed.len() > 0 { report.push("; removed: ${std.json.encode(removed)}") }
     output_cost(mut budget, report.len(), path)?
     pending.live = file
     script = pending

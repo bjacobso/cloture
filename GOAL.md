@@ -59,7 +59,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] **LIVE-9b.** Changed signatures recheck callers.
   - [x] **LIVE-9c.** Eager value definitions re-evaluate dependents in order.
   - [x] **LIVE-9d.** Added definitions.
-  - [ ] **LIVE-9e.** Removed definitions.
+  - [x] **LIVE-9e.** Removed definitions.
   - [ ] **LIVE-9f.** Reordered definitions.
   - [ ] **LIVE-9g.** Edit one project module without rebuilding the graph; show browser task function reuse with counters.
 
@@ -164,7 +164,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call | More result types, ill-typed mutants, standalone code |
-| Live development | Signed REPL reuse, eager updates, insertions and undo; 21 revision cases compared with fresh native and Wasm sessions; task snapshot restored across processes | Removal, reorder and project edits; reclaim old syntax |
+| Live development | Signed REPL reuse, eager updates, insertions, deletions and undo; 24 shared cases and 16 Wasm deletion subsets | Reorder and project edits; reclaim old syntax |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 161/161. A1: 74 same, 2 different, 1 unchecked failure per Blood target | Broaden fixture coverage and test standalone language programs. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |

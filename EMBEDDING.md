@@ -210,8 +210,9 @@ names, or the reason for a full rebuild. Errors leave the session unchanged.
 An ordinary `load` ends incremental editing; start a new session to resume.
 
 Files consisting of functions and eager values qualify when existing
-bindings retain their relative order. Inserting a definition preserves
-unchanged bindings. Adding, removing or editing a signature invalidates the
+bindings retain their relative order. Inserting or deleting a definition
+preserves independent bindings. A reference to a deleted name rejects
+the edit. Adding, removing or editing a signature invalidates the
 definition and its transitive callers. The reader and resolver visit the whole file.
 The checker and evaluator receive only changed forms and their transitive
 dependents. Eager values are evaluated in source order. Forward references

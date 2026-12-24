@@ -35,7 +35,14 @@ class NativeSessions(unittest.TestCase):
                     else:
                         clean.load("app", source)
                         self.assertEqual(clean.probe("test", expr), expected)
-                        self.assertTrue(live.revise("app", source).startswith(report))
+                        actual = live.revise("app", source)
+                        self.assertTrue(actual.startswith(report), actual)
+                        if report.startswith("revision 15:"):
+                            self.assertIn('removed: ["added"]', actual)
+                            with self.assertRaises(FormaError):
+                                live.inspect("test", "added")
+                            with self.assertRaises(FormaError):
+                                live.call("added", [30])
                         self.assertEqual(live.inspect("test", expr), clean.inspect("test", expr))
                     self.assertEqual(live.probe("test", expr), expected)
 

@@ -27,12 +27,43 @@ try {
         const result = live.revise("app", source);
         assert.ok(result.startsWith(report), report);
         if (report.includes("reused 1")) assert.match(result, /reused: \["other"\]$/);
+        if (report.startsWith("revision 15:")) {
+          assert.match(result, /removed: \["added"\]/);
+          assert.throws(() => live.inspect("test","added"), FormaError);
+          assert.throws(() => live.call("added",[30]), FormaError);
+        }
         assert.equal(live.inspect("test",expr),clean.inspect("test",expr));
       }
       assert.equal(live.probe("test", expr), expected);
     } finally { clean.dispose(); }
   }
 } finally { live.dispose(); }
+
+// Exhaust deletion subsets, including deleting every definition, keeping a
+// shadowed parameter, and retaining a caller after dropping its dependency.
+const definitions = ["(define base 2)", "(define f [x] (+ base x))",
+  "(define cached (f 4))", "(define spare [f] f)"];
+const probes = ["base","(f 3)","cached","(spare 1)"];
+for (let mask=0; mask<16; mask++) {
+  const edited = await createSession(module), clean = await createSession(module);
+  try {
+    edited.revise("test",definitions.join(" "));
+    const keep = i => mask & (1 << i);
+    const source = definitions.filter((_,i) => keep(i)).join(" ");
+    if ((keep(1) && !keep(0)) || (keep(2) && !keep(1))) {
+      assert.throws(() => clean.load("test",source),FormaError);
+      assert.throws(() => edited.revise("test",source),FormaError);
+      assert.equal(edited.probe("test","cached"),"6");
+    } else {
+      clean.load("test",source);
+      edited.revise("test",source);
+      for (const [i,expr] of probes.entries()) {
+        if (keep(i)) assert.equal(edited.probe("test",expr),clean.probe("test",expr));
+        else assert.throws(() => edited.probe("test",expr),FormaError);
+      }
+    }
+  } finally { edited.dispose(); clean.dispose(); }
+}
 
 const trace = await load(readFileSync("build/forma-api.wasm"),"trace");
 assert.throws(()=>trace("(macro (again x) `(again ~x)) (again 0)"),/expansion limit/);
