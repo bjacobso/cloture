@@ -8,12 +8,22 @@ approve it. Each case in `journeys.lisp` starts fresh. Run from the repo root:
 ./forma check examples/expenses/journeys.lisp
 ./forma emit-json examples/expenses/journeys.lisp
 node examples/expenses/run.mjs
+node examples/expenses/run.mjs --standalone
 ./forma run examples/expenses/reasons.lisp
 ```
 
-The runner checks the Forma source and reads the exported cases. At this
-stage it reports each case as unimplemented. A successful exit verifies
-the data only. The policy engine and importer are still to come.
+The runner compares native and Wasm reports. `--standalone` also builds
+and compares an executable. A temporary edit changes the expected outcome
+for “team lunch”; the report must name only that case and exit 1.
+Use `node examples/expenses/run.mjs --report examples/expenses/run.lisp`
+to print the failing names for the current source.
+
+`decide.lisp` takes the category rules, organization, one line, the
+claimant's monthly totals and today's day number. Only automatic approval
+adds to spending. A rejection retains all applicable receipt and limit
+reasons. A missing or cyclic reporting chain returns `no-approver`.
+The runner currently handles one normalized line or the malformed raw
+amount fixture. General batch import follows separately.
 `reasons.lisp` counts journeys by expected reason. A repeated reason
 within one journey counts once. Ties retain first appearance order.
 

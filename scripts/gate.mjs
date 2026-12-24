@@ -47,7 +47,7 @@ if (full) {
   stage("canvas", node, "experiments/web/verify-canvas.mjs","--serve");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
-  stage("expense journeys", node, "examples/expenses/run.mjs");
+  stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("policy expansion", node, "bench/expense-policy.mjs");
   stage("standalone integer division", node, "bench/aot-quot.mjs");
   stage("text library", node, "bench/text.mjs");

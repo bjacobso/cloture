@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-6b. `node examples/expenses/run.mjs --standalone`
+produced identical 4,208-byte reports on native, Wasm and a standalone
+binary. All 20 journeys passed. Changing just the team lunch expectation
+in a temporary copy returned status 1 and `["team lunch"]`. Also checked
+preservation of another category, mixed missing and rejected reasons,
+and cyclic reporting lines. `./forma check examples/expenses/decide.lisp`
+shows a pure signature. Raw input is limited to the APP-1 boundary cases.
+Policy trace checks and lending passed. `node scripts/gate.mjs` passed
+before and after (213 fixtures per target).
+
 2026-12-24 · APP-6a. The decision runner passed in the interpreter but
 `./forma emit-blood examples/expenses/run.lisp` stopped at
 `preludes/money.lisp:52:13`. The standalone target now lowers existing
