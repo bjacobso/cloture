@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-8. `node bench/first-contact.mjs` reproduced 171/192
+matches on the original draft. The [finding](findings/0009-first-contact.md)
+links the frozen implementation and 35 logged questions. Clarified
+the draft, added 15 fixtures, corrected Python printing and closed-record
+checks, and aligned diagnostic categories in the Blood adapter. Native,
+Wasm, Python and isolated Python passed 207/207. The independent model
+passed 56 core fixture values or error categories. The first-contact
+adapter has deliberately not been tuned to the tests.
+`node bench/fuzz.mjs --model --seed 1 --count 10000` retained the
+EV-4 digest, and `node bench/soundness.mjs --seed 1 --count 10000`
+retained the EV-5 totals after the Python changes.
+
 2026-12-24 · CORE-2. `node bench/fuzz.mjs --model --seed 1 --count 10000`
 agreed with native, Wasm, Python and unchecked Wasm on the original EV-4
 corpus (`dbf3c50ad0eee84472599066081f481e3b1f77c776355067b352d6c99befb736`).

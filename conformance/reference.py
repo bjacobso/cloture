@@ -72,6 +72,10 @@ def syntax(n):
     return n.token
 
 
+class SymbolValue(str):
+    """A keyword or primitive prints without string delimiters."""
+
+
 def literal(s):
     if s.startswith('"'):
         return "String", json.loads(s)
@@ -82,7 +86,7 @@ def literal(s):
     if re.fullmatch("-?[0-9]+", s):
         return "Int", int(s)
     if s.startswith(":"):
-        return s, s
+        return s, SymbolValue(s)
 
 
 def call(site, op, *args):
@@ -781,6 +785,8 @@ def infer(n, env, expected=None):
                 unify(want[1], actual, args[0])
         elif isinstance(want, tuple) and want[0] == "row" and args[0].token == "{":
             supplied = dict(actual[1])
+            if supplied.keys() - dict(want[1]).keys():
+                raise Rejection(args[0], "mismatch")
             for key, ty in want[1]:
                 optional = isinstance(ty, tuple) and ty[0] == "Optional"
                 if key not in supplied:
@@ -1031,7 +1037,7 @@ def evaluate(n, env):
         if s in env:
             return env[s]
         name, *path = s.split(".")
-        value = env.get(name, name)
+        value = env.get(name, SymbolValue(name))
         for key in path:
             value = value[key]
         return value
@@ -1095,6 +1101,10 @@ def evaluate(n, env):
 
 
 def display(value):
+    if isinstance(value, SymbolValue):
+        return str(value)
+    if hasattr(value, "constructor_name"):
+        return value.constructor_name
     if isinstance(value, Action):
         return "#<effect>"
     if isinstance(value, Tagged):
@@ -1125,6 +1135,8 @@ def typename(t, names):
             if t != "closed":
                 fields.append("& " + typename(t, names))
             return "{" + " ".join(fields) + "}"
+        if t[0] == "rest":
+            t = ("Variadic", *t[1:])
         return "(" + " ".join(typename(x, names) for x in t) + ")"
     return t
 
@@ -1143,6 +1155,8 @@ def observe(source, trace=False):
         program = expander.program(read(source))
         t = typename(check(program), {})
         env = {k: (lambda args, site, name=k: Tagged(name, args)) for k in constructors}
+        for name, constructor in env.items():
+            constructor.constructor_name = name
         env["None"] = Tagged("None", [])
         env.update({key: dispatch(method, env) for key, method in methods.items()})
         for expr in program:

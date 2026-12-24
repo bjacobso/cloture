@@ -64,6 +64,15 @@ T1–7, T9, L2 and E1–2 use the usual generator templates. A1, T8, T10–11,
 L1 and L3–7 have no separate generator templates. Coverage of a template
 does not imply support for the whole rule.
 
+## Replaying first contact
+
+`node bench/first-contact.mjs` uses Git history at `121f243` and the
+frozen Node 24 implementation in `conformance/cleanroom.mjs`. It checks
+the adapter digest and the historical 171/192 result, listing every
+disagreement. This experiment stays separate from the current qualification
+gate. See [the ambiguity log](../findings/0009-ambiguities.md) and
+[the original measurement](../findings/0009-first-contact.md).
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs

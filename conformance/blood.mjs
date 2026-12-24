@@ -17,8 +17,9 @@ if (target==="wasm") {
 const diagnostics=[
   [/^expected a binding name/,"invalid-binding"],
   [/^(invalid instance pattern|unsupported instance target)/,"invalid-instance-pattern"],
-  [/^wrong macro arity/,"macro-arity"],[/^duplicate definition /,"duplicate-definition"],
-  [/^ambiguous instance /,"ambiguous-instance"],
+  [/^(wrong macro arity|expected \d+ (form|macro) arguments?)/,"macro-arity"],[/^duplicate definition /,"duplicate-definition"],
+  [/^(ambiguous|duplicate) instance /,"ambiguous-instance"],
+  [/^unexpected field /,"mismatch"],
   [/^(invalid|nondecreasing) instance prerequisite\b/,"invalid-prerequisite"],
   [/^syntax error: /,"syntax-error"],[/^syntax-token requires/,"syntax-atom"],
   [/^syntax expects a fixed/,"syntax-slot"],[/^unquote outside/,"unquote-outside"],

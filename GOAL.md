@@ -12,6 +12,7 @@
 | RQ2 · Does checking change meaning? | A program that checks produces the same observation checked or dynamic, interpreted or compiled. | EV |
 | RQ3 · What can change while a program runs? | An incremental revision is indistinguishable from a clean rebuild, including when the model's type changes. | LIVE |
 | RQ4 · Is the specification sufficient? | Someone holding only `SPEC.md` can build an implementation that passes. | EV, SPEC |
+| RQ5 · Is it enough for a real program? | A complete application of about 1,000 lines can be written in Forma, with every missing capability supplied by a library or by a primitive whose need is shown. | APP |
 
 **Where we are.** The five live development milestones passed on 2026-12-24 (`8efb7ba` to `b7f7cc0`); see [Completed](#completed). They work on hand-written cases and narrow inputs. The next batch replaces hand-written confidence with generated evidence, writes the core down, and widens live editing past its current limits.
 
@@ -19,7 +20,7 @@
 
 **Start or resume with this prompt:**
 
-> Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Take the first unchecked item in “Next batch”, top to bottom, unless I name an item ID. Follow “Each iteration” exactly. When the item is checked off, continue with the next one. When the batch is empty, continue into “Later” in track order. Do not stop to ask about routine implementation decisions. If an item is blocked, record the blocker under it and move to the next unblocked item. Stop only when the queue is empty, every remaining item is blocked, or an item under “Needs a decision” is the only way forward. Preserve the original Forma checkout.
+> Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Take the first unchecked item in “Next mission”, top to bottom, unless I name an item ID. Follow “Each iteration” exactly. When the item is checked off, continue with the next one. When the mission is complete, continue into “Later” in track order. Do not stop to ask about routine implementation decisions. If an item is blocked, record the blocker under it and move to the next unblocked item. Stop only when the queue is empty, every remaining item is blocked, or an item under “Needs a decision” is the only way forward. Preserve the original Forma checkout.
 
 **Each iteration:**
 
@@ -75,6 +76,56 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **WRITE-2. First findings.** [README findings](README.md#findings) cover incremental replacement, portable workspaces and bounded lending comparison. Reproduced from a clean clone of `a327974`.
 
+## Next mission · A real program
+
+**Why.** Every Forma program so far is under 50 lines, and the whole public library is 217. The task list stores each title as a vector of one-letter strings because there is no way to look inside a string. The type system is far ahead of the vocabulary. This mission writes one complete application and lets what it lacks decide what gets built next.
+
+**The program: an expense desk.** A team states its expense policy in a small language. Expense lines arrive as text. Forma decides each one, explains why, and routes it to an approver. A reviewer works the queue in a window or a browser, edits a rule while the queue is open and sees which decisions move. The same decision function answers over HTTP.
+
+**Rules for this mission.**
+
+- Write the application first and stop at the first thing Forma cannot say. That gap becomes the next commit, in a library if a library can do it.
+- A new Blood primitive needs a row in the gap ledger showing what a library version cost or why it was impossible. A new primitive is a language change: add its rule and fixtures to `SPEC.md` and pass them on native, Wasm and Python.
+- Money is integer cents. The day is an input. Nothing reads a clock, a file or the network except through a host-supplied operation.
+- Application code lives in `examples/expenses/`, reusable vocabulary in `preludes/`. Nothing in Blood may mention expenses.
+- Keep every earlier gate passing. The lending example and the task list must keep working, and should get shorter where a new library replaces a workaround.
+
+**Gap ledger.** Add a row each time the application needs something Forma lacks.
+
+| Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
+| --- | --- | --- | ---: | ---: | --- |
+| | | | | | |
+
+**Items in order.** Starting point: the commit that adds this section.
+
+- [ ] **APP-1. Journeys before code.** Write `examples/expenses/README.md` describing the scenario, and `examples/expenses/journeys.lisp` holding at least 16 cases as data: inputs, expected decision, expected reasons. Cover an approved line, each kind of rejection, a missing receipt, a missing fact as distinct from a failing one, a line exactly on a limit, a manager chain of two, a foreign-looking malformed line and an empty batch. **Accept:** the journeys load and check as data, and a runner reports all of them as unimplemented rather than failing to start.
+
+- [ ] **APP-2. Text. Finding.** Find the smallest set of string primitives from which a Forma library can build `split`, `join`, `trim`, `index-of`, `slice`, `starts-with?`, `ends-with?`, `upper`, `lower`, `pad-left`, `parse-int` and `format-int`. Decide and specify what a position counts (bytes, code points or something else) and what happens at an invalid position. Write `preludes/text.lisp` over those primitives. **Accept:** fixtures for each primitive on all three implementations, including non-ASCII text and boundaries; library tests for empty input, no match and repeated separators; the task list stores titles as plain strings and its `matches` uses the library; the note reports the primitive count and what a pure-library version without them would have cost.
+
+- [ ] **APP-3. Keyed collections. Finding.** Records have literal keys only. Write `preludes/dict.lisp` and `preludes/set.lisp` with keys computed at run time (`dict-get`, `dict-put`, `dict-remove`, `dict-keys`, `dict-merge-with`, membership, union) and `sort-by` in `preludes/sequence.lisp`, first as plain Forma over vectors. Measure them at 10, 1,000 and 100,000 entries on native and Wasm with time and logical budget. Only then decide whether a primitive is justified. **Accept:** the types infer without annotations at use sites; the measurements are in the note; `group-by` and `frequencies` in the sequence library are rebuilt on the dictionary if that is faster.
+
+- [ ] **APP-4. Money and days.** `preludes/money.lisp`: cents to and from text such as `1,234.50`, rejection of malformed amounts as data, sums and percentages with stated rounding. `preludes/days.lisp`: a day number to and from `YYYY-MM-DD`, validity including leap years, difference in days, day of week. **Accept:** round trips over every day from 1900 to 2100 and 10,000 seeded amounts; overflow near the 64-bit limit is reported, not wrapped.
+
+- [ ] **APP-5. The policy language.** `preludes/expenses.lisp` defines declarations for a category with a per-line limit, a receipt threshold, a monthly cap and an approval rule. A separate `preludes/org.lisp` defines people, roles and reporting lines. A policy refers to roles declared in the org library. **Accept:** `examples/expenses/policy.lisp` reads as policy with no helper code in it; a wrong type, an unknown role and a duplicate category are each rejected at the argument the author wrote, shown by an expansion trace; `./forma emit-json` exports the policy and org as `forma-data/v1`; the gap ledger records anything the `form` and `macro` system could not express.
+
+- [ ] **APP-6. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
+
+- [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
+
+- [ ] **LIVE-11. Workspaces for any data-only model.** As specified under [Later](#live--live-forma-development). Done here because APP-8 needs it. **Accept:** as written there, plus the expense desk model saves and restores with no host code specific to it.
+
+- [ ] **APP-8. The review desk.** A model-view-update application over the shared UI library: import a batch, list the queue with decision and reasons, search by text, filter by status and category, select a line, approve or reject with a note, and show totals by category and by approver. **Accept:** the same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process; the UI library gains only widgets a second application could use, each listed in the gap ledger.
+
+- [ ] **APP-9. Edit a rule while the desk is open. Finding.** With a batch loaded, lower one category's limit in the running session. Report which definitions were reused, which lines changed decision and why, and undo. **Accept:** the edit rechecks the policy and its dependents without a full rebuild, shown by counters; the changed lines match a clean reload of the edited source; a policy edit that does not check leaves the queue untouched; the note says what a declaration edit costs compared with a function edit.
+
+- [ ] **LIVE-12. Exploration as a library.** As specified under [Later](#live--live-forma-development). **Accept:** as written there, with the expense policy as the second domain: two policy revisions compared over stated bounds and over the imported sample, changed decisions listed with a minimal case first.
+
+- [ ] **APP-10. One function, three doors.** Expose `decide` and batch import through the operations library as HTTP, RPC and MCP descriptions and as a standalone HTTP executable. Storage of submitted expenses is a service the host supplies. **Accept:** the same request gives the same response from the interpreter, Node and the executable; a test host replays a recorded journal with no storage present; a request the host has not granted is refused before any work.
+
+- [ ] **APP-11. Ten thousand lines of expenses. Finding.** Generate a seeded batch of 10,000 lines and run import, decisions and totals. Record time, peak memory and logical budget on native and Wasm, and find the worst hot spot with a profile. **Accept:** fix the hot spot if the fix is general, or record why not; the note gives lines per second and states the largest batch that fits the default limits.
+
+- [ ] **APP-12. What it took. Finding.** Write `findings/expense-desk.md`: lines of Forma in the application and in each library, primitives added with their justification, the completed gap ledger, what was awkward to write and what was pleasant, and an answer to RQ5. Update the README with a section on what you can build today, using this program as the example, and add the mission's commands to the gate. **Accept:** a reader can build and run the desk from the README with only the tools it names.
+
 ## Later
 
 Tracks in default priority order. Items within a track are ordered.
@@ -89,7 +140,7 @@ Tracks in default priority order. Items within a track are ordered.
   - [x] EV-6c. Template macros (L2).
   - [x] EV-6d. Actions with local handlers (E1–E2).
 - [x] **EV-7. Standalone agreement.** 51 generated executables agreed across 17 rule templates. The [standalone profile](bench/README.md#standalone-executables) lists the unsupported `quot` operation and rules without templates.
-- [ ] **EV-8. Clean-room implementation. Finding.** In a fresh session given only `SPEC.md`, write a reader, checker and evaluator in a language other than Python and Blood. It must not see the Blood source, `reference.py` or the expected values. Log every question the spec did not answer. **Accept:** the pass rate on first contact with the fixtures, the ambiguity log, and a `SPEC.md` change or fixture for each ambiguity.
+- [x] **EV-8. Clean-room implementation. Finding.** The [spec-only JavaScript implementation](findings/0009-first-contact.md) passed 171/192 on first contact. Addressed all 35 questions in the draft and added 15 fixtures.
 - [x] **EV-9. Deterministic budgets. Finding.** [All 182 allowances](findings/0010-step-boundaries.md) agreed across native, Wasm and standalone. Exact costs remain implementation-defined across releases.
 
 ### CORE · A stated core
@@ -175,7 +226,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks; shared CLI/Wasm task bundle; Blood UI desktop and Chrome canvas input and reload verified | Scrolling, responsive layout and screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
-| V2 language draft | Native, Wasm, Python and relocated Python passed 192/192 across 27 rules. A1: 95 same, 2 different, 1 unchecked failure per Blood target | Probe rule interactions and test standalone language programs. |
+| V2 language draft | Native, Wasm, Python and relocated Python passed 207/207 across 27 rules. A1: 105 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
@@ -267,6 +318,7 @@ node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py
 node conformance/run.mjs --coverage
 node bench/independent.mjs
+node bench/first-contact.mjs
 node bench/compare.mjs ../forma-lang
 node bench/check.mjs ../forma-lang
 node bench/expansion.mjs ../forma-lang

@@ -481,8 +481,9 @@ function datum(e) {
 }
 function show(v) {
   if (v===null) return "nil";
-  if (typeof v==="symbol" && v.description.startsWith(":")) return v.description;
-  if (typeof v==="symbol" || v.params || (v.tag && !v.values)) return "#<function>";
+  if (typeof v==="symbol") return v.description;
+  if (v.tag && !v.values) return v.tag;
+  if (v.params) return "#<function>";
   if (typeof v==="string") return JSON.stringify(v);
   if (v.syntax) return v.syntax;
   if (v.tag) return `(${[v.tag,...v.values.map(show)].join(" ")})`;
@@ -500,9 +501,11 @@ function typeName(t,names=new Map()) {
   if (t[0]==="row") {
     const [fields,tail]=fieldsOf(t);
     const parts=[...fields].map(([k,v])=>`${k} ${typeName(v,names)}`);
-    if (tail!=="closed") parts.push("| "+typeName(tail,names));
+    if (tail!=="closed") parts.push("& "+typeName(tail,names));
     return `{${parts.join(" ")}}`;
   }
+  if (t[0]==="->" && t.at(-2)?.[0]==="rest")
+    t=["Variadic",...t.slice(1,-2),t.at(-2)[1],t.at(-1)];
   return `(${t.map(x=>typeName(x,names)).join(" ")})`;
 }
 export function model(source) {

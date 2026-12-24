@@ -273,6 +273,80 @@ The optional request field `trace: true` adds the L7 `trace` array to either res
 
 `node conformance/run.mjs python3 conformance/reference.py` runs the entire draft against the independent Python interpreter. `node bench/independent.mjs` runs it from a temporary directory with only the interpreter file, reversed inputs, new case IDs and a line offset. The harness checks the shifted locations, including expansion traces. For a partial implementation, select complete rule groups with `--rules R1,B1` before the command. Report the selected fraction and excluded rules as subset coverage. An unfiltered run remains the gate for the whole draft.
 
+### Portable observations and diagnostic conventions
+
+The following clarifications use the question numbers in the
+[independent implementation log](findings/0009-ambiguities.md).
+
+**Program and reader (1–9).** A successful test must supply a final
+expression. Empty and declaration-only successes have no portable
+observation (1). `trace` is a per-case flag, defaulting to false (2).
+Read failures precede static failures, which precede execution; the draft
+does not impose a total order on independent static errors (3). Locate
+`read/unclosed` at the innermost unmatched opener (4). Other malformed
+reader inputs have no portable category unless specified by a rule (5).
+Decimal literals use ASCII digits, an optional leading minus and no leading
+plus. Leading zeroes are decimal; `+01` is a name (6). The literal itself
+must fit in `Int`; diagnostics for larger literals are outside this draft.
+N1 overflow applies to arithmetic results (7). A keyword is its own
+singleton type; print both as `:key` (8). Expand abbreviated quotation
+inside printed syntax, e.g. `''x` produces `(quote x)` (9).
+
+**Printing (10–14).** Print a record literal and its inferred fields in
+source order. Equality ignores this order (10). Name free variables `a`,
+`b`, … in first traversal order, reusing the same name for shared
+variables. Tests requiring more than 26 names are outside this profile
+(11). Separate an open row tail with `&`, as in `{:n a & b}` (12).
+Print rest functions as `(Variadic fixed ... element result)`; `element`
+is the element type of the final vector parameter (13). Print primitives
+and unapplied constructors by name; reserve `#<function>` for closures (14).
+
+**Checking (15–25).** Within adjacent function definitions, generalize
+dependencies before their users. Share monomorphic assumptions for
+unsigned members of each mutually recursive component (15). Top-level
+`(: name type)` with a bare binding name is a declaration; for ascription
+use a literal or compound operand (16). Locate argument, element and
+branch mismatches at the offending expression. A declared function
+returning the wrong type points at its body (17). Locate `infinite-type`
+at the operand that forces the cycle (18). Missing required or additional
+fields in a literal checked against a closed record produce `check/mismatch`
+at the literal. D1 projection of a missing field remains `missing-field`
+(19–20). Match optional values with `None` and `(Some x)` (21). An
+impossible indexed arm produces `impossible-case` at its pattern. Check
+for an escaping existential before reporting an arm result mismatch (22).
+Wrong prerequisite arity or excess variable occurrences point at the
+instance declaration. A constructed argument points at that argument;
+an unbound variable points at its occurrence (23). Duplicate unary heads
+give `check/ambiguous-instance` at the second declaration (24). Preserve
+generalizable constraints in definitions; displaying a final constrained
+scheme is outside the portable profile. T10 still rejects constraints
+with variables absent from the exposed type (25).
+
+**Expansion (26–30).** A `form` without a leading `Symbol` returns the
+builder result as an expression (26). Typed forms and typed macros use
+`check/macro-arity` at the invocation for wrong argument count (27).
+Portable `compute` includes `if`, literal slots, pure arithmetic and
+comparisons, binary `str`, helper calls and `(syntax slot)` capture.
+`str` concatenates raw string contents and ordinary printed forms of
+other scalar values. Runtime code and helpers also have `first` on a
+nonempty vector (equivalent to `nth` at zero) and `reverse` on vectors.
+Helpers may use L5 inspection. A helper splice requiring a vector
+reports an incompatible argument at its authored position (28).
+Implementations bound expansion work, storage and nesting; the numeric
+limits are implementation-defined. L4 specifies the recursive depth
+diagnostic (29). Distinguish syntax written in a helper quotation,
+whose token keeps its written trace position, from a computed literal
+without a token, which uses the generating invocation (30).
+
+**Actions (31–35).** `effect` takes one expression. Sequence awaited
+actions using successive `let` bindings. `await` takes one action (31).
+Locate `unresolved-effects` at the opening parenthesis of `run-effect`
+(32). A pure provider removes only its operation requirement and preserves
+the declared failure row (33). An error constructor returns the same-named
+tagged type; matching the caught value exposes the payload (34).
+The release guarantees cover success and typed failure. Resource cleanup
+after ordinary runtime diagnostics has no portable guarantee (35).
+
 ## 7. Evolution
 
 Every new rule needs positive cases and a rejection or boundary case where applicable. Preserve fixture IDs. Version incompatible semantics, protocol changes and changed expectations together. Optional additive fields may keep the current identifier if omitting them preserves the existing request and response shapes and meaning. For example, draft.1 adds `trace` only for cases explicitly requesting it. An adapter without this extension can still run ordinary cases; it cannot claim the L7 cases unless it supplies the requested traces. Record intentional v1 differences in [PORTING.md](PORTING.md). If a fixture conflicts with a rule, resolve the discrepancy explicitly before claiming conformance. The next profiles and evidence required to advance this draft are in [GOAL.md](GOAL.md).
