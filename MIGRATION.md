@@ -29,6 +29,20 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2a. `./forma check examples/expenses/scan.lisp` first
+stopped at `6:6: unbound symbol chars`. D2 now decomposes a string into
+Unicode scalar strings. This allocates the entire vector even to read a
+single position. `node scripts/gate.mjs` passed before (207) and after
+(213 per target, 62 core judgments). `node bench/independent.mjs` passed
+213 relocated fixtures, `node bench/vector-library.mjs` passed all 11 D2
+cases per target, `node bench/expenses.mjs` preserved the quoted row and
+`node bench/lending.mjs` retained 3/42 changes. `wc -l *.blood` gives
+13,690 (+35); `wc -l examples/expenses/scan.lisp` gives six application
+lines. No new library yet. Tests gained six fixtures and two host assertions.
+`scripts/build-native build/scan examples/expenses/scan.lisp` followed by
+`diff <(./forma run examples/expenses/scan.lisp) <(./build/scan)` showed
+byte-identical output.
+
 2026-12-24 · APP-1. `node bench/expenses.mjs` checked and loaded 21
 independent cases. `./forma run examples/expenses/run.lisp` lists all 21
 as unimplemented. No policy or parser runs yet. `wc -l examples/expenses/*.lisp

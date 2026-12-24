@@ -15,6 +15,7 @@ priv fn primitive_type(mut solver: forma.Solver, s: str, at: str) -> forma.Ty fa
         return arrow([atom("Int"), atom("Int")], atom("Bool"))
     }
     if s == "not" { return arrow([atom("Bool")], atom("Bool")) }
+    if s == "chars" { return arrow([atom("String")], vector_of(atom("String"))) }
     if s == "sqrt" { return arrow([atom("Float")], atom("Float")) }
     let a = fresh(mut solver)
     let b = fresh(mut solver)

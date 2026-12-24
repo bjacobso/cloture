@@ -131,6 +131,7 @@ function primitives() {
   add("nth",arrow(vector(a),"Int",a));
   add("conj",arrow(vector(a),a,vector(a)));
   add("reverse",arrow(vector(a),vector(a)));
+  add("chars",arrow("String",vector("String")));
   add("concat",arrow(vector(a),vector(a),vector(a)));
   add("map",arrow(arrow(a,b),vector(a),vector(b)));
   add("filter",arrow(arrow(a,"Bool"),vector(a),vector(a)));
@@ -363,6 +364,7 @@ function primitive(name,[x,y,z]) {
     case "nth": requireRule(y>=0n && y<BigInt(x.length),"bounds"); return x[Number(y)];
     case "conj": return [...x,y];
     case "reverse": return x.toReversed();
+    case "chars": return Array.from(x);
     case "concat": return x.concat(y);
     case "nullable-or": return x??y;
     case "str": return [x,y].map(v=>typeof v==="string"?v:show(v)).join("");

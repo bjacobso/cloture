@@ -1,6 +1,12 @@
 {
   "version": "forma/2-draft.1",
   "cases": [
+    {"id":"D2.chars-empty","source":"(chars \"\")","expect":{"type":"(Vector String)","value":"[]"}},
+    {"id":"D2.chars-unicode","source":"(chars \"aé€🧾é\")","expect":{"type":"(Vector String)","value":"[\"a\" \"é\" \"€\" \"🧾\" \"e\" \"́\"]"}},
+    {"id":"D2.chars-last","source":"(nth (chars \"🧾é\") 1)","expect":{"type":"String","value":"\"é\""}},
+    {"id":"D2.chars-end","source":"(nth (chars \"🧾\") 1)","expect":{"phase":"run","code":"bounds","at":[1,1]}},
+    {"id":"D2.chars-before","source":"(nth (chars \"x\") -1)","expect":{"phase":"run","code":"bounds","at":[1,1]}},
+    {"id":"D2.chars-type","source":"(chars 1)","expect":{"phase":"check","code":"mismatch","at":[1,8]}},
     {"id":"R1.innermost","source":"((1","expect":{"phase":"read","code":"unclosed","at":[1,2]}},
     {"id":"R1.prefix","source":"''x","expect":{"type":"Syntax","value":"(quote x)"}},
     {"id":"R1.keyword","source":":key","expect":{"type":":key","value":":key"}},

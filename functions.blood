@@ -135,6 +135,21 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         let .Bool(v) = args[0] else { fail forma.problem_at(at, "not expects a Boolean", .General) }
         return .Bool(!v)
     }
+    if key == "chars" {
+        let .Text(s) = args[0] else { fail forma.problem_at(at, "chars expects a string", .General) }
+        let out: Vec<forma.Value> = []
+        let start: u64 = 0
+        while start < s.len() {
+            forma.charge(mut budget, cancel, at)?
+            let end = start + 1
+            while end < s.len() && s.byte(end) >= 128 && s.byte(end) < 192 { end += 1 }
+            forma.scratch(mut budget.temporary_bytes, 1, 32, at, key)?
+            forma.reserve(mut budget, 32 + end - start, at)?
+            out.push(.Text(s[start..end].clone()))
+            start = end
+        }
+        return .Vector(out)
+    }
     if key == "str" {
         let writer = forma.Writer { external: false }
         for item in args {

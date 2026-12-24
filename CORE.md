@@ -162,6 +162,7 @@ GET    R(k)=v                                      ⇒ get @ (R,k) ⇓ v
 ASSOC  R′ agrees with R except R′(k)=v             ⇒ assoc @ (R,k,v) ⇓ R′
 VEC    ρ ⊢ eᵢ ⇓ vᵢ in order                        ⇒ ρ ⊢ [eᵢ …] ⇓ [vᵢ …]
 COUNT  length(X)=n                                 ⇒ count @ (X) ⇓ n
+CHARS  s has Unicode scalars c₁…cₙ                 ⇒ chars @ (s) ⇓ ["c₁" … "cₙ"]
 NTH    0 ≤ i < length(X)                           ⇒ nth @ (X,i) ⇓ X[i]
 BOUNDS i < 0 or i ≥ length(X)                      ⇒ nth @ (X,i) ⇓ error(bounds)
 CONJ   Y=X followed by v                           ⇒ conj @ (X,v) ⇓ Y
@@ -265,6 +266,7 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | `=` | (a,a) → Bool | D1 |
 | `get` `assoc` | GET, SET, ADD | D1, T1 |
 | `count` | (V a) → Int | D2 |
+| `chars` | String → V String | D2 |
 | `nth` | (V a,Int) → a | D2 |
 | `conj` | (V a,a) → V a | D2 |
 | `map` | ((a) → b,V a) → V b | D2 |

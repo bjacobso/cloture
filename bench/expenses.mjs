@@ -17,4 +17,6 @@ for (const reason of ["unknown-person","unknown-category","nonpositive","future-
 assert.ok(cases.some(c => c.expected.route.length === 2));
 assert.ok(cases.some(c => c.expected.decision === "empty" && !c.input.lines.length && !c.input.raw));
 assert.ok(cases.some(c => c.input.raw.includes("€") && c.expected.decision === "invalid"));
+run("check", "scan");
+assert.deepEqual(data("scan"), cases.filter(c => c.input.raw).map(c => [...c.input.raw]));
 console.log(`Expense desk: ${report.unimplemented} checked cases, all unimplemented`);

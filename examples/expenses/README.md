@@ -33,7 +33,9 @@ Run from the repository root after building the CLI:
 ./forma check examples/expenses/journeys.lisp
 ./forma emit-json examples/expenses/journeys.lisp
 ./forma run examples/expenses/run.lisp
+./forma run examples/expenses/scan.lisp
 node bench/expenses.mjs
 ```
 
-APP-1 records expectations only. Every case is explicitly unimplemented.
+Every decision is still unimplemented. `scan.lisp` exposes the raw row
+as Unicode scalar values, including the quoted comma, for the future parser.

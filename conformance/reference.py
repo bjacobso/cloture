@@ -371,6 +371,7 @@ def primitives():
                   "conj": arrow(vector(a), a, vector(a)), "count": arrow(vector(a), "Int"),
                   "nth": arrow(vector(a), "Int", a), "first": arrow(vector(a), a),
                   "reverse": arrow(vector(a), vector(a)),
+                  "chars": arrow("String", vector("String")),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
                   "syntax-error": arrow("Tree", "String", a),
@@ -971,6 +972,8 @@ def apply(f, args, site):
         return evaluate(f.body, scope)
     if f == "first":
         return args[0][0]
+    if f == "chars":
+        return list(args[0])
     if f == "reverse":
         return args[0][::-1]
     if f == "str":

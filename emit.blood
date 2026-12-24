@@ -296,6 +296,7 @@ priv fn emit_value(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
 }
 
 priv fn collection_op(op: str) -> bool {
+    if op == "chars" { return true }
     op == "nullable-or" || op == "not" || op == "get" || op == "assoc" || op == "first" || op == "nth" ||
         op == "count" || op == "reverse" || op == "conj" || op == "concat" || op == "str"
 }
@@ -303,6 +304,7 @@ priv fn collection_op(op: str) -> bool {
 priv fn emit_operation(op: str, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
     let prefix = "{ "
     if collection_op(op) {
+        if op == "chars" { return "characters(mut budget, cancel, $site, ${args[0]})?" }
         if op == "str" { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }
         if op == "nullable-or" { return "nullable_or(mut budget, $site, ${args[0]}, ${args[1]})?" }
         if op == "first" { return "index_item(mut budget, $site, ${args[0]}, 0)?" }

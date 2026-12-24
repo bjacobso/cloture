@@ -11,6 +11,7 @@ pub fn builtin(s: str) -> bool {
 }
 
 pub fn primitive_arity(s: str) -> u64 {
+    if s == "chars" { return 1 }
     if s == "assoc" || s == "reduce" { return 3 }
     if s == "not" || s == "count" || s == "first" || s == "reverse" || s == "sqrt" { return 1 }
     if s == "+" || s == "-" || s == "*" || s == "=" || s == "<" || s == "get" ||
