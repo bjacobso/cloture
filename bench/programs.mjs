@@ -9,7 +9,7 @@ export function random(seed) {
 }
 
 export const rules = ["R1","B1","B2","N1","D1","D2","T1","T2","T3","T4"];
-export const features = {tagged:["T4","T7"],classes:["T5","T6","T9"]};
+export const features = {tagged:["T4","T7"],classes:["T5","T6","T9"],templates:["L2"]};
 const leaf = n => ({source:String(n), children:[]});
 const form = (render,...children) => ({
   source:render(...children.map(c => c.source)), render, children
@@ -76,6 +76,14 @@ export function generate(rand, rule, size) {
 (signature read (-> (Value a) a))
 (define read [v] (match v (I n) n (B p) p))
 (if (read (B ${flag})) (read (I ${x})) (match (I ${y}) (I n) n))`,a,b);
+    }
+    case "L2": {
+      if (rand(2)) return form((x,y) => `(macro (pair a b value) \`(declarations (define ~a ~value) (define ~b (+ ~a 1))))
+(pair First Second ${x})
+(+ Second ${y})`,a,b);
+      const rest = Array.from({length:rand(Math.min(size,4)+1)},literal);
+      return form((x,...xs) => `(macro (sum x xs ...) \`(reduce + ~x [~@xs]))
+(sum ${[x,...xs].join(" ")})`,a,...rest);
     }
     default: throw Error(`Unknown rule ${rule}`);
   }

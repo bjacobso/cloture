@@ -37,6 +37,11 @@ of a tagged family (T5), a method alias with nested prerequisites (T6)
 and two opposite instance orders called through a generalized helper
 (T9). The T6 payload is wrapped between one and `min(size,4)` times.
 
+`--feature templates` exercises L2 declaration groups and rest slots.
+The first macro generates two definitions with a dependency between
+them. The second splices zero to four trailing arguments into a vector.
+Both receive generated expressions in their fixed slots.
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs

@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-6c. `node bench/fuzz.mjs --feature templates --seed 1 --count 10000`
+twice produced `8ba95cd09ccdfb4dec1ea5f2cc507a59575182f4d1134030a232c1f616c2f511`.
+The four observations agreed for 5,057 declaration groups and 4,943 rest
+splices. `--count 100 --plant` reduced the first case from twelve to eight
+forms. This suite varies the arguments to two fixed L2 templates.
+
 2026-12-24 · EV-6b. `node bench/fuzz.mjs --feature classes --seed 1 --count 10000`
 twice produced `d5cf17249bd7b298349b2fb2705fe1ca0c986cffdcc5a2ecb19a5da7089a793f`.
 All four observations agreed for T5 (3,334), T6 (3,333) and T9 (3,333).
