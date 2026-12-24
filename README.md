@@ -144,6 +144,20 @@ A host can keep a session open, load checked source and call functions with plai
 | [Embedding guide](EMBEDDING.md) | Use native or Wasm sessions, set resource limits and call host services |
 | [Compilation and hosting](HOSTS.md) | Build a standalone executable or expose HTTP, RPC and MCP endpoints |
 
+## Edit a running Forma application
+
+The [browser workspace](experiments/web/README.md) runs the task list in
+Wasm. Blood UI draws the preview on canvas. Search for `rain`, press Tab
+and Space to finish “book train”, then clear the search.
+
+![Forma source and the Blood UI task list before editing](docs/tasks.png)
+
+Change `Tasks` to `Today` in the heading and click **Run**. Evaluate
+`:changes` in the REPL to see which definitions were checked again.
+The selected task and its completed state survive the edit.
+
+![The revised heading, two completed tasks and a report showing 49 definitions reused and two rechecked](docs/live-edit.png)
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.

@@ -23,7 +23,13 @@ npm install --prefix build/web-tools --no-save playwright@1.58.2
 sh experiments/blood-ui/build.sh
 # With the server running and Chrome installed:
 node experiments/web/verify-canvas.mjs
+# Or start an isolated server automatically and capture the walkthrough:
+node experiments/web/shots.mjs
 ```
+
+`build/shots/` contains seven captures: initial tasks, a filtered toggle,
+`:changes`, a REPL comparison, a rejected edit, HTML controls and the lamp.
+The README uses `1-tasks-initial.png` and `3-live-edit-changes.png`.
 
 **Blood UI** toggles between `ui.web` and HTML without resetting state.
 If the scene fails to load, the browser keeps HTML controls available.

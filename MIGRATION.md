@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · UI-1e. `node experiments/web/shots.mjs` captured seven
+states on an ephemeral port, checking contrast, the changed graph,
+REPL comparison and rejected edit. Copied `build/shots/1-tasks-initial.png`
+and `3-live-edit-changes.png` to `docs/tasks.png` and `docs/live-edit.png`.
+These show Chrome at a 1440×960 viewport and 2× device scale. `node
+scripts/gate.mjs` before and `node scripts/gate.mjs --full` after passed
+including the canvas test. The HTML fallback is a separate capture.
+
 2026-12-24 · UI-1d. `node experiments/web/verify-canvas.mjs --serve`
 read Chrome's accessibility tree before and after input, tabbed through
 the three tasks, composed `に` and committed `日` through CDP. The model
