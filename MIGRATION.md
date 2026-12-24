@@ -29,6 +29,18 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-6b. `node bench/expenses.mjs` verified 21/21 native
+and Wasm journeys including totals, next reviewer and a cycle check.
+Changing just “small meal” failed that case and exited 1. `scripts/build-native
+build/expense-run examples/expenses/run.lisp` then `diff <(./forma run
+examples/expenses/run.lisp) <(./build/expense-run)` confirmed identical
+4,619-byte output. Repeat together with `node bench/expenses.mjs --standalone`.
+The raw fixture checks a quoted amount only. Prior totals are for one
+person and month. `wc -l examples/expenses/{decide,run}.lisp bench/expenses.mjs`
+gives 58 application, 27 runner and 81 test lines; no Blood or library
+changes. `node scripts/gate.mjs` passed before and after (213 per target),
+as did `node bench/expense-policy.mjs` and `node bench/lending.mjs`.
+
 2026-12-24 · APP-6a. Compiling the new runner stopped at `money.lisp:49:13`
 because the emitter lacked N1 `quot`. `node bench/aot-quot.mjs` compared
 four standalone programs with native evaluation, including first-class

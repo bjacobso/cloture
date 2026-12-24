@@ -117,7 +117,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-6a. Standalone integer division.** `node bench/aot-quot.mjs` verified existing N1 signed truncation, first-class calls, zero-divisor and overflow diagnostics.
 
-- [ ] **APP-6b. Decisions with reasons.** A pure `decide` takes the policy, org, an expense, the month's prior totals and the day, and returns the decision, every reason that applied, the next approver and the updated totals. A missing fact is reported as missing. **Accept:** all APP-1 journeys pass with identical reports from the native interpreter, Wasm and a standalone executable; changing one expected value fails exactly one case and exits nonzero; `decide` has an explicit signature and no effects in its type.
+- [x] **APP-6b. Decisions with reasons.** [Signed, pure `decide`](examples/expenses/decide.lisp) returns reasons, route, next approver and totals. `node bench/expenses.mjs --standalone` compares all 21 reports and plants one failing expectation.
 
 - [ ] **APP-7. Import with located errors.** Parse delimited expense text (quoted fields, embedded separators, blank lines, a header row) into typed records using APP-2 and APP-4. A bad row yields an error value carrying its line, column and reason, and does not stop the batch. **Accept:** a 40-line sample with eight deliberately bad rows produces 32 records and eight located errors; the parser is a reusable `preludes/delimited.lisp` with no expense vocabulary in it.
 
@@ -228,7 +228,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Expense desk · RQ5 | 21 pending journeys; typed policy, org and standalone division; 25 primitives, 528 library lines | Decisions with reasons (APP-6b) |
+| Expense desk · RQ5 | 21/21 journeys on three targets; 25 primitives, 528 library lines | Import with located errors (APP-7) |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

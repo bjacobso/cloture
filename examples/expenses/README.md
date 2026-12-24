@@ -46,12 +46,22 @@ Run from the repository root after building the CLI:
 ./forma run examples/expenses/reasons.lisp
 ./forma run examples/expenses/summary.lisp
 node bench/expenses.mjs
+node bench/expenses.mjs --standalone
 node scripts/build-native.mjs
 python3 bench/money-days.py
 ```
 
-Every decision is still unimplemented. `scan.lisp` exposes the raw row
-as Unicode scalar values, including the quoted comma, for the future parser.
+`decide` accepts category rules, an organization, a line, the claimant's
+category totals for that month and today's day number. It returns every
+applicable reason, the route, the next reviewer (empty when none) and the
+updated totals. A missing or cyclic reporting chain leaves the claim
+incomplete with `missing-reviewer`. An overflowing addition fails the cap.
+
+The runner returns results as data. `node bench/expenses.mjs --report
+examples/expenses/run.lisp` prints failed names and exits nonzero on failure.
+`--standalone` adds a fresh executable build to the native/Wasm comparison.
+For now the raw journey only checks a quoted amount. `scan.lisp` exposes
+the raw row as Unicode scalar values, including the quoted comma.
 `reasons.lisp` ranks the expected reasons by number of affected journeys.
 Ties retain first appearance order.
 
