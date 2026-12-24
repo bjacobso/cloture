@@ -12,6 +12,7 @@
 | RQ2 · Does checking change meaning? | A program that checks produces the same observation checked or dynamic, interpreted or compiled. | EV |
 | RQ3 · What can change while a program runs? | An incremental revision is indistinguishable from a clean rebuild, including when the model's type changes. | LIVE |
 | RQ4 · Is the specification sufficient? | Someone holding only `SPEC.md` can build an implementation that passes. | EV, SPEC |
+| RQ6 · Can one source serve two runtimes? | A Forma library compiles to Blood and to Effect TypeScript, and both agree with the interpreter on every observation. | BACK |
 | RQ5 · Is it enough for a real program? | A complete application of about 1,000 lines can be written in Forma, with every missing capability supplied by a library or by a primitive whose need is shown. | APP |
 
 **Where we are.** The five live development milestones passed on 2026-12-24 (`8efb7ba` to `b7f7cc0`); see [Completed](#completed). They work on hand-written cases and narrow inputs. The next batch replaces hand-written confidence with generated evidence, writes the core down, and widens live editing past its current limits.
@@ -20,7 +21,7 @@
 
 **Start or resume with this prompt:**
 
-> Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Take the first unchecked item in “Next mission”, top to bottom, unless I name an item ID. Follow “Each iteration” exactly. When the item is checked off, continue with the next one. When the mission is complete, continue into “Later” in track order. Do not stop to ask about routine implementation decisions. If an item is blocked, record the blocker under it and move to the next unblocked item. Stop only when the queue is empty, every remaining item is blocked, or an item under “Needs a decision” is the only way forward. Preserve the original Forma checkout.
+> Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Take the first unchecked item in “Current mission”, top to bottom, unless I name an item ID; when it is complete, do the same in “Next mission”. Follow “Each iteration” exactly. When the item is checked off, continue with the next one. When the mission is complete, continue into “Later” in track order. Do not stop to ask about routine implementation decisions. If an item is blocked, record the blocker under it and move to the next unblocked item. Stop only when the queue is empty, every remaining item is blocked, or an item under “Needs a decision” is the only way forward. Preserve the original Forma checkout.
 
 **Each iteration:**
 
@@ -75,6 +76,35 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - [x] **LIVE-5. When the model's type changes. Finding.** [Explicit task migration](findings/0004-task-migration.md) adds a required Boolean live and from an older snapshot in fresh Wasm. Failed checking and failed evaluation preserve the prior workspace. Undo restores the old model.
 
 - [x] **WRITE-2. First findings.** [README findings](README.md#findings) cover incremental replacement, portable workspaces and bounded lending comparison. Reproduced from a clean clone of `a327974`.
+
+## Current mission · One source, two targets
+
+**Why.** A team that writes its rules in Forma should be able to ship them wherever its software runs. Today a Forma program can be interpreted, or compiled to Blood as a closed program ending in an expression. There is no way to compile a library, no form of a checked program that a tool outside this compiler can read, and no TypeScript output. The original Forma generated [Effect](https://effect.website) TypeScript; this version does not. This mission makes one Forma library produce a Blood library and an Effect TypeScript package that agree with the interpreter.
+
+**Order.** Finish the expense desk item in progress, then work this mission top to bottom. The remaining expense desk items follow it; APP-10 and APP-12 should then use both targets.
+
+**Rules for this mission.**
+
+- The interpreter is the reference. A backend that cannot translate a construct stops with a located error naming it. It never emits a placeholder or a cast.
+- Generated TypeScript passes `tsc --strict` with no `any`, `unknown`, type assertion or `@ts-` directive, checked by scanning the output.
+- Pure Forma functions become plain functions in both targets. Only Forma actions become Effect values.
+- Backends read the exported core. They do not re-run inference or parse Forma source.
+
+- [ ] **BACK-1. Export the checked core.** Add `./forma emit-core FILE…`, writing `forma-core/v1` JSON: the program after expansion and checking, with modules and exports, resolved bindings, the core tag of every expression, the type of every binding and expression, effect rows, tagged types, the instance chosen at each typeclass call, and source origins. Specify it in `CORE-FORMAT.md` with a JSON Schema. Extend the executable core model (`bench/core-model.mjs`) to evaluate an exported program without reading its source. **Accept:** every successful conformance case and 10,000 generated programs give the same value from the export as from the interpreter; a truncated or edited export is rejected by the schema; the document lists every Forma construct and how it appears.
+
+- [ ] **BACK-2. Compile a library to Blood.** Add a library mode to the Blood emitter: a module's exports become callable Blood functions, with no final expression and no requirement that entries return an action. Records, vectors, strings, integers, `Optional` and tagged values cross the boundary with their types. Keep module namespaces instead of flattening them. Make metering optional so a host can choose budgets or speed. **Accept:** `preludes/text.lisp`, the dictionary, money and day libraries and `preludes/lending.lisp` compile as libraries and are called from a Blood test host; results equal the interpreter on each library's existing checks; the note lists what the emitter still rejects.
+
+- [ ] **BACK-3. An Effect TypeScript backend. Finding.** Write `backends/effect/` in TypeScript, reading `forma-core/v1`. Map records to `Schema.Struct` with exported types, tagged types to tagged unions, `Optional` to `Option`, declared failures to `Schema.TaggedError` classes, services to `Context.Service` classes, and actions to `Effect.Effect<A, E, R>` built with `Effect.gen`; `provide`, `handle`, `catch` and `with-resource` map to the matching Effect operations. Pin one Effect 4 version and state it. Study the original generator's shapes and its conformance design ([`effect-typescript.ts` at `2bcc5dbe`](https://github.com/bjacobso/forma/tree/2bcc5dbedfaa103e0e296d66a0f8fab737bf0da2)) before choosing your own. **Accept:** golden output for at least 30 programs covering every construct above; each passes strict `tsc` and the escape scan and is executed against the interpreter's result, including failure outcomes for the E1 and E2 fixtures; rejected constructs have negative cases; the note says which Forma features have no faithful Effect encoding, typeclasses and row-polymorphic effects in particular.
+
+- [ ] **BACK-4. Three-way agreement.** One command, `node bench/targets.mjs`, runs the conformance successes, the EV-4 and EV-6 generated programs and every library's checks on the interpreter, the Blood library and the generated TypeScript, and compares observations. **Accept:** it is part of `gate.mjs --full`; each unsupported construct is listed per target with a count; a planted fault in each backend is caught.
+
+- [ ] **DATA-1. JSON as a value.** `preludes/json.lisp`: a `Json` tagged type, a parser with located errors, a printer, a canonical printer with sorted keys in compact and indented forms, and lookup and update by path. **Accept:** round trips over a seeded corpus including deep nesting, escapes, large integers and non-ASCII text; canonical output is byte-identical on the interpreter and both targets; malformed input yields an error value with line and column.
+
+- [ ] **DATA-2. Digests. Finding.** Programs that package data need SHA-256. Try it as a Forma library first, adding only the integer primitives it needs, and measure it on 1 KiB, 1 MiB and 16 MiB inputs. Then decide between the library and a `sha256` primitive, with the gap ledger row. **Accept:** the standard test vectors pass on the interpreter and both targets; the note gives the cost of each choice.
+
+- [ ] **BACK-5. One engine, three doors.** Compile the expense desk's `decide` and its policy and organization libraries to a Blood library and an Effect package. **Accept:** the 20 journeys give identical reports from the interpreter, a Blood host and a Node program importing the generated package; the TypeScript package has typed exports a TypeScript caller can use without reading Forma.
+
+- [ ] **BACK-6. Speed of the compiled library. Finding.** Measure the BACK-5 engine over the 10,000-line batch from APP-11 on the interpreter, Blood with and without metering, and Node. Find the largest cost in the Blood output; records as string-keyed maps and calls through a string-labelled dispatcher are the suspects. **Accept:** closed record types compile to Blood structs and known calls to direct calls where the types allow; the note reports before and after, and what still forces the boxed representation.
 
 ## Next mission · A real program
 
@@ -224,7 +254,6 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [ ] **HOST-3.** Deliver one database-backed HTTP executable with versioned migrations, host-issued grants and rollback on failure. Verify create, restart and read-back.
 - [ ] **HOST-4.** Remove the remaining generated sites that use printed positions; carry structured origins instead.
 - [ ] **HOST-5.** Independent implementation comparison for the lending rules and journeys.
-- [ ] **HOST-7. An Effect backend. Finding.** The original Forma elaborated programs into Effect in TypeScript. This version interprets, or compiles to Blood, and runs its own action runtime. Emit a checked Forma module as a TypeScript module in which each Forma action is an Effect value with its failures and requirements in the Effect type, so it composes with existing Effect code. Start with `examples/direct-effects.lisp` and `examples/handlers.lisp`. **Accept:** generated code type-checks under `tsc --strict`; results and failure outcomes match the interpreter for the E1 and E2 fixtures; the note says which Forma features have no faithful Effect encoding.
 - [ ] **HOST-6.** Stretch: Forma-controlled layout and styling, desktop interaction and resource lifetime verification.
 
 ### WRITE · Making it legible
