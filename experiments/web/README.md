@@ -28,10 +28,12 @@ node experiments/web/verify-canvas.mjs
 If the scene fails to load, the browser keeps HTML controls available.
 The build stages the desktop
 `ui_draw` function with Blood’s preview wrapper. A separate Wasm surface
-turns each Forma view into a 400×320 frame. Canvas paints quads and text;
-native HTML search and checkbox controls follow the frame’s accessibility
-rectangles and forward events to the same Forma update. Row replacement
-invalidates the existing surface; keyed DOM nodes retain focus. This demo has no scrolling or
+turns each Forma view into a 400×320 frame. Blood's `start` mounts its
+renderer and invisible semantics tree. Surface messages cross into Forma
+after the Wasm step; the host returns the new rows before painting.
+The build adapts the pinned preview wrapper to retain field text and
+selection marks otherwise left to HTML. Row replacement invalidates the
+existing scene. This demo has no scrolling or
 general icon renderer. See [desktop verification](../blood-ui/README.md).
 
 Run (Ctrl/Command + Enter) checks the draft and validates the current model

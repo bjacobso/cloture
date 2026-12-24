@@ -10,10 +10,18 @@ const apps = new Map();
 let current;
 let scene;
 const renderer = byId("canvas");
-const canvas = document.querySelector("canvas");
+const canvas = byId("surface");
 async function openScene() {
   const ui = await import("./canvas.mjs");
-  scene = await ui.openScene(canvas);
+  scene = await ui.openScene(canvas,(target,value)=>{
+    const app = apps.get(current);
+    if (!app.busy) {
+      try { app.update({target,value}); }
+      catch (e) { error.textContent = e.message; }
+      render(false);
+    }
+    return app.rows;
+  });
   canvas.hidden = false;
   byId("preview").classList.add("scene");
   renderer.setAttribute("aria-pressed","true");
@@ -33,13 +41,20 @@ function closeScene() {
   byId("preview").classList.remove("scene");
   canvas.hidden = true;
   renderer.setAttribute("aria-pressed","false");
-  for (const node of panel.children) node.removeAttribute("style");
 }
 
 // Keep keyed controls mounted so a Forma update preserves focus and selection.
-function render() {
+function render(paint=true) {
   const app = apps.get(current);
   const rows = app.rows;
+  byId("model").textContent = JSON.stringify(app.model, (_,v) =>
+    typeof v === "bigint" ? String(v) : v, 2);
+  if (scene) {
+    panel.replaceChildren();
+    byId("heading").textContent = rows.filter(r=>r.kind==="heading").map(r=>r.label).join(" ");
+    try { if (paint) scene.paint(rows); return; }
+    catch (e) { closeScene(); error.textContent = e.message; }
+  }
   const keys = new Set(rows.map(row => row.key));
   for (const node of [...panel.children]) if (!keys.has(node.dataset.key)) node.remove();
   rows.forEach(({key,kind,label,value,active}, i) => {
@@ -70,12 +85,6 @@ function render() {
     }
     if (node !== panel.children[i]) panel.insertBefore(node, panel.children[i] ?? null);
   });
-  byId("model").textContent = JSON.stringify(app.model, (_,v) =>
-    typeof v === "bigint" ? String(v) : v, 2);
-  if (scene) {
-    try { scene.paint(panel, rows); }
-    catch (e) { closeScene(); error.textContent = e.message; }
-  }
 }
 
 function dispatch(target, value) {
@@ -173,7 +182,7 @@ try {
   }
   for (const button of buttons) button.onclick = () => select(button.dataset.app);
   renderer.onclick = async () => {
-    if (scene) return closeScene();
+    if (scene) { closeScene(); render(); return; }
     renderer.disabled = true;
     try {
       await tryScene();

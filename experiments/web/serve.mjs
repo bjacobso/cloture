@@ -8,7 +8,8 @@ const routes = new Map([
   ["/live.mjs", ["live.mjs", "text/javascript"]],
   ["/canvas.mjs", ["canvas.mjs", "text/javascript"]],
   ["/scene/surface.wasm", ["../../build/scene/surface.wasm", "application/wasm"]],
-  ...["window","render","abi","trap"].map(name =>
+  ["/scene/ui.wgsl", ["../../build/scene/ui.wgsl", "text/plain"]],
+  ...["window","render","abi","trap","host","editor"].map(name =>
     [`/scene/${name}.js`, [`../../build/scene/${name}.js`, "text/javascript"]]),
   ["/session.mjs", ["../../wasm/session.mjs", "text/javascript"]],
   ["/session.wasm", ["../../build/forma-session-v1.wasm", "application/wasm"]],

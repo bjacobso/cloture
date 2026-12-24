@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · UI-1b. `node experiments/web/build-scene.mjs` stages Blood
+v0.0.19's `start`, renderer and semantics. The host drains an event after
+the Wasm borrow ends and returns the updated rows before paint. `PORT=48378
+node experiments/web/verify-canvas.mjs` against the server on that port
+passed keyboard input, lamp pointer click, reload, rejection, resume and
+HTML fallback. The invisible editor remains for browser text input.
+Label contrast and checkmark rendering are still pending. `node
+scripts/gate.mjs` passed before and after (213 per target), plus web
+verify, snapshots and lending.
+
 2026-12-24 · UI-1a. `node experiments/web/build-scene.mjs` rebuilt the
 preview. With `PORT=48377 node experiments/web/serve.mjs`, `PORT=48377
 node experiments/web/verify-canvas.mjs` verified one open and five successive

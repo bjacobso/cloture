@@ -21,24 +21,25 @@ try {
   const check = async label => {
     assert.equal(await page.textContent("[role=alert]"), "");
     assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
-    assert.equal(await page.textContent("h1"), label);
+    assert.equal(await page.textContent("#heading"), label);
+    assert.equal(await page.locator("section input").count(),0);
     const painted = await page.evaluate(() => window.painted.splice(0));
     assert.ok(painted.includes(label), JSON.stringify(painted));
   };
   await check("Tasks   1 / 3 complete");
-  const search = page.getByRole("searchbox",{name:"Search tasks"});
+  const search = page.locator("#access input");
   await search.focus();
   for (const [i,key] of [..."rainx"].entries()) {
     await page.keyboard.type(key);
     assert.equal(await search.evaluate(el=>el===document.activeElement && el.selectionStart),i+1);
-    assert.equal(await page.getAttribute("canvas","data-opens"),"1");
+    assert.equal(await page.getAttribute("#surface","data-opens"),"1");
   }
   await search.press("Backspace");
   await check("Tasks   0 / 1 complete");
   await search.press("Tab");
   await page.keyboard.press("Space");
   await check("Tasks   1 / 1 complete");
-  assert.equal(await page.getByRole("checkbox",{name:/book train.*selected/}).isChecked(), true);
+  assert.equal(await page.getByRole("switch",{name:/book train.*selected/}).isChecked(), true);
   const source = await page.inputValue("#source");
   await page.fill("#source",source.replace("Tasks   ", "Today   "));
   await page.click("#apply");
@@ -47,12 +48,12 @@ try {
   await page.fill("#source","(define broken");
   await page.click("#apply");
   await page.waitForSelector("[role=alert]:not(:empty)");
-  assert.equal(await page.textContent("h1"),"Today   1 / 1 complete");
+  assert.equal(await page.textContent("#heading"),"Today   1 / 1 complete");
   await page.click("#discard");
   await page.click("#snapshot");
   await page.reload();
   await page.click("#resume");
-  await page.waitForFunction(() => document.querySelector("h1")?.textContent.startsWith("Today"));
+  await page.waitForFunction(() => document.querySelector("#heading")?.textContent.startsWith("Today"));
   assert.equal(await search.inputValue(),"rain");
   await page.waitForSelector("#canvas[aria-pressed=true]");
   await check("Today   1 / 1 complete");
@@ -68,9 +69,10 @@ try {
     await check("Today   1 / 1 complete");
   }
   await page.click("[data-app=light]");
-  await page.getByRole("checkbox").click();
+  const lamp = await page.getByRole("switch").boundingBox();
+  await page.mouse.click(lamp.x+10,lamp.y+12);
   await check("Light on");
-  assert.equal(await page.getByRole("checkbox",{name:"Reading lamp"}).isChecked(), true);
+  assert.equal(await page.getByRole("switch",{name:"Reading lamp"}).isChecked(), true);
   assert.equal(await page.getAttribute("#canvas","aria-pressed"),"true");
   await page.click("#canvas");
   assert.equal(await page.isVisible("canvas"),false);
@@ -81,7 +83,7 @@ try {
   await page.reload();
   await page.waitForSelector("#renderer-note");
   assert.equal(await page.isVisible("canvas"),false);
-  await search.fill("rain");
+  await page.getByRole("searchbox",{name:"Search tasks"}).fill("rain");
   assert.equal(await page.textContent("h1"),"Tasks   0 / 1 complete");
   await page.unroute("**/scene/surface.wasm");
   await page.click("#canvas");

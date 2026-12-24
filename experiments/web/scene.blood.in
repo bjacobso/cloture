@@ -3,12 +3,31 @@ namespace preview
 @derive(std.Json)
 struct Widget { key: str, kind: str, label: str, value: str, active: bool }
 enum UiMsg { Toggle(str), Edit(str) }
-struct Model { widgets: Vec<Widget> = [], error: str = "" }
+struct Model { widgets: Vec<Widget> = [], error: str = "", event: str = "" }
 
-// Forma owns update. The host forwards accessible control events there and
-// gives this rendering surface only the validated view for the next frame.
+// The host drains the message after each step, outside the Wasm borrow.
 pub fn on(mut model: Model, move change: UiMsg, move cmds: ui.Cmds<UiMsg>) -> ui.Cmds<UiMsg> {
+    match move change {
+        .Toggle(key) => model.event = std.json.encode<Vec<str>>([key, ""])
+        .Edit(text) => {
+            for row in model.widgets {
+                if row.kind == "field" { model.event = std.json.encode<Vec<str>>([row.key.clone(), text.clone()]) }
+            }
+        }
+    }
     move cmds
+}
+
+@export("read_surface_event")
+pub fn take_event(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u64 }
+    let len = s.model.event.len()
+    if len > 0 && len <= out.len() {
+        for i in 0..len { out[i] = s.model.event.byte(i) }
+        s.model.event = ""
+    }
+    std.hot.box_put<State>(handle, move s)
+    len
 }
 
 @export("read_surface_rows")
