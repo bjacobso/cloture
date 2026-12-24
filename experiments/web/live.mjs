@@ -3,6 +3,34 @@ const contract = `
 (signature ui-check (-> Event View))
 (define ui-check [event] (view (ui-accept (update (init) event))))`;
 
+// Expose normal module exports to subsequent, standalone REPL submissions.
+const library = `(import "./preludes/sequence.lisp" :as seq)
+(define empty? seq/empty?)
+(define any? seq/any?)
+(define every? seq/every?)
+(define contains? seq/contains?)
+(define distinct seq/distinct)
+(define take seq/take)
+(define drop seq/drop)
+(define partition-by-test seq/partition-by-test)
+(define flat-map seq/flat-map)
+(define frequencies-by seq/frequencies-by)
+(define group-by seq/group-by)`;
+
+export function uiProject(name, source, prelude, sequence="") {
+  const files = [
+    {path:"/ui.lisp", source:prelude},
+    {path:`/${name}.lisp`, source},
+    {path:"/contract.lisp", source:contract}
+  ];
+  const preludes = ["/ui.lisp", `/${name}.lisp`];
+  if (sequence) {
+    files.push({path:"/preludes/sequence.lisp", source:sequence}, {path:"/library.lisp", source:library});
+    preludes.unshift("/library.lisp");
+  }
+  return {format:"forma-source/v1", entry:"/contract.lisp", preludes, files};
+}
+
 const utf8 = new TextEncoder();
 const text = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
 function slice(bytes, start, end) {
@@ -29,17 +57,12 @@ function view(session, model) {
 export class Workspace {
   constructor(openSession, prelude, name, sequence="") {
     Object.assign(this, {openSession, prelude, name, revisions:[], index:-1, log:[]});
-    // The standalone session accepts definitions, not module export directives.
-    // Comment out the bundled library's single export line to preserve locations.
-    this.sequence = sequence.replace(/^\(export [^()\n]*\)$/m, ";$&");
+    this.sequence = sequence;
   }
   get source() { return this.revisions[this.index]; }
 
   load(session, source) {
-    if (this.sequence) session.load("sequence.lisp", this.sequence);
-    session.load("ui.lisp", this.prelude);
-    session.load(`${this.name}.lisp`, source);
-    session.load("ui-contract", contract);
+    session.project(uiProject(this.name, source, this.prelude, this.sequence));
   }
 
   async apply(source, {reset=false, index} = {}) {

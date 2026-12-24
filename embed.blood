@@ -43,16 +43,11 @@ priv fn compile_project(mut pending: Script, project: Project, mut budget: Budge
 
 priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budget) -> Vec<u64> needs { Checkpoint } fails { Problem } {
     let graph = Graph {}
-    provide { std.sys.MemFs } {
+    provide { ProjectSource(project.sources) } {
         for path in project.sources.keys_view() {
             let file = project_path(path)?
             if project.sources.lookup(path) is .Some(text) {
                 reserve(mut budget, text.len(), file)?
-                let parent = std.path.parent(file) ?? "/"
-                let created = try std.sys.Fs.make_dir_all(parent)
-                if created.is_err() { fail Problem { message: "$file: cannot stage project directory" } }
-                let result = try std.sys.write_text(file, text)
-                if result.is_err() { fail Problem { message: "$file: cannot stage project source" } }
             }
         }
         graph.source_budget = budget.clone()

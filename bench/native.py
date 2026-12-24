@@ -11,6 +11,17 @@ from forma import Session, Keyword, FormaError, _lib
 
 
 class NativeSessions(unittest.TestCase):
+    def test_project(self):
+        bundle = json.loads(Path("examples/shop.json").read_text())
+        with Session() as session:
+            self.assertEqual(session.project(bundle), "18")
+            bundle["files"][1]["source"] = "(export twice) (define twice [x] (* 3 x))"
+            self.assertEqual(session.project(bundle), "22")
+            bundle["files"].pop(1)
+            with self.assertRaisesRegex(FormaError, "cannot read"):
+                session.project(bundle)
+            self.assertEqual(session.call("price", [6]), 28)
+
     def test_revisions(self):
         cases = json.loads(Path("bench/revisions.json").read_text())
         with Session() as live:

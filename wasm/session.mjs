@@ -227,7 +227,7 @@ export async function createSession(bytes, defaults = {}) {
     }));
     if (message.length > capacity) throw new RangeError("Session request exceeds 1 MiB");
     if (config.signal?.aborted) throw new FormaError(op, "execution cancelled");
-    if ((op === "load" || op === "revise") && message.length > ceiling - committedBytes)
+    if ((op === "load" || op === "revise" || op === "project") && message.length > ceiling - committedBytes)
       throw new FormaError(op, "Session recovery log limit exhausted");
     send(message);
     return {signal:config.signal, message};
@@ -241,7 +241,7 @@ export async function createSession(bytes, defaults = {}) {
       }
       throw new FormaError(op,status===-1?"Diagnostic exceeds buffer":diagnostic?.message??text,diagnostic);
     }
-    if (op === "load" || op === "revise") {
+    if (op === "load" || op === "revise" || op === "project") {
       committed.push(message);
       committedBytes += message.length;
       return text;
@@ -331,6 +331,7 @@ export async function createSession(bytes, defaults = {}) {
     probe: (path, source, options) => request("probe", path, source, [], options),
     load: (path, source, options) => request("load", path, source, [], options),
     revise: (path, source, options) => request("revise", path, source, [], options),
+    project: (bundle, options) => request("project", "project", JSON.stringify(bundle), [], options),
     call: (name, args = [], options) => request("call", name, "", args, options),
     loadAsync: (path, source, options) => requestAsync("load", path, source, [], options),
     callAsync: (name, args = [], options) => requestAsync("call", name, "", args, options),

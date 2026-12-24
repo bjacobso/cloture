@@ -167,23 +167,40 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
     node(mut nodes, n.text, n.at, parts)
 }
 
+priv service ModuleSource {
+    fn read(path: str, bounded: bool, remaining: u64) -> Option<str> fails { Problem };
+}
+
+priv layer FileSource: ModuleSource needs { std.sys.Fs } {
+    fn read(path: str, bounded: bool, remaining: u64) -> Option<str> fails { Problem } {
+        if bounded {
+            let bytes = try std.sys.Fs.read_regular_bounded(path, remaining)
+            let .Ok(data) = bytes else { fail problem_at(path, "cannot read bounded descriptor source", .General) }
+            return try data.to_str()
+        }
+        try std.sys.Fs.read_text(path)
+    }
+}
+
+priv layer ProjectSource(files: Map<str,str>): ModuleSource {
+    fn read(path: str, bounded: bool, remaining: u64) -> Option<str> fails { Problem } {
+        files.lookup(path)
+    }
+}
+
 priv fn load_file(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bool)
     -> Map<str, str> needs { std.sys.Fs } fails { Problem } {
-    provide { LocalCheckpoint } { return load_module(mut graph, mut nodes, path, entry)? }
+    provide { LocalCheckpoint, FileSource } { return load_module(mut graph, mut nodes, path, entry)? }
 }
 
 priv fn load_module(mut graph: Graph, mut nodes: Vec<Node>, path: str, entry: bool)
-    -> Map<str, str> needs { std.sys.Fs, Checkpoint } fails { Problem } {
+    -> Map<str, str> needs { ModuleSource, Checkpoint } fails { Problem } {
     if !entry {
         if graph.exports.lookup(path) is .Some(cached) { return cached }
     }
     if graph.loading.len() >= 64 { fail problem_at(path, "module depth limit", .General) }
     if !graph.loading.insert(path.clone()) { fail problem_at(path, "import cycle", .General) }
-    let input: Option<str> = if graph.bounded_sources {
-        let bytes = try std.sys.Fs.read_regular_bounded(path, graph.source_budget.memory_bytes)
-        let .Ok(data) = bytes else { fail problem_at(path, "cannot read bounded descriptor source", .General) }
-        try data.to_str()
-    } else { try std.sys.Fs.read_text(path) }
+    let input = ModuleSource.read(path, graph.bounded_sources, graph.source_budget.memory_bytes)?
     let .Some(text) = input else { fail problem_at(path, "cannot read UTF-8 source", .General) }
     reserve(mut graph.source_budget, text.len(), path)?
     if graph.capture_costs { graph.source_costs.push(SourceCost { path: path.clone(), bytes: text.len() }) }

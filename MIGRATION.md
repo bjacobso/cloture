@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Project sessions. `std.sys.MemFs` pulled `pthread_self` into
+Wasm. The linker now asks a Blood `ModuleSource` layer for each file.
+Project sessions use the supplied map; filesystem commands retain bounded
+reads. `session.project` atomically replaces the entire program. The browser
+imports the original sequence module and binds its exports for the REPL.
+After `blood build`, `node scripts/build-native.mjs`, `node scripts/build-wasm.mjs`,
+run `node experiments/web/verify.mjs` (same task initializer through CLI and
+Wasm, private/missing/cyclic imports, imported edit, empty and boundary cases,
+parse exhaustion and rollback), `python3 bench/native.py` (10 passed),
+`node bench/sessions.mjs`, `blood test` (121 passed), `blood lint` (clean),
+`node conformance/run.mjs` (157 per host) and `./forma run examples/sequence.lisp`
+(12 true). Project edits still rebuild the graph.
+
 2026-12-24 · Incremental replacement. After `blood build`, `node scripts/build-native.mjs`
 and `node scripts/build-wasm.mjs`, run `blood test` (121 passed), `blood lint`
 (clean), `node conformance/run.mjs` (157/157 each), `python3 bench/native.py`

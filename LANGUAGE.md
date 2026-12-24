@@ -77,7 +77,7 @@ Use `define-for-syntax` for reusable functions called by `compute`. Helpers can 
 
 File modules can `(export price)` and `(import "./pricing.lisp" [price])` or use `:as pricing` to call `pricing/price`. Imports are relative to the importing file. See [shop.lisp](examples/modules/shop.lisp).
 
-Hosts can supply a [self-contained source bundle](examples/shop.json). `decode_project` reads `forma-source/v1`; `check_project` checks without executing and `load_project` commits only after successful evaluation. Each project gets a fresh in-memory filesystem containing only its supplied files. Use normalized absolute virtual paths, select preludes in load order, and import modules relative to their importer.
+Hosts can supply a [self-contained source bundle](examples/shop.json). `decode_project` reads `forma-source/v1`; `check_project` checks without executing and `load_project` commits only after successful evaluation. The linker reads only the supplied source map. Use normalized absolute virtual paths, select preludes in load order, and import modules relative to their importer. Python and JavaScript sessions accept the decoded bundle via `session.project(bundle)`. Success replaces the entire session program. Failed edits leave it intact.
 
 ```sh
 ./forma project check examples/shop.json

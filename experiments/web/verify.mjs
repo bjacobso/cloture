@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {Workspace} from "./live.mjs";
+import {Workspace, uiProject} from "./live.mjs";
+import {execFileSync} from "node:child_process";
 import {createSession} from "../../wasm/session.mjs";
 
 const module = await WebAssembly.compile(await readFile("build/forma-session-v1.wasm"));
@@ -8,6 +9,32 @@ const read = name => readFile(`experiments/ui/${name}.lisp`, "utf8");
 const sequence = await readFile("preludes/sequence.lisp", "utf8");
 const app = new Workspace(() => createSession(module), await read("ui"), "tasks", sequence);
 const tasks = await read("tasks"), lamp = await read("light");
+const project = uiProject("tasks", tasks, app.prelude, sequence);
+const cli = execFileSync("./forma", ["project","call","-","init"],
+  {input:JSON.stringify(project), encoding:"utf8"}).trim();
+const linked = await createSession(module);
+try {
+  linked.project(project);
+  assert.equal(linked.probe("test","(init)"), cli);
+  assert.equal(linked.probe("test","(take 0 [1 2])"), "[]");
+  assert.equal(linked.probe("test","(drop 2 [1 2])"), "[]");
+  assert.equal(linked.probe("test","(empty? [])"), "true");
+  assert.throws(() => linked.project(project, {parseNodes:1}), /budget/);
+  assert.equal(linked.probe("test","(init)"), cli);
+  const shop = JSON.parse(await readFile("examples/shop.json"));
+  assert.equal(linked.project(shop), "18");
+  shop.files[1].source = "(export twice) (define secret 3) (define twice [x] (* secret x))";
+  assert.equal(linked.project(shop), "22");
+  for (const [source, pattern] of [
+    ['(import "./lib/math.lisp" [secret])', /does not export/],
+    ['(import "./missing" [x])', /cannot read/],
+    ['(import "./shop.lisp" [price])', /import cycle/]
+  ]) {
+    shop.files[2].source = source;
+    assert.throws(() => linked.project(shop), pattern);
+    assert.equal(linked.call("price",[6]), 28);
+  }
+} finally { linked.dispose(); }
 try {
   await app.apply(tasks);
   app.update({target:"search",value:"rain"});
