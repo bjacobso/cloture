@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · [Workspace v1](experiments/web/README.md#portable-workspaces).
+`node experiments/web/snapshots.mjs` saved a filtered, toggled task list,
+exited the writer, restored into fresh Wasm, compared the next toggle and
+exercised redo. Truncation, changed bytes, version and dependency mismatches
+failed without publishing a candidate. `node experiments/web/verify.mjs`
+passed. The profile covers the task and lamp models and requires matching
+local dependencies. No host grants are restored.
+
 2026-12-24 · Project sessions. `std.sys.MemFs` pulled `pthread_self` into
 Wasm. The linker now asks a Blood `ModuleSource` layer for each file.
 Project sessions use the supplied map; filesystem commands retain bounded

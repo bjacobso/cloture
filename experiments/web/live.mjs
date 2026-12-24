@@ -33,6 +33,26 @@ export function uiProject(name, source, prelude, sequence="") {
 
 const utf8 = new TextEncoder();
 const text = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true});
+const digest = async value => Array.from(new Uint8Array(
+  await crypto.subtle.digest("SHA-256", utf8.encode(value))
+), b => b.toString(16).padStart(2,"0")).join("");
+
+function fields(record, names) {
+  return record && typeof record === "object" && !Array.isArray(record) &&
+    Object.keys(record).length === names.length && names.every(k => Object.hasOwn(record,k));
+}
+
+// A deliberately closed profile: only the two demo models can be persisted.
+function checkModel(name, model) {
+  if (name === "light" && typeof model === "boolean") return;
+  if (name === "tasks" && fields(model, ["query","selected","tasks"]) &&
+      typeof model.query === "string" && typeof model.selected === "string" &&
+      Array.isArray(model.tasks) && model.tasks.every(t =>
+        fields(t, ["id","letters","done"]) && typeof t.id === "string" &&
+        typeof t.done === "boolean" && Array.isArray(t.letters) &&
+        t.letters.every(s => typeof s === "string"))) return;
+  throw new Error("Unsupported workspace model");
+}
 function slice(bytes, start, end) {
   return text.decode(bytes.subarray(start,end));
 }
@@ -61,17 +81,52 @@ export class Workspace {
   }
   get source() { return this.revisions[this.index]; }
 
+  dependencies() {
+    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence)));
+  }
+
+  async snapshot() {
+    const {name, index, model} = this;
+    const revisions = [...this.revisions];
+    checkModel(name, model);
+    const payload = JSON.stringify({name, revisions, index, model, dependencies:await this.dependencies()});
+    if (utf8.encode(payload).length > 4 * 1024 * 1024) throw new Error("Workspace too large");
+    return JSON.stringify({format:"forma-workspace/v1", payload, sha256:await digest(payload)});
+  }
+
+  async restore(saved) {
+    if (typeof saved !== "string" || saved.length > 8 * 1024 * 1024) throw new Error("Invalid workspace");
+    const envelope = JSON.parse(saved);
+    if (!fields(envelope, ["format","payload","sha256"]) || envelope.format !== "forma-workspace/v1" ||
+        typeof envelope.payload !== "string" || utf8.encode(envelope.payload).length > 4 * 1024 * 1024 ||
+        await digest(envelope.payload) !== envelope.sha256) throw new Error("Invalid workspace");
+    const data = JSON.parse(envelope.payload);
+    if (!fields(data, ["name","revisions","index","model","dependencies"]) ||
+        data.name !== this.name || data.dependencies !== await this.dependencies() ||
+        !Array.isArray(data.revisions) || data.revisions.length > 30 ||
+        !data.revisions.every(s => typeof s === "string") || !Number.isInteger(data.index) ||
+        data.index < 0 || data.index >= data.revisions.length) throw new Error("Incompatible workspace");
+    checkModel(this.name, data.model);
+    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence);
+    staged.revisions = data.revisions;
+    staged.model = data.model;
+    await staged.apply(data.revisions[data.index], {index:data.index, retain:true});
+    const previous = this.session;
+    Object.assign(this, staged);
+    previous?.dispose();
+  }
+
   load(session, source) {
     session.project(uiProject(this.name, source, this.prelude, this.sequence));
   }
 
-  async apply(source, {reset=false, index} = {}) {
+  async apply(source, {reset=false, index, retain=false} = {}) {
     const candidate = await this.openSession();
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       this.load(candidate, source);
       const initial = candidate.call("init");
-      const model = reset || !this.session ? initial : candidate.call("ui-accept", [this.model]);
+      const model = reset || (!this.session && !retain) ? initial : candidate.call("ui-accept", [this.model]);
       const rows = view(candidate, model);
       const previous = this.session;
       Object.assign(this, {session:candidate, model, rows, outline});

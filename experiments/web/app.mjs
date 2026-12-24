@@ -48,6 +48,7 @@ function render() {
 }
 
 function dispatch(target, value) {
+  if (apps.get(current).busy) return;
   try { apps.get(current).update(target === undefined ? null : {target,value}); }
   catch (e) { error.textContent = e.message; }
   render();
@@ -85,7 +86,7 @@ function select(name) {
   render();
 }
 
-async function run(delta=0, reset=false, submission=null) {
+async function run(delta=0, reset=false, submission=null, action="") {
   const app = apps.get(current);
   if (app.busy) return;
   app.busy = true;
@@ -94,7 +95,13 @@ async function run(delta=0, reset=false, submission=null) {
   const draft = source.value;
   const before = app.source;
   try {
-    if (submission !== null) await app.evaluate(submission, {dirty:draft !== before});
+    const key = `forma:workspace:v1:${current}`;
+    if (action) {
+      if (draft !== before) throw new Error("Run or discard edits first.");
+      if (action === "save") localStorage.setItem(key, await app.snapshot());
+      else await app.restore(localStorage.getItem(key));
+      app.record("Workspace", action === "save" ? "Saved locally" : "Resumed");
+    } else if (submission !== null) await app.evaluate(submission, {dirty:draft !== before});
     else if (delta) await app.move(delta);
     else await app.apply(draft, {reset});
     if (delta || before !== app.source) source.value = app.source;
@@ -132,6 +139,8 @@ try {
   }
   for (const button of buttons) button.onclick = () => select(button.dataset.app);
   byId("reset").onclick = () => dispatch();
+  byId("snapshot").onclick = () => run(0,false,null,"save");
+  byId("resume").onclick = () => run(0,false,null,"resume");
   byId("apply").onclick = () => run();
   byId("restart").onclick = () => run(0,true);
   byId("undo").onclick = () => run(-1);

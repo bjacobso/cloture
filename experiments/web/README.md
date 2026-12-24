@@ -39,6 +39,27 @@ source revisions, independently of UI event history. `:help` lists commands.
 
 The workspace explicitly loads [sequence.lisp](../../preludes/sequence.lisp).
 The inspector shows current state; `(init)` always returns fresh state.
-Only source is saved. Use trusted programs; evaluation runs on the UI thread.
+Use trusted programs; evaluation runs on the UI thread.
+
+## Portable workspaces
+
+**Save workspace** stores the running example locally. **Resume workspace**
+rechecks it in a new session. The draft buttons remain independent. To move
+between hosts, pass the string from `await app.snapshot()` to
+`await app.restore(saved)` on a workspace with matching dependencies.
+
+`forma-workspace/v1` is JSON with `format`, `payload` (a JSON string, at most
+4 MiB UTF-8), and `sha256` (lowercase hex of the UTF-8 payload). The payload
+contains `name`, `revisions` (1–30 source strings), `index` (zero-based),
+`model` and `dependencies` (SHA-256 of the UTF-8 `JSON.stringify` output
+of `uiProject` with empty app source). Supply matching UI, contract and
+sequence sources locally. Only the selected revision is checked immediately;
+undo and redo check other revisions on demand.
+
+Models are limited to a lamp Boolean or the task list’s query, selection
+and task data. No host session, grants, handles or services are serialized.
+Never embed secrets in source or model text. The checksum detects accidental
+corruption; only open trusted snapshots. Run `node experiments/web/snapshots.mjs`
+to compare the next event after a process restart.
 
 Run `node experiments/web/verify.mjs` to check session behavior.
