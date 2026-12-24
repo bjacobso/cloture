@@ -23,4 +23,7 @@ const tally = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/
   {cwd,encoding:"utf8"}));
 assert.equal(tally.format,"forma-data/v1");
 assert.deepEqual(tally.value,[...totals].map(([key,value])=>({key,value})).sort((a,b)=>b.value-a.value));
+const summary = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/summary.lisp"],
+  {cwd,encoding:"utf8"}));
+assert.deepEqual(summary.value,{person:"ana",amount:"14.50",date:"1970-04-10"});
 console.log(`${cases.length} checked journeys, ${cases.length} unimplemented`);

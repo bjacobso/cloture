@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-4. `./forma check examples/expenses/summary.lisp`
+stopped at the missing money library. Adapted `cd4941a` for `text-chars`
+and optional slice and parse results. `python3 bench/money-days.py`
+after `node scripts/build-native.mjs` compared 73,414 Gregorian dates
+and 10,000 seed-42 amounts with Python plus invalid spellings, signed
+limits and rounding. The exhaustive loop uses native sessions only.
+`node examples/expenses/run.mjs` checked Ana's first meal. Whole rates
+are limited to 0–100 and dates to years 0001–9999. `node scripts/gate.mjs`
+passed before and after, 213 cases per target. Lending passed.
+
 2026-12-24 · APP-3. `./forma check examples/expenses/reasons.lisp` first
 stopped at the missing dictionary. Adapted the vector libraries from
 `d62fe4e` to the 20 journeys on main. `node examples/expenses/run.mjs`

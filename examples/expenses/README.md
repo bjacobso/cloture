@@ -17,6 +17,16 @@ the data only. The policy engine and importer are still to come.
 `reasons.lisp` counts journeys by expected reason. A repeated reason
 within one journey counts once. Ties retain first appearance order.
 
+`./forma run examples/expenses/summary.lisp` displays Ana's first meal.
+Day zero is 1970-01-01. `days.lisp` accepts Gregorian years 0001–9999
+and uses ISO weekdays (Monday = 1). `money.lisp` accepts an optional
+minus, whole digits with optional three-digit comma groups, a decimal
+point and two cents digits. Parsing and sums report failure with
+`{:ok false :value 0}`. Whole percentages from 0 through 100 round
+half cents away from zero. Run `node scripts/build-native.mjs` then
+`python3 bench/money-days.py` for exhaustive 1900–2100 date checks and
+seeded amounts.
+
 ## Sample policy
 
 All amounts are integer cents. `prior` is the claimant's spending in that
