@@ -330,13 +330,14 @@ priv fn transform_op(op: Direct) -> bool {
 priv fn collection_op(op: Direct) -> bool {
     op is .Default || op is .Negate || op is .Get || op is .Assoc || op is .Head || op is .Index ||
         op is .Count || op is .Reverse || op is .Append || op is .Concat || op is .Stringify || op is .TextChars ||
-        op is .ScalarCode || op is .ScalarText
+        op is .ScalarCode || op is .ScalarText || op is .Digest
 }
 
 priv fn emit_operation(direct: Direct, args: Vec<str>, site: str, boxed: bool, at: str) -> str fails { Problem } {
     let prefix = "{ "
     if collection_op(direct) {
         if direct is .TextChars { return "text_chars(mut budget, cancel, $site, ${args[0]})?" }
+        if direct is .Digest { return "digest(mut budget, cancel, $site, ${args[0]})?" }
         if direct is .ScalarCode { return "scalar_code($site, ${args[0]})?" }
         if direct is .ScalarText { return "scalar_text(mut budget, $site, as_int(${args[0]}, $site)?)?" }
         if direct is .Stringify { return "join_items(mut budget, cancel, $site, ${args[0]}, ${args[1]})?" }

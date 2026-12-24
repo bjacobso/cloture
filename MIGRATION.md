@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-2. [Digest experiment](findings/0015-digests.md).
+`node bench/digest-cost.mjs` exhausted default budgets before the Forma
+schedule completed for 1 KiB, 1 MiB and 16 MiB. The UTF-8 `sha256`
+primitive matched Node at all three sizes. `node scripts/gate.mjs` and
+`node bench/independent.mjs` passed 225/225 fixtures including the
+million-a vector. `node bench/standalone.mjs` ran that vector from a
+generated executable; `node bench/core-export.mjs` validated 119
+successful graphs. Strict generated TypeScript uses `node:crypto`.
+`node backends/effect/verify.mjs` passed 45 goldens.
+`node bench/targets.mjs --programs-only` matched 133/137 Blood,
+93/137 Effect, 92 on both including all five digest cases. Both
+mutations were detected.
+
 2026-12-24 · DATA-1c. `node bench/json.mjs` matched 59 distinct valid
 inputs × three printing modes and eight located failures on the Wasm
 interpreter, generated Blood and strict Effect TypeScript. Seed 1,

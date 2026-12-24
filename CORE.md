@@ -293,5 +293,6 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | `text-chars` | String → Vector String | Unicode scalars in input order |
 | `scalar-code` | String → Int | One scalar's code, or −1 |
 | `scalar-text` | Int → String | One scalar, or empty for an invalid code |
+| `sha256` | String → String | Lowercase hexadecimal SHA-256 of UTF-8 bytes |
 | `sqrt` | (Float) → Float | extension |
 | `nullable-or` | (Nullable a,a) → a | T3 |

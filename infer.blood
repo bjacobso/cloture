@@ -18,6 +18,7 @@ priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: s
     if op is .TextChars { return arrow([atom("String")], vector_of(atom("String"))) }
     if op is .ScalarCode { return arrow([atom("String")], atom("Int")) }
     if op is .ScalarText { return arrow([atom("Int")], atom("String")) }
+    if op is .Digest { return arrow([atom("String")], atom("String")) }
     if op is .Root { return arrow([atom("Float")], atom("Float")) }
     let a = fresh(mut solver)
     let b = fresh(mut solver)

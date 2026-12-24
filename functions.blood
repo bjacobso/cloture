@@ -135,6 +135,20 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         let .Bool(v) = args[0] else { fail forma.problem_at(at, "not expects a Boolean", .General) }
         return .Bool(!v)
     }
+    if op is .Digest {
+        let .Text(s) = args[0] else { fail forma.problem_at(at, "sha256 expects a string", .General) }
+        forma.reserve(mut budget, 64, at)?
+        let bytes: [u8] = s
+        let hash = std.crypto.Sha256.new()
+        let i: u64 = 0
+        while i < bytes.len {
+            forma.charge(mut budget, cancel, at)?
+            let end = if bytes.len - i > 4096 { i + 4096 } else { bytes.len }
+            hash.update(bytes[i..end])
+            i = end
+        }
+        return .Text(std.enc.hex_str(hash.finish()))
+    }
     if op is .ScalarCode {
         let .Text(s) = args[0] else { fail forma.problem_at(at, "scalar-code expects a string", .General) }
         if s.is_empty() || s.len() > 4 { return .Int(-1) }

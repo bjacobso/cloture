@@ -191,6 +191,7 @@ export function generate(doc:Document):string{
         if(args.some(a=>!["String","Int","Bool"].includes(ty(a).tag))) reject(n,"str operand");
         return `(String(${x}) + String(${y}))`;
       case "text-chars":return `Array.from(${x})`;
+      case "sha256":helpers.add("sha256");return `sha256(${x})`;
       case "scalar-code":case "scalar-text":
         helpers.add(key);
         return `${key==="scalar-code"?"scalarCode":"scalarText"}(${x})`;
@@ -220,6 +221,7 @@ export function generate(doc:Document):string{
           return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
         }
         if(n.text==="text-chars") return "((text: string) => Array.from(text))";
+        if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
         if(n.text==="scalar-code"||n.text==="scalar-text"){
           helpers.add(n.text);
           return n.text==="scalar-code"?"scalarCode":"scalarText";
@@ -294,6 +296,10 @@ export function generate(doc:Document):string{
   if(helpers.has("scalar-text")) declarations.push(`function scalarText(n: bigint): string {
     return n < 0n || n > 1114111n || (n >= 55296n && n <= 57343n) ? "" : String.fromCodePoint(Number(n));
   }`);
+  if(helpers.has("sha256")) declarations.unshift(`import { createHash } from "node:crypto";
+    function sha256(text: string): string {
+      return createHash("sha256").update(text, "utf8").digest("hex");
+    }`);
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
   return imports.length?`import { ${imports.join(", ")} } from "effect";\n${body}`:body;

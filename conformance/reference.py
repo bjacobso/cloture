@@ -1,4 +1,5 @@
 """Independent Forma draft interpreter. Python stdlib only."""
+import hashlib
 import json
 import re
 import sys
@@ -373,6 +374,7 @@ def primitives():
                   "reverse": arrow(vector(a), vector(a)),
                   "text-chars": arrow("String", vector("String")),
                   "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
+                  "sha256": arrow("String", "String"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
                   "syntax-error": arrow("Tree", "String", a),
@@ -977,6 +979,8 @@ def apply(f, args, site):
         return args[0][::-1]
     if f == "text-chars":
         return list(args[0])
+    if f == "sha256":
+        return hashlib.sha256(args[0].encode("utf-8")).hexdigest()
     if f == "scalar-code":
         return ord(args[0]) if len(args[0]) == 1 else -1
     if f == "scalar-text":

@@ -28,7 +28,8 @@ export function show(v){
 }
 export function check(files){
   const program=ts.createProgram(files,{target:ts.ScriptTarget.ES2023,module:ts.ModuleKind.NodeNext,
-    strict:true,exactOptionalPropertyTypes:true,skipLibCheck:true,noEmit:true,types:[]});
+    strict:true,exactOptionalPropertyTypes:true,skipLibCheck:true,noEmit:true,
+    typeRoots:[join(base,"node_modules/@types")],types:["node"]});
   const diagnostics=ts.getPreEmitDiagnostics(program);
   if(diagnostics.length) throw Error(ts.formatDiagnostics(diagnostics.slice(0,10),{
     getCanonicalFileName:x=>x,getCurrentDirectory:process.cwd,getNewLine:()=>"\n"}));

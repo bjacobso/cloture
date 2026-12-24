@@ -113,6 +113,11 @@ string for 0 through 0x10FFFF except 0xD800 through 0xDFFF. All other
 integers return `""`. Neither operation normalizes text. In particular
 U+0000 round-trips and a combining sequence can contain several scalars.
 
+`sha256 : (-> String String)` computes SHA-256 (FIPS 180-4) over the
+UTF-8 bytes of the input without normalization, byte-order mark insertion
+or a trailing terminator. The result is exactly 64 lowercase hexadecimal
+characters, including leading zeroes.
+
 ## 4. Types and declarations
 
 ### T1 · Inference and function types
