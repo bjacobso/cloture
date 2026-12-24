@@ -209,11 +209,13 @@ the successful revision number, reused and rechecked counts and affected
 names, or the reason for a full rebuild. Errors leave the session unchanged.
 An ordinary `load` ends incremental editing; start a new session to resume.
 
-Files consisting entirely of function definitions with the same names and
+Files consisting of functions and eager values with the same names and
 order qualify. Adding, removing or editing a signature invalidates the
 definition and its transitive callers. The reader and resolver visit the whole file.
 The checker and evaluator receive only changed forms and their transitive
-callers. Reused closures keep their original source locations. Old syntax
+dependents. Eager values are evaluated in source order. Forward references
+across eager initializers require checking the full sequence. Reused
+closures keep their original source locations. Old syntax
 remains in the arena until a full rebuild or disposal. Use a fresh session
 periodically for long editing runs. Projects and UI contracts require a
 full check. A file submitted with `revise` may define mutually recursive

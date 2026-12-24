@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · LIVE-9c. In `./forma repl` enter `(define divisor 2)`,
+`(define quotient (quot 12 divisor))`, `(define answer (+ quotient 1))`,
+`(define other 7)` and `(define divisor 3)`. `:changes` showed one reuse
+and three rechecks. `:compare answer` yielded 7 and 5. Replacing the
+divisor with zero failed during evaluation and retained 5. The shared
+revision cases in `node scripts/gate.mjs --full` also check propagation
+through a closure and reject reading a later reused value. Forward edges
+crossing an eager initializer require checking the entire sequence.
+
 2026-12-24 · LIVE-9b. `./forma repl` with signed identity `f`, forwarding
 `g` and independent `other`: changing only `(signature f (-> Int Int))`
 to `(signature f (-> Bool Bool))` and resubmitting the same definition

@@ -57,7 +57,7 @@ Change `fee` while the session is running, then ask how the change affected `tot
 ```lisp
 (define fee [n] (+ n 2))
 :changes
-; revision 2: reused 1, rechecked 2 (edited functions and callers): ["fee","total"]; reused: ["other"]
+; revision 2: reused 1, rechecked 2 (edits and dependents): ["fee","total"]; reused: ["other"]
 :compare (total 5)
 ; previous: 12
 ; current: 14

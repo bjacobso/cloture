@@ -1,7 +1,7 @@
 namespace forma
 
 // A line is one submission. Keep successful declaration cells in source order.
-priv struct Cell { path: str, source: str, function: str = "", signature: str = "" }
+priv struct Cell { path: str, source: str, binding: str = "", signature: str = "" }
 priv fn cell_text(cell: Cell) -> str {
     if cell.signature.is_empty() { cell.source.clone() } else { "${cell.signature}\n${cell.source}" }
 }
@@ -89,28 +89,27 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
     let key = if head == "define" && nodes[id].children.len() == 3 {
         name(nodes[nodes[id].children[1]])?
     } else { "" }
-    let cell = Cell { path: path.clone(), source: source.clone() }
+    let cell = Cell { path: path.clone(), source: source.clone(), binding: key.clone() }
     if !book.pending_signature.is_empty() {
         cell.signature = book.pending_signature.clone()
         book.pending_signature = ""
         if key.is_empty() { fail problem_at(path, "signature requires a definition", .General) }
     }
-    if !key.is_empty() && nodes[nodes[id].children[2]].core is .Lambda(_, _) { cell.function = key.clone() }
     if book.definitions.lookup(key) is .Some(index) {
         if cell.signature.is_empty() { cell.signature = book.cells[index].signature.clone() }
         let replacement = cell_text(cell)
         let candidate = book.initial.clone()
         let revision = book.revision + 1
-        let report = "revision $revision: rebuilt ${book.cells.len()} cells: initial files or non-function declaration"
-        let pure = book.initial.session.nodes.len() == 0 && !cell.function.is_empty()
-        for old in book.cells { if old.function.is_empty() { pure = false; break } }
+        let report = "revision $revision: rebuilt ${book.cells.len()} cells: initial files or unsupported declaration"
+        let pure = book.initial.session.nodes.len() == 0
+        for old in book.cells { if old.binding.is_empty() { pure = false; break } }
         if pure {
             candidate = book.current.clone()
             let file = LiveFile { path: "repl", revision: book.revision, sequential: true }
             let text = ""
             for i in 0..book.cells.len() {
                 let old = book.cells[i]
-                file.names.push(old.function.clone())
+                file.names.push(old.binding.clone())
                 file.forms.push(old.source.clone())
                 file.signatures.push(old.signature.clone())
                 if i == index { text.push(replacement) } else { text.push(cell_text(old)) }
@@ -213,10 +212,24 @@ test "replacement preserves sequential REPL scope across a later full replay" {
     let _ = submit(mut book, "(define g [x] (+ x 1))")?
     let forward = try submit(mut book, "(define f [x] (g x))")
     assert forward.is_err()
-    let _ = submit(mut book, "(define a 1)")?
+    let _ = submit(mut book, "(type Number Int)")?
     assert submit(mut book, "(define g [x] (+ x 2))")? == "updated g"
     assert submit(mut book, ":changes")?.contains("rebuilt 3 cells")
-    assert submit(mut book, "(g (f a))")? == "3"
+    assert submit(mut book, "(g (f 1))")? == "3"
+}
+
+test "eager values update in order and roll back a failing dependent" {
+    let book = Notebook { initial: new_script(), current: new_script() }
+    let _ = submit(mut book, "(define divisor 2)")?
+    let _ = submit(mut book, "(define half (quot 12 divisor))")?
+    let _ = submit(mut book, "(define answer (+ half 1))")?
+    let _ = submit(mut book, "(define other 7)")?
+    let _ = submit(mut book, "(define divisor 3)")?
+    assert submit(mut book, ":changes")?.contains("reused 1, rechecked 3")
+    assert submit(mut book, ":compare answer")? == "previous: 7\ncurrent: 5"
+    let bad = try submit(mut book, "(define divisor 0)")
+    assert bad.is_err()
+    assert submit(mut book, "answer")? == "5"
 }
 
 test "signed REPL replacements retain their signature and reuse unrelated functions" {

@@ -47,7 +47,7 @@ priv fn live_file(path: str, source: str, mut budget: Budget) -> LiveFile needs 
     file
 }
 
-priv fn live_functions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
+priv fn live_definitions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
                        mut definitions: Vec<u64>, mut annotations: Vec<Option<u64>>) -> bool {
     let forms: Vec<str> = []
     let i: u64 = 0
@@ -63,8 +63,7 @@ priv fn live_functions(nodes: Vec<Node>, roots: Vec<u64>, mut file: LiveFile,
         }
         let id = roots[i]
         let xs = nodes[id].children
-        if form_head(nodes, id) != "define" || xs.len() != 3 ||
-            !(nodes[xs[2]].core is .Lambda(_, _)) { return false }
+        if form_head(nodes, id) != "define" || xs.len() != 3 { return false }
         file.names.push(nodes[xs[1]].text.clone())
         definitions.push(id)
         forms.push(file.forms[i].clone())
@@ -90,19 +89,24 @@ priv fn affected(old: LiveFile, file: LiveFile, nodes: Vec<Node>, roots: Vec<u64
     for i in 0..roots.len() {
         live_edges(nodes, nodes[roots[i]].children[2], i, positions, mut graph, mut budget)?
     }
-    // REPL cells must also be valid when replayed individually. A file
-    // submission, in contrast, can introduce mutually recursive definitions.
-    if old.sequential {
-        for i in 0..roots.len() {
-            let key = file.names[i]
-            let link = graph.heads.lookup(key) ?? 0
-            while link > 0 {
-                let edge = graph.edges[link - 1]
-                if edge.index < i {
-                    fail problem_at(nodes[roots[edge.index]].at, "unbound symbol $key in earlier REPL cell", .Unbound(key.clone()))
-                }
-                link = edge.next
+    // Reused globals are visible in the candidate environment. If an edge
+    // crosses an eager initializer forwards, check the entire sequence so
+    // the usual scope error is reported at the original reference.
+    let barrier: u64 = 0
+    for i in 0..roots.len() {
+        let key = file.names[i]
+        let link = graph.heads.lookup(key) ?? 0
+        if !(nodes[nodes[roots[i]].children[2]].core is .Lambda(_, _)) { barrier = i + 1 }
+        while link > 0 {
+            let edge = graph.edges[link - 1]
+            if old.sequential && edge.index < i {
+                fail problem_at(nodes[roots[edge.index]].at, "unbound symbol $key in earlier REPL cell", .Unbound(key.clone()))
             }
+            if edge.index < barrier {
+                for j in 0..roots.len() { let _ = dirty.insert(j) }
+                return dirty
+            }
+            link = edge.next
         }
     }
     // Every removed edge starts at an edited (already dirty) definition.
@@ -134,9 +138,9 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let roots = read_script(mut pending.session.nodes, path, source, mut budget)?
     let definitions: Vec<u64> = []
     let annotations: Vec<Option<u64>> = []
-    let pure = live_functions(pending.session.nodes, roots, mut file, mut definitions, mut annotations)
+    let pure = live_definitions(pending.session.nodes, roots, mut file, mut definitions, mut annotations)
     let reason = ""
-    if !pure { file.names = []; reason = "non-function declaration or expression" }
+    if !pure { file.names = []; reason = "unsupported declaration or expression" }
     else if old.revision == 0 { reason = "initial file" }
     else if old.path != path || old.names.len() != file.names.len() { reason = "file or declarations changed" }
     else {
@@ -167,7 +171,7 @@ priv fn revise(mut script: Script, path: str, source: str, mut budget: Budget) -
     let checked = forma.checker.check_interruptible(mut pending.checker, mut pending.session.nodes, program, mut budget)?
     let _ = execute_checked(mut pending.session, checked.steps, mut budget, Atomic.new<bool>(false))?
     let report = if reason.is_empty() {
-        "revision ${file.revision}: reused ${reused.len()}, rechecked ${names.len()} (edited functions and callers): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
+        "revision ${file.revision}: reused ${reused.len()}, rechecked ${names.len()} (edits and dependents): ${std.json.encode(names)}; reused: ${std.json.encode(reused)}"
     } else { "revision ${file.revision}: rebuilt ${work.len()} forms: $reason" }
     output_cost(mut budget, report.len(), path)?
     pending.live = file
