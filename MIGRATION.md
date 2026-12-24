@@ -29,6 +29,12 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · EV-6d. `node bench/fuzz.mjs --feature actions --seed 1 --count 10000`
+twice produced `b844150c2881c87d15d5852cc28edc2a8a110ddbcc17e54c19158fc63a7753fb`.
+All four targets agreed on 5,000 local providers and 5,000 caught failures.
+`--count 100 --plant` reduced 21 forms to `(+ 0 0)` at index 2. All
+requests stay local; this does not exercise host grants or cancellation.
+
 2026-12-24 · EV-6c. `node bench/fuzz.mjs --feature templates --seed 1 --count 10000`
 twice produced `8ba95cd09ccdfb4dec1ea5f2cc507a59575182f4d1134030a232c1f616c2f511`.
 The four observations agreed for 5,057 declaration groups and 4,943 rest

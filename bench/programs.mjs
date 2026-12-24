@@ -9,7 +9,9 @@ export function random(seed) {
 }
 
 export const rules = ["R1","B1","B2","N1","D1","D2","T1","T2","T3","T4"];
-export const features = {tagged:["T4","T7"],classes:["T5","T6","T9"],templates:["L2"]};
+export const features = {
+  tagged:["T4","T7"], classes:["T5","T6","T9"], templates:["L2"], actions:["E1","E2"]
+};
 const leaf = n => ({source:String(n), children:[]});
 const form = (render,...children) => ({
   source:render(...children.map(c => c.source)), render, children
@@ -85,6 +87,11 @@ export function generate(rand, rule, size) {
       return form((x,...xs) => `(macro (sum x xs ...) \`(reduce + ~x [~@xs]))
 (sum ${[x,...xs].join(" ")})`,a,...rest);
     }
+    case "E1": return form((x,y) => `(service Store (signature read (-> Int (Effect Int))))
+(run-effect (provide {:Store.read (fn [n] (- n ${y}))} (Store.read ${x})))`,a,b);
+    case "E2": return form((x,y) => `(error Oops Int)
+(run-effect (catch (effect (+ 1 (await (fail (Oops ${x})))))
+                   (Oops e) (match e (Oops n) (succeed (+ n ${y})))))`,a,b);
     default: throw Error(`Unknown rule ${rule}`);
   }
 }

@@ -42,6 +42,11 @@ The first macro generates two definitions with a dependency between
 them. The second splices zero to four trailing arguments into a vector.
 Both receive generated expressions in their fixed slots.
 
+`--feature actions` alternates a service request handled by `provide`
+with an `effect` that awaits a typed failure and catches it locally.
+The service handler and recovery arm use generated integer inputs.
+Neither program needs host services.
+
 ## Checked failures
 
 `node bench/soundness.mjs --seed 1 --count 10000` generates three inputs
