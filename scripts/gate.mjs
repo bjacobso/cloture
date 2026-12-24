@@ -40,6 +40,10 @@ if (full) {
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
   stage("web", node, "experiments/web/verify.mjs");
+  stage("desktop scene", "sh", "experiments/blood-ui/build.sh");
+  stage("desktop input", "python3", "experiments/blood-ui/verify.py");
+  stage("web scene", node, "experiments/web/build-scene.mjs");
+  stage("canvas", node, "experiments/web/verify-canvas.mjs","--serve");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("lending", node, "bench/lending.mjs");
   stage("expense journeys", node, "examples/expenses/run.mjs");

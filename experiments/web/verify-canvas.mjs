@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {once} from "node:events";
+import {contrast} from "./contrast.mjs";
 import {upgrade} from "./task-upgrade.mjs";
 import {chromium} from "../../build/web-tools/node_modules/playwright/index.mjs";
 
 const browser = await chromium.launch({channel:"chrome",headless:true});
+let server;
 try {
+  if (process.argv.includes("--serve")) {
+    process.env.PORT = "0";
+    ({server} = await import("./serve.mjs"));
+    await once(server,"listening");
+    process.env.PORT = String(server.address().port);
+  }
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -26,6 +36,19 @@ try {
     const painted = await page.evaluate(() => window.painted.splice(0));
     assert.ok(painted.includes(label), JSON.stringify(painted));
   };
+  await contrast(page);
+  const desktop = spawnSync("build/forma-ui",["experiments/ui/ui.lisp","experiments/ui/tasks.lisp",
+    "--rects","--headless-render","build/canvas-desktop.png","--frames","3"],{encoding:"utf8"});
+  assert.equal(desktop.status,0,desktop.stderr);
+  const native = desktop.stderr.split("\n").filter(s=>s.startsWith("rect|")).map(s=>{
+    const [,name,...rect] = s.split("|");
+    return [name,...rect.map(Number)];
+  });
+  assert.equal(native.length,4);
+  assert.deepEqual(await page.locator("#access>*").evaluateAll(nodes=>nodes.map(node=>{
+    const box = node.getBoundingClientRect(), root = node.parentNode.getBoundingClientRect();
+    return [node.ariaLabel,box.left-root.left,box.top-root.top,box.width,box.height];
+  })),native);
   await check("Tasks   1 / 3 complete");
   const search = page.locator("#access input");
   await search.focus();
@@ -39,6 +62,7 @@ try {
   await search.press("Tab");
   await page.keyboard.press("Space");
   await check("Tasks   1 / 1 complete");
+  await contrast(page);
   assert.equal(await page.getByRole("switch",{name:/book train.*selected/}).isChecked(), true);
   const source = await page.inputValue("#source");
   await page.fill("#source",source.replace("Tasks   ", "Today   "));
@@ -69,6 +93,7 @@ try {
     await check("Today   1 / 1 complete");
   }
   await page.click("[data-app=light]");
+  await contrast(page,true);
   const lamp = await page.getByRole("switch").boundingBox();
   await page.mouse.click(lamp.x+10,lamp.y+12);
   await check("Light on");
@@ -92,4 +117,4 @@ try {
   assert.equal(await page.isVisible("#renderer-note"),false);
   assert.deepEqual(errors,[]);
   console.log("Chrome: default Blood UI, keyboard, selection, reload, rollback, resume, lamp, HTML fallback and retry passed");
-} finally { await browser.close(); }
+} finally { server?.close(); await browser.close(); }

@@ -158,6 +158,10 @@ failure. Use `node scripts/gate.mjs --full` to include native and Wasm
 sessions, web, snapshots and lending. The full run also needs a C compiler,
 `nm` and `llvm-objcopy` (`objcopy` on Linux). See the
 [native build instructions](EMBEDDING.md#persistent-native-sessions--forma-sessionv1).
+The full gate also builds and compares the macOS and browser scenes.
+Install Chrome and follow the [web setup](experiments/web/README.md)
+for the pinned Blood source and Playwright. The gate starts its own
+loopback server on an available port.
 `node conformance/run.mjs --coverage` lists every rule heading from the spec.
 Each needs three ordinary successes and two rejections or boundaries.
 A successful checked case with a different expected unchecked observation

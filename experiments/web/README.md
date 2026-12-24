@@ -20,6 +20,7 @@ original sources. The editor, REPL and model inspector use HTML.
 
 ```sh
 npm install --prefix build/web-tools --no-save playwright@1.58.2
+sh experiments/blood-ui/build.sh
 # With the server running and Chrome installed:
 node experiments/web/verify-canvas.mjs
 ```
@@ -35,6 +36,14 @@ The build adapts the pinned preview wrapper to retain field text and
 selection marks otherwise left to HTML. Row replacement invalidates the
 existing scene. This demo has no scrolling or
 general icon renderer. See [desktop verification](../blood-ui/README.md).
+
+`node experiments/web/verify-canvas.mjs --serve` launches a temporary
+server. It compares the four initial control rectangles with native
+`--rects` output at 400×320 and checks screenshot pixels for the heading,
+field and each switch. It measures dark glyph interiors against blank
+space in each row, excluding the indicator, edge antialiasing and borders.
+The 4.5:1 threshold applies to the light theme. This test samples the
+renderer Chrome selects; it does not certify every GPU or font.
 
 Run (Ctrl/Command + Enter) checks the draft and validates the current model
 and new view before replacing the previous app. Edit `Tasks   ` in the

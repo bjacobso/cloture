@@ -18,7 +18,7 @@ const routes = new Map([
   ...["ui", "tasks", "light"].map(name =>
     [`/${name}.lisp`, [`../ui/${name}.lisp`, "text/plain; charset=utf-8"]])
 ]);
-const server = createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
   const route = routes.get(req.url);
   if (!route) return res.writeHead(404).end();
   try {

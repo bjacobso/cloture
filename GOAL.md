@@ -110,7 +110,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
   - [x] UI-1a. Keep one surface per mounted preview. Invalidate its window on row changes. Chrome checks one open and the caret after each keystroke.
   - [x] UI-1b. Blood's web host owns input. `on` forwards `Toggle` and `Edit` to Forma. Only the invisible semantics mirror remains in canvas mode.
-  - [ ] UI-1c. Draw every control on the canvas: field, caret and selection, checkbox, focus ring, hover. Fix the label color at its source in the shared scene, on desktop too if it has the same fault. Use the GPU renderer where available and the 2D path otherwise.
+  - [x] UI-1c. Shared scene sets the foreground, hover, focus target and portable checkmark. Blood selects WebGPU or 2D. The full gate compares native rectangles and screenshot contrast.
   - [ ] UI-1d. Accessibility comes from the host's semantics layer, not from visible HTML: every control has a role, a name and a state, Tab order follows layout, and text entry works with an input method editor.
   - [ ] UI-1e. Add `experiments/web/shots.mjs`, capturing the task list, a search and toggle, a live edit with `:changes`, a rejected edit, the HTML preview and the lamp into `build/shots/`.
 
@@ -248,7 +248,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated agreement | EV-4: 1,000 per rule for R1, B1–2, N1, D1–2, T1–4; planted arithmetic bug reduced to one call. [EV-5](findings/0008-checked-failures.md): 10,000 mutations rejected, 10,000 allowed runtime errors. EV-7: 51 standalone binaries across 17 rules | More result types; standalone `quot`; rules without generators |
 | Generated features | Tagged choices and indexed match: 10,000 (5,000 each T4 and T7); typeclasses: 10,000 (3,334 T5, 3,333 each T6 and T9); template macros: 10,000 L2; local actions: 10,000 (5,000 each E1 and E2) | More varied declarations and host interactions |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
-| Libraries and UI | Twelve sequence checks and 34 text checks; Chrome routes input through one Blood UI surface | Contrast, geometry and accessibility |
+| Libraries and UI | Twelve sequence checks and 34 text checks; four matching control rectangles, 17.72:1 initial task label contrast | Accessibility and screenshots |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 213/213 across 27 rules. A1: 108 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |

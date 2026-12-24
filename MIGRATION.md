@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · UI-1c. `node scripts/gate.mjs` before and `node
+scripts/gate.mjs --full` after passed including native UI, Chrome and
+213 fixtures per implementation. `node experiments/web/verify-canvas.mjs
+--serve` checks composited pixels and four native control rectangles.
+Against a server in a detached `7b70667` worktree with its own rebuilt
+scene, `PORT=48379 node experiments/web/verify-canvas.mjs` failed at
+1.10:1 for each task label. New task and lamp labels measured 17.72:1.
+The desktop already used a light window. Both targets now set the label
+foreground explicitly and draw the checkmark as text. Chrome chooses
+the backend; this run does not qualify every GPU.
+
 2026-12-24 · UI-1b. `node experiments/web/build-scene.mjs` stages Blood
 v0.0.19's `start`, renderer and semantics. The host drains an event after
 the Wasm borrow ends and returns the updated rows before paint. `PORT=48378

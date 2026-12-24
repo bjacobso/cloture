@@ -102,12 +102,36 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
     v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
         if !app.error.is_empty() { v.text("diagnostic", app.error, ui.StyleId.none()) }
         for row in app.widgets {
-            if row.kind == "heading" { v.text(row.key, row.label, title) }
+            if row.kind == "heading" { v.text_box(row.key, row.label, .Fill, .Fixed(26.0), title) }
             else if row.kind == "field" {
                 v.field(row.key, row.label, row.value, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: input }, |move text| .Edit(move text))
             } else {
-                let state = if row.active { ui.kit.CheckState.Checked } else { ui.kit.CheckState.Unchecked }
-                ui.kit.checkbox(mut v, row.key, row.label, state, UiMsg.Toggle(row.key.clone()), .Light)
+                // Set the foreground explicitly: the web shell defaults to dark.
+                // A text checkmark also works where system icons are unavailable.
+                v.stack(row.key, ui.Box { h: .Fixed(28.0) }) { mut v =>
+                    let action = v.scope_id().child("action")
+                    let label = v.style(ui.Style {
+                        color: .Some(t.text), bg: .Some(t.bg), hover_bg: .Some(t.surface)
+                        pressed_bg: .Some(t.border), radius: 4.0
+                        pad: ui.Insets { left: 24.0, top: 6.0, right: 8.0, bottom: 6.0 }
+                    })
+                    v.button_box("action", row.label, .Fill, .Fill, label, UiMsg.Toggle(row.key.clone()))
+                    v.describe_switch(row.active)
+                    v.row("indicator", ui.Box { h: .Fill, align: .Center }) { mut v =>
+                        v.decorative()
+                        let box = v.style(ui.Style {
+                            bg: .Some(if row.active { t.accent } else { t.bg })
+                            border_w: if row.active { 0.0 } else { 1.5 }
+                            border: .Some(t.subtle), radius: 4.0, focus_for: action
+                        })
+                        v.stack("box", ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: box }) { mut v =>
+                            if row.active {
+                                let mark = v.style(ui.Style { color: .Some(t.bg), font: ui.Font.aligned(13.0, ui.FACE_BOLD, .Center) })
+                                v.text_box("mark", "✓", .Fill, .Fill, mark)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -138,6 +162,14 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source
             let op = args[i]
             i += 1
             if op == "--watch" { watch = true; continue }
+            if op == "--rects" {
+                for row in app.widgets {
+                    if row.kind != "heading" && scene.rect_of(ui.key("root").child(row.key)) is .Some(r) {
+                        std.sys.Stdio.eprintln("rect|${row.label}|${r.x}|${r.y}|${r.w}|${r.h}")
+                    }
+                }
+                continue
+            }
             if op == "--dump" {
                 for row in app.widgets { std.sys.Stdio.eprintln("${row.key}|${row.label}|${row.value}|${row.active}") }
                 continue
