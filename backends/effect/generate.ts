@@ -163,6 +163,17 @@ export function generate(doc:Document,library=false):string{
       default:return reject(n,op.text);
     }
   }
+  // Effect compares identical references as equal. Forma closures compare
+  // false even inside a shared collection, so inspect every payload first.
+  function dataOnly(t:Ty,n:Node,seen=new Set<string>()):boolean{
+    if(["String","Symbol","Int","Bool","Unit"].includes(t.tag)) return true;
+    if(["Vector","Optional","Nullable"].includes(t.tag)) return dataOnly(t.parts[0],n,seen);
+    if(t.tag==="Record") return fields(t,n).every(([,v])=>dataOnly(v,n,seen));
+    if(!tagged.has(t.tag)||errors.has(t.tag)) return false;
+    if(seen.has(t.tag)) return true;
+    seen.add(t.tag);
+    return [...ctors.values()].filter(c=>c.type===t.tag).every(c=>c.fields.every(v=>dataOnly(v,n,seen)));
+  }
   function call(n:Node):string{
     const [op,...args]=children(n);
     const values=args.map((p,i)=>i===1&&["get","assoc"].includes(op.text)?"":expr(p)), [x,y,z]=values;
@@ -183,8 +194,9 @@ export function generate(doc:Document,library=false):string{
           helpers.add("vectorEqual");
           return `vectorEqual(${x}, ${y})`;
         }
-        if(!["String","Int","Bool","Unit"].includes(ty(args[0]).tag)) reject(n,"structural equality");
-        return `Object.is(${x}, ${y})`;
+        if(["String","Int","Bool","Unit"].includes(ty(args[0]).tag)) return `Object.is(${x}, ${y})`;
+        if(!dataOnly(ty(args[0]),n)) reject(n,"structural equality");
+        return `Equal.equals(${x}, ${y})`;
       case "not":return `!(${x})`;
       case "Some":return `Option.some(${x})`;
       case "nullable-or":return `fallback(${x}, ${y})`;
@@ -349,7 +361,7 @@ export function generate(doc:Document,library=false):string{
       return createHash("sha256").update(text, "utf8").digest("hex");
     }`);
   const body=[...declarations,...code,""].join("\n");
-  const imports=["Context","Effect","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
+  const imports=["Context","Effect","Equal","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
   return imports.length?`import { ${imports.join(", ")} } from "effect";\n${body}`:body;
 }
 

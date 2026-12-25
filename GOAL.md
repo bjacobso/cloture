@@ -103,6 +103,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] BACK-2c. `node bench/blood-library.mjs --parity` compared 83,525 money and date observations, 34 text assertions, 42 lending inputs under two policies and six dictionary assertions.
 
 - [x] **BACK-3. An Effect TypeScript backend. Finding.** [45 goldens and limitations](findings/0014-effect.md). `node backends/effect/verify.mjs` passed strict compilation, escape checks, runtime comparisons and located rejections with Effect 4.2.2.
+  - [x] BACK-3 follow-up. Recursive data equality via `Equal.equals` passed nested field-order, payload, optional and vector-order checks. Collections of functions still stop at the comparison site.
 
 - [x] **BACK-4. Three-way agreement.** `node bench/targets.mjs` matched 125 Blood and 85 Effect cases out of 129, 84 on both, and caught both planted faults. [Coverage and reproduction](bench/README.md). Full gate includes program and library checks.
 
@@ -302,7 +303,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 119 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 92/137 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports lending, text, days and money; generic dictionary exports remain unsupported |
+| Two targets | Source-free evaluation matched 119 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 93/137 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

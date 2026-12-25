@@ -103,7 +103,20 @@ try{
     writeFileSync(file,'(str "value:" (str -42 true))');
     const scalarPath=join(jsonDir,"string.ts");
     writeFileSync(scalarPath,await moduleText(core(file)));
-    check([path,scalarPath,multi]);
+    const tree=join(jsonDir,"tree.ts");
+    writeFileSync(file,`(type Tree (Tagged Empty (Leaf Int) (Branch (Vector {:key String :child Tree}))))
+      (define tree [(Branch [{:key "x" :child (Leaf 7)} {:key "y" :child (Empty)}])])
+      [(= tree [(Branch [{:child (Leaf 7) :key "x"} {:key "y" :child (Empty)}])])
+       (= tree [(Branch [{:key "x" :child (Leaf 8)} {:key "y" :child (Empty)}])])
+       (= (Some tree) (Some tree))
+       (= [(Leaf 1) (Empty)] [(Empty) (Leaf 1)])]`);
+    writeFileSync(tree,await moduleText(core(file)));
+    assert.equal(run("run",file),"[true false true false]");
+    check([path,scalarPath,multi,tree]);
+    assert.deepEqual((await import(pathToFileURL(tree))).result,[true,false,true,false]);
+    writeFileSync(file,"(define f [x] (+ x 1)) (= [f] [f])");
+    assert.throws(()=>generate(core(file)),/input\.lisp:1:\d+: unsupported Effect target: structural equality/);
+    writeFileSync(file,'(str "value:" (str -42 true))');
     assert.deepEqual((await import(pathToFileURL(multi))).both(3n),[4n,3n]);
     assert.equal(JSON.stringify((await import(pathToFileURL(scalarPath))).result),run("run",file));
     writeFileSync(file,'(str "value:" [1 2])');

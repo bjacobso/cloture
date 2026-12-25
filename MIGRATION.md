@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-3 follow-up. `node backends/effect/verify.mjs`
+passed all 45 goldens and a recursive tagged tree with nested records,
+vectors and options. `Equal.equals` compares immutable data structurally;
+the emitter checks payloads before selecting it because a shared closure
+compares false in Forma. A vector of functions is rejected at `=`.
+Hosts must preserve immutability because Effect caches comparisons.
+`backends/effect/node_modules/.bin/tsc --project backends/effect` passed.
+`node bench/targets.mjs --programs-only` matched 133/137 on Blood,
+94/137 on Effect, 93 on both and caught both planted mutations.
+
 2026-12-24 · BACK-6b. `node bench/expense-speed.mjs` compared 10,000
 decisions. Typed helpers took 189.0 ms with boxed constants, then
 15.0 ms when building total constants directly. Metered Blood took
