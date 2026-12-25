@@ -39,6 +39,15 @@ and error messages. Indented output is compared as output only: parsing
 the 16-level pretty-printed array exhausted the default interpreter
 memory budget in a separate probe.
 
+## Unicode 16 default lowercase
+
+Import `unicode-lower` from `preludes/unicode.lisp` for locale-independent
+lowercasing with final sigma and dotted I. This does no normalization or
+case folding. `node bench/unicode.mjs` checks the tables and compares
+three targets with Node 24.13.0 (Unicode 16.0). To reproduce the committed
+data, run `node scripts/unicode-tables.mjs --write` with that version.
+The compiler and runtime use the checked-in Forma tables directly.
+
 ## Compiled decision costs
 
 Run `node bench/expense-targets.mjs` first, then `node bench/expense-speed.mjs`.

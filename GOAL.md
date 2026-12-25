@@ -156,12 +156,14 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | DATA-1 | Decode `\u` escapes and compare arbitrary Unicode keys | `scalar-code`, `scalar-text` | 37 | 0 | Splitting, testing equality and joining cannot construct an unseen scalar. A lookup table would need 1,112,064 scalar entries, exceeding the default step budget just to traverse. |
 | DATA-2 | Digest packaged UTF-8 data | `sha256` | 34 | 0 | `node bench/digest-cost.mjs --prefix`: 1 KiB exceeds the step budget in the message schedule alone, 1 MiB while splitting input, 16 MiB exceeds memory. |
 | APP-2, APP-4, APP-7 | Search, split and parse text | `preludes/text.lisp` | 0 | 105 | Twelve operations; [contracts and budget measurements](findings/0011-text.md). |
+| APP-2 | Lowercase multilingual text without a locale | `preludes/unicode.lisp` | 0 | 34 + 439 generated | Unicode 16 mappings and case context in 128-scalar pages. |
 
 **Items in order.** Starting point: the commit that adds this section.
 
 - [x] **APP-1. Journeys before code.** [Scenario](examples/expenses/README.md) and [20 journeys](examples/expenses/journeys.lisp) cover approvals, rejections, absent and unknown receipts, exact limits, two reporting links, malformed input and an empty batch. `node examples/expenses/run.mjs` checked the data and reported 20 unimplemented.
 
 - [x] **APP-2. Text. Finding.** [One new primitive](findings/0011-text.md) supports twelve operations in `preludes/text.lisp`. Positions count Unicode scalars. Invalid slices yield `None`. Task titles are strings.
+  - [x] APP-2 follow-up. `node bench/unicode.mjs` verified `unicode-lower` on all 1,460 changed Unicode 16 scalars and 15 context probes on Wasm, Blood and Effect.
   - [x] APP-2a. [One primitive](findings/0011-text.md) exposes Unicode scalar values as a vector of strings. Six new D2 fixtures and standalone calls passed.
   - [x] APP-2b. All twelve operations in Forma, with [boundaries and cost](findings/0011-text.md). `node bench/text.mjs` passes 34 checks on three targets.
   - [x] APP-2c. Task search uses `index-of`; desktop input and both legacy workspace formats passed.
@@ -312,7 +314,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
-| Libraries and UI | Twelve sequence checks and 34 text checks; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
+| Libraries and UI | Twelve sequence checks, 34 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 225/225 across 27 rules. A1: 116 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |

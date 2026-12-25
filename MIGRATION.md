@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · APP-2 follow-up. `node bench/unicode.mjs` passed on the
+Wasm interpreter, generated Blood and strict Effect TypeScript. Unicode
+16.0 default lowercase is opt-in via `preludes/unicode.lisp`; ASCII
+`lower` is unchanged. All 1,460 changed scalars were checked in chunks
+and 15 probes exercise context including final sigma. Node 24.13.0
+supplied both the tables and expected strings, so this tests agreement
+with Node. It is not an independent qualification of Unicode data.
+Blood 0.0.19 rejected a single large context function with `inconsistent
+instance input for 8:33`; splitting the generated tree into helpers
+passed. Long strings remain subject to normal evaluation budgets.
+
 2026-12-24 · BACK-3 imports. The Effect generator keeps checked module
 identities in constructor discriminants and maps qualified family names
 to valid TypeScript identifiers in declarations, schemas and references.

@@ -51,6 +51,7 @@ if (full) {
   stage("Blood libraries",node,"bench/blood-library.mjs","--parity");
   stage("Effect TypeScript",node,"backends/effect/verify.mjs");
   stage("JSON agreement",node,"bench/json.mjs");
+  stage("Unicode lowercasing",node,"bench/unicode.mjs");
   stage("three-way program agreement",node,"bench/targets.mjs","--programs-only");
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("expense libraries",node,"bench/expense-targets.mjs");
