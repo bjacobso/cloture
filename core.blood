@@ -14,7 +14,7 @@ priv enum Core {
 pub enum Direct {
     Apply, Get, Assoc, Add, Sub, Mul, Quot, Equal, Lt, Le, Gt, Ge,
     Negate, Root, Head, Index, Count, Reverse, Append, Concat,
-    MapEach, Filter, Reduce, Default, Stringify, TextChars, ScalarCode, ScalarText, Digest, CanonicalNumber, Present, Absent
+    MapEach, Filter, Reduce, Default, Stringify, TextChars, ScalarCode, ScalarText, Digest, CanonicalNumber, Present, Absent, TextConcat
 }
 
 pub fn direct_operator(key: str) -> Direct {
@@ -44,6 +44,7 @@ pub fn direct_operator(key: str) -> Direct {
     if key == "nullable-or" { return .Default }
     if key == "str" { return .Stringify }
     if key == "text-chars" { return .TextChars }
+    if key == "text-concat" { return .TextConcat }
     if key == "scalar-code" { return .ScalarCode }
     if key == "scalar-text" { return .ScalarText }
     if key == "sha256" { return .Digest }
@@ -62,6 +63,7 @@ pub fn operator_arity(op: Direct) -> u64 {
     if op is .Apply || op is .Present || op is .Absent { return 0 }
     if op is .Assoc || op is .Reduce { return 3 }
     if op is .ScalarCode || op is .ScalarText || op is .Digest || op is .CanonicalNumber { return 1 }
+    if op is .TextConcat { return 1 }
     if op is .Negate || op is .Count || op is .Head || op is .Reverse || op is .Root || op is .TextChars { return 1 }
     2
 }

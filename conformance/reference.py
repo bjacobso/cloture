@@ -375,6 +375,7 @@ def primitives():
                   "nth": arrow(vector(a), "Int", a), "first": arrow(vector(a), a),
                   "reverse": arrow(vector(a), vector(a)),
                   "text-chars": arrow("String", vector("String")),
+                  "text-concat": arrow(vector("String"), "String"),
                   "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
                   "sha256": arrow("String", "String"),
                   "canonical-number?": arrow("String", "Bool"),
@@ -982,6 +983,8 @@ def apply(f, args, site):
         return args[0][::-1]
     if f == "text-chars":
         return list(args[0])
+    if f == "text-concat":
+        return "".join(args[0])
     if f == "canonical-number?":
         s = args[0]
         if len(s) > 25:

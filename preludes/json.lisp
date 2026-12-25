@@ -80,19 +80,17 @@
 
 (define escape-char [c]
   (let [n (scalar-code c)]
-    (if (= n 34) "\\\""
-    (if (= n 92) "\\\\"
+    (if (>= n 32)
+      (if (= n 34) "\\\"" (if (= n 92) "\\\\" c))
     (if (= n 8) "\\b"
     (if (= n 9) "\\t"
     (if (= n 10) "\\n"
     (if (= n 12) "\\f"
     (if (= n 13) "\\r"
-    (if (< n 32)
       (let [hi (quot n 16) lo (- n (* hi 16))]
-        (str (str "\\u00" (scalar-text (+ 48 hi))) (nth (text-chars "0123456789abcdef") lo)))
-      c))))))))))
+        (str (str "\\u00" (scalar-text (+ 48 hi))) (nth (text-chars "0123456789abcdef") lo)))))))))))
 (define quoted-string [s]
-  (str (reduce (fn [out c] (str out (escape-char c))) "\"" (text-chars s)) "\""))
+  (str "\"" (str (text-concat (map escape-char (text-chars s))) "\"")))
 
 (signature surround (-> String String String String (Vector String) String))
 (define surround [open close pad next parts]

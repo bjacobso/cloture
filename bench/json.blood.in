@@ -11,7 +11,11 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let data = std.sys.Stdio.read_all_bytes(1048576)?
     let .Ok(s) = try data.to_str() else { return 1 }
     let .Ok(inputs) = try std.json.decode<Vec<str>>(s) else { return 2 }
-    for text in inputs {
+    let .Ok(quoted) = try json.json_canonical(.JString(inputs[0].clone())) else { return 4 }
+    std.sys.Stdio.write_out(quoted)?
+    std.sys.Stdio.write_out("\n")?
+    for i in 1..inputs.len() {
+        let text = inputs[i]
         let .Ok(row) = try observe(text) else { return 3 }
         std.sys.Stdio.write_out(std.json.encode(row))?
         std.sys.Stdio.write_out("\n")?

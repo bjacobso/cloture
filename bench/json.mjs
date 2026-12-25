@@ -45,13 +45,16 @@ const errors=[
 const inputs=[...cases.keys(),...errors.map(([s])=>s)];
 const path="preludes/json.lisp";
 const session=await createSession(readFileSync("build/forma-session-v1.wasm"));
+const longText=("a".repeat(127)+'🙂\n"\\').repeat(220);
 const dir=mkdtempSync(resolve("build/json-")), cwd=resolve(dir,"compiled");
 const ts=mkdtempSync(resolve("backends/effect/json-"));
 const compiler=process.env.BLOOD??"blood", blood=compiler.includes("/")?resolve(compiler):compiler;
 try{
   session.project({format:"forma-source/v1",entry:"/main.lisp",preludes:[],files:[
     {path:`/${path}`,source:readFileSync(path,"utf8")},
-    {path:"/main.lisp",source:`(import "./${path}" [Json JsonResult JsonOk JsonError json-parse json-print json-canonical json-indented])
+    {path:"/main.lisp",source:`(import "./${path}" [Json JString JsonResult JsonOk JsonError json-parse json-print json-canonical json-indented])
+      (define quote-text [s] (json-canonical (JString s)))
+      (define glue [parts] (text-concat parts))
       (define observe [text]
         (match (json-parse text)
           (JsonOk v) [(json-print v) (json-canonical v) (json-indented v)]
@@ -67,11 +70,17 @@ try{
       return row;
     }catch(e){throw Error(`case ${i}: ${text}`,{cause:e});}
   });
+  const quoted=JSON.stringify(longText);
+  assert.equal(session.call("quote-text",[longText]),quoted);
+  const parts=Array(100).fill("x");
+  assert.throws(()=>session.call("glue",[parts],{steps:20}),/execution step budget exhausted/);
+  assert.equal(session.call("glue",[parts],{steps:500}),parts.join(""));
   const core=JSON.parse(execFileSync("./forma",["emit-core",path],{maxBuffer:16<<20}));
   const file=resolve(ts,"json.ts");
   writeFileSync(file,await moduleText(core));
   check([file]);
   const m=await import(pathToFileURL(file));
+  assert.equal(m.json_canonical({_tag:"JString",p0:longText}),quoted);
   function compare(name,rows){
     assert.equal(rows.length,inputs.length);
     rows.forEach((row,i)=>assert.deepEqual(row.map(s=>Buffer.from(s)),
@@ -87,8 +96,10 @@ try{
   writeFileSync(`${cwd}/main.blood`,readFileSync("bench/json.blood.in"));
   const exe=resolve(dir,"probe");
   execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
-  const output=execFileSync(exe,{encoding:"utf8",input:JSON.stringify(inputs)});
-  compare("Blood",output.trimEnd().split("\n").map(line=>JSON.parse(line)));
+  const output=execFileSync(exe,{encoding:"utf8",input:JSON.stringify([longText,...inputs]),timeout:30000});
+  const [long,...rows]=output.trimEnd().split("\n");
+  assert.equal(long,quoted);
+  compare("Blood",rows.map(line=>JSON.parse(line)));
   console.log(`JSON seed 1: ${cases.size} distinct inputs × 3 printers, ${errors.length} located errors matched on interpreter, Blood and Effect`);
 }finally{
   session.dispose();

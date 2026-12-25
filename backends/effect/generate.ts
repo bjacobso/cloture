@@ -217,6 +217,7 @@ export function generate(doc:Document,library=false):string{
         if(args.some(a=>!["String","Int","Bool"].includes(ty(a).tag))) reject(n,"str operand");
         return `(String(${x}) + String(${y}))`;
       case "text-chars":return `Array.from(${x})`;
+      case "text-concat":return `(${x}).join("")`;
       case "sha256":helpers.add("sha256");return `sha256(${x})`;
       case "canonical-number?":helpers.add(key);return `canonicalNumber(${x})`;
       case "scalar-code":case "scalar-text":
@@ -250,6 +251,7 @@ export function generate(doc:Document,library=false):string{
           return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
         }
         if(n.text==="text-chars") return "((text: string) => Array.from(text))";
+        if(n.text==="text-concat") return '((parts: ReadonlyArray<string>) => parts.join(""))';
         if(n.text==="concat") return "(<T>(left: ReadonlyArray<T>, right: ReadonlyArray<T>) => [...left, ...right])";
         if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
         if(n.text==="canonical-number?"){helpers.add(n.text);return "canonicalNumber";}

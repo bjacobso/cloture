@@ -378,6 +378,16 @@ priv fn collection_runtime(library: bool) -> str {
         reserve(mut budget, at, s.len())?
         .Text(s)
     }
+    priv fn text_concat(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
+        let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: text-concat expects a vector" } }
+        let writer = ItemWriter { internal: true }
+        for part in items {
+            visit(mut budget, cancel, at)?
+            let .Text(s) = part else { fail Problem { message: "$$at: text-concat expects strings" } }
+            append(mut writer, mut budget, at, s)?
+        }
+        .Text(writer.value)
+    }
     priv fn text_chars(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
         let .Text(s) = item else { fail Problem { message: "$$at: text-chars expects a string" } }
         let out: Vec<Item> = []

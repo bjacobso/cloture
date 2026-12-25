@@ -139,6 +139,7 @@ function primitives() {
   add("reduce",arrow(arrow(a,b,a),a,vector(b),a));
   add("str",arrow(a,b,"String"));
   add("text-chars",arrow("String",vector("String")));
+  add("text-concat",arrow(vector("String"),"String"));
   add("scalar-code",arrow("String","Int"));
   add("scalar-text",arrow("Int","String"));
   add("sha256",arrow("String","String"));
@@ -371,6 +372,7 @@ function primitive(name,[x,y,z]) {
     case "conj": return [...x,y];
     case "reverse": return x.toReversed();
     case "text-chars": return Array.from(x);
+    case "text-concat": return x.join("");
     case "sha256": return createHash("sha256").update(x,"utf8").digest("hex");
     case "canonical-number?": return x.length<=25&&Number.isFinite(Number(x))&&String(Number(x))===x;
     case "scalar-code": return Array.from(x).length===1?BigInt(x.codePointAt(0)):-1n;

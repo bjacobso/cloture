@@ -16,6 +16,7 @@ priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: s
     }
     if op is .Negate { return arrow([atom("Bool")], atom("Bool")) }
     if op is .TextChars { return arrow([atom("String")], vector_of(atom("String"))) }
+    if op is .TextConcat { return arrow([vector_of(atom("String"))], atom("String")) }
     if op is .ScalarCode { return arrow([atom("String")], atom("Int")) }
     if op is .ScalarText { return arrow([atom("Int")], atom("String")) }
     if op is .Digest { return arrow([atom("String")], atom("String")) }

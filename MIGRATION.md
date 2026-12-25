@@ -29,6 +29,21 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · `text-concat` joins string vectors in one pass. The previous
+JSON quoting fold and a 128-scalar chunk accumulator both exceeded a
+384 MiB allocation budget on 28,820 scalars. `node bench/json.mjs`
+now quotes that input under default Wasm limits and checks Blood and
+Effect against `JSON.stringify`. A 100-fragment call exhausted 20 steps
+and succeeded with 500. The 59 three-printer cases and eight located
+errors still pass. Parser token accumulation remains unchanged.
+
+`node scripts/gate.mjs` passed 128 Blood tests and 237 native, Wasm and
+Python fixtures. `node bench/independent.mjs` passed all 237 relocated
+cases. `node bench/standalone.mjs` and `node backends/effect/verify.mjs`
+passed, including strict compilation and 45 goldens. `node
+bench/targets.mjs --programs-only` matched 141/145 on Blood, 102/145
+on Effect and 101/145 on both and caught both mutations.
+
 2026-12-25 · Blood library emission. A macOS process sample showed the
 emitter blocked in `read` after nine hours. The generator now supplies a
 regular file as stdin and limits the child to 30 seconds. `node

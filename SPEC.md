@@ -106,6 +106,11 @@ one position each. Positions in the result are zero-based; `nth` at a
 negative position or at or beyond the scalar count raises `run/bounds`.
 Source diagnostic columns retain their existing units.
 
+`text-concat : (-> (Vector String) String)` concatenates all elements
+in order without separators or normalization. Each fragment may contain
+zero or more scalars. The empty vector yields `""`. The metered evaluator
+visits each fragment and charges for the UTF-8 bytes appended.
+
 `scalar-code : (-> String Int)` returns the Unicode scalar value of a
 single-scalar string. Empty input or multiple scalars return `-1`.
 `scalar-text : (-> Int String)` returns the corresponding one-scalar

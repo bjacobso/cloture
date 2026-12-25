@@ -291,6 +291,7 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | `concat` | (V a,V a) → V a | concatenate |
 | `str` | (a,b) → String | concatenate displays |
 | `text-chars` | String → Vector String | Unicode scalars in input order |
+| `text-concat` | Vector String → String | Join fragments in order with no separator |
 | `scalar-code` | String → Int | One scalar's code, or −1 |
 | `scalar-text` | Int → String | One scalar, or empty for an invalid code |
 | `sha256` | String → String | Lowercase hexadecimal SHA-256 of UTF-8 bytes |
