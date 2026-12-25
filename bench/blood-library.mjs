@@ -88,6 +88,13 @@ try{
     (type Choice (Tagged Empty (Pair String Int)))
     (define change [x] (match x Empty (Pair "first" 1) (Pair label n) (Pair label (+ n 1))))`);
   writeFileSync(`${cwd}/choices.blood`,library(core(tagged)));
+  const labels=`${dir}/labels.lisp`;
+  writeFileSync(labels,`(export bump)
+    (signature bump (-> {:requires Int :match String} {:requires Int :match String}))
+    (define bump [row] {:requires (+ row.requires 1) :match row.match})`);
+  const rows=library(core(labels),{},false,{jsonRows:true,direct:["bump"]});
+  assert.match(rows,/let attempt = try typed\d+_\d+\(/);
+  writeFileSync(`${cwd}/labels.blood`,rows);
   assert.throws(()=>library(core("examples/text.lisp")),/text\.lisp:\d+:\d+: unsupported Expression/);
   const bad=`${dir}/action.lisp`;
   writeFileSync(bad,"(export id) (type Tree (Tagged Tip (Node Tree))) (: id (-> Tree Tree)) (define id [x] x)");

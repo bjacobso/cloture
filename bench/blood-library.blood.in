@@ -1,5 +1,13 @@
 namespace compiled
 
+test "keyword fields preserve their JSON names in direct and metered calls" {
+    let row = std.json.decode<labels.Row0>("{\"requires\":4,\"match\":\"ok\"}")?
+    let next = labels.bump(row)?
+    assert next.r#requires == 5 && next.r#match == "ok"
+    let again = labels.bump_with_limits(next, .Some(labels.Limits {}))?
+    assert std.json.encode(again) == "{\"requires\":6,\"match\":\"ok\"}"
+}
+
 test "JSON parser preserves tokens and locates invalid input" {
     let parsed = json.json_parse(" {\"π\": [null,-0.20E+4], \"x\":\"\\uD83D\\uDE42\"} ")?
     let .JsonOk(tree) = parsed else { assert false; return }

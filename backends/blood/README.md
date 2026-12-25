@@ -53,6 +53,10 @@ enum variants, including variants with several payload fields.
 Record names are generated and can change with the exports. For records
 of JSON-compatible scalars, vectors and records, the driver option
 `library(doc, {}, false, {jsonRows:true})` adds `@derive(std.Json)`.
+The generator uses Blood raw identifiers for record fields, so a label
+such as `:requires` is accessed as `row.r#requires` and encoded as
+`"requires"`. Existing identifier normalization still applies to hyphens
+and trailing question marks.
 Form and type declarations are compile-time names. The current mode rejects
 actions, service and instance declarations, expressions other than
 lookups of already initialized definitions, exported

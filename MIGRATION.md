@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · Blood library record labels use raw identifiers. A checked
+record with a `:requires` field previously emitted a reserved word in
+the generated struct. `node bench/blood-library.mjs --parity` now
+decodes `requires` and `match` through derived JSON, calls a direct
+function and its metered wrapper, and checks the encoded field names.
+All ten host tests and 83,525 money and date observations passed. The
+change covers record labels only; namespace, type and function naming
+rules are unchanged. `node bench/json.mjs` matched all three printers
+and eight errors. `node scripts/gate.mjs` passed 128 Blood tests and
+237 conformance fixtures on each runtime.
+
 2026-12-25 · Canonical JSON now partitions wide objects in Forma.
 `0fabf84` exhausted 384 MiB sorting 256 shuffled keys. `node bench/json.mjs`
 now checks 261 entries including duplicates, an empty key, and scalar

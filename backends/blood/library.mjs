@@ -29,6 +29,10 @@ function ident(s,at){
   return id;
 }
 
+// A Forma record label may be a Blood keyword. Raw identifiers keep
+// the field's spelling for both host code and derived JSON codecs.
+const fieldIdent=(s,at)=>`r#${ident(s,at)}`;
+
 // Use the same internal Item representation as standalone code, but
 // copy across the host boundary before dropping the call's version pool.
 function boundary(families,jsonRows,canonical){
@@ -68,7 +72,7 @@ function boundary(families,jsonRows,canonical){
           if(p.tag==="Record"){row(p);continue;}
           if(p.tag!=="Field") throw Error(`${at}: unsupported open record`);
           const [k,v]=p.parts;
-          fields.push({key:k.tag,name:ident(k.tag.slice(1),at),...codec(v,at,vectors)});
+          fields.push({key:k.tag,name:fieldIdent(k.tag.slice(1),at),...codec(v,at,vectors)});
         }
       }
       row(t);
@@ -187,7 +191,7 @@ export function library(doc,specializations={},observe=false,{jsonRows=false,dir
     }
   }
   const {codec,declarations}=boundary(families,jsonRows,direct.length>0);
-  const fast=directEmitter(graph,defs,codec,ident,constants);
+  const fast=directEmitter(graph,defs,codec,fieldIdent,constants);
   let binary=false;
   const exports=[];
   for(const [name,key] of Object.entries(observe?{}:root.exports)){

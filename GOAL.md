@@ -102,6 +102,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] BACK-2b. `node bench/blood-library.mjs` passed six host tests including tagged payloads and all six dictionary functions specialized to `String` keys and `Int` values.
   - [x] BACK-2c. `node bench/blood-library.mjs --parity` compared 83,525 money and date observations, 34 text assertions, 42 lending inputs under two policies and six dictionary assertions.
   - [x] BACK-2 follow-up. File-backed emitter input with a 30-second timeout passed repeated generation with a 300 KB literal and all 83,525 parity observations.
+  - [x] BACK-2 record labels. `node bench/blood-library.mjs --parity` round-tripped Blood keywords through derived JSON, direct and metered wrappers.
 
 - [x] **BACK-3. An Effect TypeScript backend. Finding.** [45 goldens and limitations](findings/0014-effect.md). `node backends/effect/verify.mjs` passed strict compilation, escape checks, runtime comparisons and located rejections with Effect 4.2.2.
   - [x] BACK-3 follow-up. Recursive data equality via `Equal.equals` passed nested field-order, payload, optional and vector-order checks. Collections of functions still stop at the comparison site.
@@ -260,6 +261,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-24 (DATA-3, binary64 text) | 14,443 | 1,387 | 21 | 29 |
 | 2026-12-25 (DATA-1b, text-concat) | 14,467 | 1,385 | 21 | 30 |
 | 2026-12-25 (DATA-1b, wide objects) | 14,467 | 1,411 | 21 | 30 |
+| 2026-12-25 (BACK-2, raw record labels) | 14,467 | 1,411 | 21 | 30 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
