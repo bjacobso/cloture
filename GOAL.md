@@ -116,10 +116,10 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **DATA-2. Digests. Finding.** [Keep the UTF-8 `sha256` primitive](findings/0015-digests.md). The library schedule exceeded budgets at 1 KiB, 1 MiB and 16 MiB. Five successful digest fixtures matched on both targets.
 
-- [ ] **BACK-5. One engine, three doors.** Compile the expense desk's `decide` and its policy and organization libraries to a Blood library and an Effect package. **Accept:** the 20 journeys give identical reports from the interpreter, a Blood host and a Node program importing the generated package; the TypeScript package has typed exports a TypeScript caller can use without reading Forma.
+- [x] **BACK-5. One engine, three doors.** [Compiled expense engine](examples/expenses/README.md#compiled-libraries). `node bench/expense-targets.mjs` matched all 20 journeys and one planted failure on the interpreter, a Blood host and Node.
 
   - [x] BACK-5a. Effect `--library` specializes internal helpers from concrete checked use sites, including record tails. Text, money, days and lending passed typed runtime checks.
-  - [ ] BACK-5b. Compile the callable engine, policy and organization, check a typed consumer and compare all 20 reports.
+  - [x] BACK-5b. One checked export supplies Blood and the Node package. [TypeScript consumer](examples/expenses/consumer.ts) uses only the generated declarations.
 
 - [ ] **BACK-6. Speed of the compiled library. Finding.** Measure the BACK-5 engine over the 10,000-line batch from APP-11 on the interpreter, Blood with and without metering, and Node. Find the largest cost in the Blood output; records as string-keyed maps and calls through a string-labelled dispatcher are the suspects. **Accept:** closed record types compile to Blood structs and known calls to direct calls where the types allow; the note reports before and after, and what still forces the boxed representation.
 
@@ -300,7 +300,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Two targets | Source-free evaluation matched 119 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 92/137 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Expense desk | 20 journeys passed on three targets, 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
+| Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |

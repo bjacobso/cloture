@@ -330,6 +330,7 @@ export function generate(doc:Document,library=false):string{
     for(const step of doc.steps){
       const n=node(step.id);
       if(step.kind==="Define") definitions.set(children(n)[1].id,n);
+      else if(step.kind==="Expression"&&n.tag==="Lookup"&&n.binding!==undefined&&definitions.has(n.binding)) continue;
       else if(step.kind==="TypeDecl") declare(n);
       else if(step.kind!=="Signature") reject(n,`${step.kind} in pure library`);
     }

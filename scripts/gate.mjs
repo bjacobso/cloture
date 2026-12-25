@@ -53,6 +53,7 @@ if (full) {
   stage("JSON agreement",node,"bench/json.mjs");
   stage("three-way program agreement",node,"bench/targets.mjs","--programs-only");
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
+  stage("expense libraries",node,"bench/expense-targets.mjs");
   stage("policy expansion", node, "bench/expense-policy.mjs");
   stage("expense import", node, "bench/expense-import.mjs");
   stage("standalone integer division", node, "bench/aot-quot.mjs");

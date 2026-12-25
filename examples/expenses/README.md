@@ -24,6 +24,25 @@ adds to spending. A rejection retains all applicable receipt and limit
 reasons. A missing or cyclic reporting chain returns `no-approver`.
 Each journey submits one normalized line or exercises the batch boundary.
 
+## Compiled libraries
+
+After the ordinary gate, run `npm ci --prefix backends/effect --ignore-scripts`
+and `node bench/expense-targets.mjs`. This builds [the engine](engine.lisp)
+from one checked export and compares both complete reports, including
+totals and the deliberately changed expectation, with the interpreter.
+
+- `build/expense-host/engine.blood` exposes the `compiled.engine` namespace.
+  `build/expense-host/observe` reads the JSON array of journeys on stdin.
+- `backends/effect/build/expense-engine/` contains an ESM package with
+  `index.js`, `index.d.ts` and a dependency on Effect. See the
+  [strict TypeScript consumer](consumer.ts). Forma integers are `bigint`.
+
+`configuration()` returns the checked organization and categories.
+`evaluate(categories, org, line, totals, today)` calls `decide` with a
+caller-supplied policy. `assess(input)` handles a single submission with
+the configured policy. `report(cases)` returns all observations and the
+number that failed.
+
 ## Batch import
 
 `node bench/expense-import.mjs` sends [the sample](sample.txt) to

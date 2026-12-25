@@ -1,0 +1,11 @@
+namespace compiled
+
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(16777216)?
+    let .Ok(text) = try data.to_str() else { return 1 }
+    let .Ok(input) = try std.json.decode<INPUT_TYPE>(text) else { return 2 }
+    let attempt = try FUNCTION(input)
+    if attempt is .Err(e) { std.sys.Stdio.eprintln(e.message); return 3 }
+    if attempt is .Ok(value) { std.sys.Stdio.write_out(std.json.encode(value))? }
+    0
+}

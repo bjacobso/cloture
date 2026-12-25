@@ -50,12 +50,13 @@ const reference = execFileSync("./forma",["run",entry],{encoding:"utf8"});
 const session = await createSession(readFileSync("build/forma-session-v1.wasm"));
 const dir = mkdtempSync("build/journeys-");
 try {
-  const files = ["run","decide","policy","journeys","import"].map(n=>`examples/expenses/${n}.lisp`)
+  const files = ["run","engine","decide","policy","journeys","import"].map(n=>`examples/expenses/${n}.lisp`)
     .concat(["org","expenses","dict","set","journeys","money","text","days","delimited"].map(n=>`preludes/${n}.lisp`));
   const project = {format:"forma-source/v1",entry:`/${entry}`,preludes:[],
     files:files.map(path=>({path:`/${path}`,source:readFileSync(path,"utf8")}))};
   assert.equal(session.project(project)+"\n",reference);
-  project.files[0].source += "\n(define evaluate-line [line org totals] (decide (get policy :categories) org line totals 100))";
+  project.files[0].source = '(import "engine.lisp" [evaluate configuration])\n'+project.files[0].source+
+    "\n(define evaluate-line [line org totals] (evaluate (get (configuration) :categories) org line totals 100))";
   session.project(project);
   const {org} = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/policy.lisp"],{encoding:"utf8"})).value;
   const meal = cases[0].input.lines[0], prior = [{key:"travel",value:123}];

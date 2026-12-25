@@ -29,6 +29,21 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-5b. `node bench/expense-targets.mjs` generated the
+Blood library and strict TypeScript package from one checked engine
+export. The generic Blood JSON host and the Node consumer matched all
+20 observations, including totals and malformed submissions. Changing
+one expectation failed only “team lunch”. A separate TypeScript
+consumer compiled with the generated declarations and no Forma source.
+`node bench/expense-policy.mjs` passed four diagnostics, and
+`node bench/expense-import.mjs` matched 32 records and eight failures.
+Library modes permit a top-level reference to an initialized definition
+so the existing data export remains usable. JSON derivation is opt-in
+for compatible Blood rows. The Node package uses `bigint`; the test
+adapter converts only the fixture's safe JSON integers.
+`node examples/expenses/run.mjs --standalone` preserved the 4,208-byte
+report and `node scripts/gate.mjs` passed.
+
 2026-12-24 · BACK-5a. `node scripts/gate.mjs`, `node backends/effect/verify.mjs`
 and `node bench/targets.mjs --programs-only` passed. Effect `--library`
 specializes reachable internal functions from checked references and

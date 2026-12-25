@@ -12,7 +12,7 @@ function ident(s,at){
 
 // Use the same internal Item representation as standalone code, but
 // copy across the host boundary before dropping the call's version pool.
-function boundary(families){
+function boundary(families,jsonRows){
   const types=new Map(), declarations=[];
   function codec(t,at,vectors=0){
     const key=JSON.stringify(t);
@@ -46,7 +46,7 @@ function boundary(families){
         }
       }
       row(t);
-      declarations.push(`pub struct ${c.type} { ${fields.map(f=>`pub ${f.name}: ${f.type}`).join(", ")} }`);
+      declarations.push(`${jsonRows?"@derive(std.Json)\n":""}pub struct ${c.type} { ${fields.map(f=>`pub ${f.name}: ${f.type}`).join(", ")} }`);
       pack=`let fields: Map<str, Item> = Map.new()\n`+
         fields.map(f=>`fields.insert("${f.key}", ${f.pack}(x.${f.name}))`).join("\n")+`\n.Record(fields)`;
       unpack=`let .Record(fields) = materialize(pool, x) else { ${bad} }\n`+
@@ -119,7 +119,7 @@ function specialize(type,slots,at){
   return result;
 }
 
-export function library(doc,specializations={},observe=false){
+export function library(doc,specializations={},observe=false,{jsonRows=false}={}){
   const graph=coreGraph(doc), root=doc.modules.at(-1);
   const namespace=ident(basename(root.path,".lisp"),root.path);
   const rows=[], ids=new Map(), defs=new Map(), families=new Map();
@@ -139,6 +139,9 @@ export function library(doc,specializations={},observe=false){
   let constants=false;
   for(const s of doc.steps){
     const n=graph.get(s.id);
+    // An imported module can end with a reference to an already initialized value.
+    if(!observe&&s.kind==="Expression"&&n.tag==="Lookup"&&n.binding!==undefined&&
+       defs.get(n.text)?.n.children[1]===n.binding) continue;
     if(!observe&&!["Define","Signature","TypeDecl"].includes(s.kind)) throw Error(`${n.at}: unsupported ${s.kind} in library`);
     const slot=append(s.id,s.kind);
     if(s.kind==="TypeDecl"){
@@ -157,7 +160,7 @@ export function library(doc,specializations={},observe=false){
       defs.set(graph.get(n.children[1]).text,{n,slot,lambda});
     }
   }
-  const {codec,declarations}=boundary(families);
+  const {codec,declarations}=boundary(families,jsonRows);
   let binary=false;
   const exports=[];
   for(const [name,key] of Object.entries(observe?{}:root.exports)){
