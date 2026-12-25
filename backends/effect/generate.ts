@@ -1,6 +1,7 @@
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 import {format} from "prettier";
+import {instance} from "../instance.ts";
 
 type Ty={tag:string,parts:Ty[],variable?:number};
 type Node={id:number,at:string,tag:string,text:string,type:Ty|null,children:number[],optional:string[],binding?:number};
@@ -10,44 +11,6 @@ function reject(n:Node,what:string):never{throw Error(`${n.at}: unsupported Effe
 function identifier(s:string,n:Node){
   const id=s.replaceAll("-","_").replace(/\?$/,"_p");
   return /^[a-zA-Z][a-zA-Z0-9_]*$/.test(id)?id:reject(n,s);
-}
-
-// Match a checked definition's quantified variables against its checked
-// use. Rows are unordered and their unused fields instantiate the row tail.
-function instance(pattern:Ty,actual:Ty,site:Node){
-  const bindings=new Map<number,Ty>();
-  function row(t:Ty):Ty[]{
-    return t.tag==="Record"?t.parts.flatMap(row):[t];
-  }
-  function bind(p:Ty,a:Ty){
-    if(p.tag==="var"&&p.variable!==undefined){
-      const previous=bindings.get(p.variable);
-      if(previous) bind(previous,a);
-      else bindings.set(p.variable,a);
-      return;
-    }
-    if(p.tag!==a.tag) reject(site,"inconsistent checked instance");
-    if(p.tag==="Record"){
-      const remaining=row(a), wanted=row(p);
-      for(const f of wanted.filter(t=>t.tag==="Field")){
-        const index=remaining.findIndex(g=>g.parts[0]?.tag===f.parts[0].tag);
-        if(index<0) reject(site,"missing instance field");
-        bind(f,remaining.splice(index,1)[0]);
-      }
-      const tails=wanted.filter(t=>t.tag!=="Field");
-      if(tails.length===1) bind(tails[0],{tag:"Record",parts:remaining});
-      else if(tails.length||remaining.length) reject(site,"inconsistent record instance");
-      return;
-    }
-    if(p.parts.length!==a.parts.length) reject(site,"inconsistent instance arity");
-    p.parts.forEach((part,i)=>bind(part,a.parts[i]));
-  }
-  bind(pattern,actual);
-  function apply(t:Ty):Ty{
-    if(t.tag==="var"&&t.variable!==undefined) return bindings.get(t.variable)??t;
-    return {...t,parts:t.parts.map(apply)};
-  }
-  return apply;
 }
 
 export function generate(doc:Document,library=false):string{
@@ -321,7 +284,7 @@ export function generate(doc:Document,library=false):string{
     const variant={name:`v${id}_${variants.size}`,body:""};
     variants.set(signature,variant);
     const saved=specialize;
-    specialize=instance(def.type??reject(def,"missing definition type"),actual,site);
+    specialize=instance(def.type??reject(def,"missing definition type"),actual,reason=>reject(site,reason));
     try{variant.body=`const ${variant.name}: ${signature} = ${expr(value)};`;}
     finally{specialize=saved;}
     return variant.name;

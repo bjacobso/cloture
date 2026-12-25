@@ -56,7 +56,7 @@ assert.equal(consumer.review(typed(cases[0].input.lines[0]),100n).decision,"appr
 
 // Use a generic single-argument JSON host with the generated input type.
 mkdirSync(host,{recursive:true});
-const source=library(doc,{},false,{jsonRows:true});
+const source=library(doc,{},false,{jsonRows:true,direct:["assess","evaluate"]});
 const [,row]=source.match(/pub fn report\(a0: Vec<(Row\d+)>\)/)??[];
 assert.ok(row,"report must accept a vector of closed records");
 write(`${host}/engine.blood`,source);

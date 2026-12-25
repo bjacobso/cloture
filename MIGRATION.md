@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-6b. `node bench/expense-speed.mjs` compared 10,000
+decisions. Typed helpers took 189.0 ms with boxed constants, then
+15.0 ms when building total constants directly. Metered Blood took
+397.3 ms, Wasm session 2,166.3 ms and Node 19.7 ms. [Finding 0016](findings/0016-library-speed.md)
+records the baseline, profile and limits. The two generators share checked
+instance substitution. `node backends/effect/verify.mjs` passed 45 goldens.
+Final rerun with the conservative depth guard: 21.0 ms plain Blood,
+385.9 ms metered. Both modes also matched the 20 journeys including
+raw imports. The ordinary gate and nine Blood library tests passed.
+
 2026-12-24 · BACK-6a.2. `node bench/expense-speed.mjs` matched 10,000
 decisions after skipping recursive copy, frame and capture accounting
 in unmetered libraries. Plain Blood 344.0 ms (389.1 before), metered

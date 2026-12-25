@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import {basename} from "node:path";
 import {pathToFileURL} from "node:url";
 import {coreGraph} from "../../bench/core-graph.mjs";
+import {directEmitter} from "./direct.mjs";
 
 function ident(s,at){
   const id=s.replaceAll("-","_").replace(/\?$/,"_p");
@@ -12,10 +13,17 @@ function ident(s,at){
 
 // Use the same internal Item representation as standalone code, but
 // copy across the host boundary before dropping the call's version pool.
-function boundary(families,jsonRows){
+function boundary(families,jsonRows,canonical){
   const types=new Map(), declarations=[];
+  function layout(t){
+    const parts=t.parts.map(layout);
+    if(t.tag!=="Record") return {tag:t.tag,parts};
+    const fields=parts.flatMap(f=>f.tag==="Record"?f.parts:[f]);
+    fields.sort((a,b)=>a.parts[0]?.tag<b.parts[0]?.tag?-1:a.parts[0]?.tag>b.parts[0]?.tag?1:0);
+    return {tag:t.tag,parts:fields};
+  }
   function codec(t,at,vectors=0){
-    const key=JSON.stringify(t);
+    const key=JSON.stringify(canonical?layout(t):t);
     if(types.has(key)){
       const known=types.get(key);
       if(!known.type||known.active!==undefined&&vectors<=known.active)
@@ -119,7 +127,7 @@ function specialize(type,slots,at){
   return result;
 }
 
-export function library(doc,specializations={},observe=false,{jsonRows=false}={}){
+export function library(doc,specializations={},observe=false,{jsonRows=false,direct=[]}={}){
   const graph=coreGraph(doc), root=doc.modules.at(-1);
   const namespace=ident(basename(root.path,".lisp"),root.path);
   const rows=[], ids=new Map(), defs=new Map(), families=new Map();
@@ -160,7 +168,8 @@ export function library(doc,specializations={},observe=false,{jsonRows=false}={}
       defs.set(graph.get(n.children[1]).text,{n,slot,lambda});
     }
   }
-  const {codec,declarations}=boundary(families,jsonRows);
+  const {codec,declarations}=boundary(families,jsonRows,direct.length>0);
+  const fast=directEmitter(graph,defs,codec,ident,constants);
   let binary=false;
   const exports=[];
   for(const [name,key] of Object.entries(observe?{}:root.exports)){
@@ -182,8 +191,18 @@ export function library(doc,specializations={},observe=false,{jsonRows=false}={}
     if(constants) actual.push("values");
     actual.push("0","cancel","mut budget");
     const label=ident(name,n.at);
+    let plain=`${label}_with_limits(${[...args.map((_,i)=>`a${i}`),".None"].join(", ")})?`;
+    const target=direct.includes(name)&&fast.compile(def,signature);
+    if(target){
+      const inputs=[...args.map((_,i)=>`a${i}`),...(fast.initialize?["values"]:[]),"0","mut budget"];
+      plain=`let budget = Budget { limits: Limits {} }
+    ${fast.initialize?"let values = initialize(Atomic.new<bool>(false), mut budget)?":""}
+    let attempt = try ${target}(${inputs.join(", ")})
+    if attempt is .Ok(result) { return result }
+    ${plain}`;
+    }
     exports.push(`pub fn ${label}(${params.join(", ")}) -> ${result.type} fails { Problem } {
-    ${label}_with_limits(${[...args.map((_,i)=>`a${i}`),".None"].join(", ")})?
+    ${plain}
 }
 pub fn ${label}_with_limits(${[...params,"limits: Option<Limits>"].join(", ")}) -> ${result.type} fails { Problem } {
     let budget = Budget { limits: limits.clone() ?? Limits {}, metered: limits.is_some() }
@@ -206,7 +225,7 @@ priv fn pack_binary(op: IntBinary) -> Item {
   if(out.status!==0) throw out.error??Error(out.stderr.trim()||`emitter terminated: ${out.signal}`);
   const source=out.stdout;
   return [source.replace("namespace compiled",`namespace compiled.${namespace}`),
-    ...declarations,...exports].join("\n\n");
+    ...declarations,...fast.sources(),...exports].join("\n\n");
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try{process.stdout.write(library(JSON.parse(readFileSync(0,"utf8")),

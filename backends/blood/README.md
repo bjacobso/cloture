@@ -21,13 +21,23 @@ orders children before parents and sends a dense projection to the internal
 `emit-blood-library` command. Blood emits direct calls and the standalone
 collection runtime. The driver uses the full exported types for host
 wrappers. No Forma parser, inference or interpreter runs in the library.
-Module initializers run on each call. Each call owns its version pool;
+By default module initializers run on each call. Each call owns its version pool;
 output records and vectors are copied out before it is dropped.
 
 Plain calls bypass step, memory and scratch counters. The depth guard
 remains. Pass `.Some(compiled.text.Limits { steps: 1000 })` as the final
 argument to `parse_int_with_limits` to meter evaluation. Limits cover
 initialization and evaluation, excluding conversion at the host boundary.
+
+With Node 24, `library(doc, {}, false, {direct:["evaluate"]})` requests
+typed lowering of a pure export. Its ordinary wrapper can pass closed
+records through helpers as Blood structs, specialize checked references
+and inline known callbacks. Literal data and simple record constructors
+can be built at use sites when all initializers are provably total.
+Potentially failing initialization still runs in order. Unsupported
+branches, depth checks near the limit and arithmetic failures retry through
+the boxed implementation for the original diagnostics. `_with_limits`
+always uses that implementation. See [the measurements](../../findings/0016-library-speed.md).
 
 Public closed signatures support `Int`, `Bool`, `String`, `Symbol`
 (represented by its spelling), vectors, optional values, records and

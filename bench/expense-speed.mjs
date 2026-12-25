@@ -14,7 +14,11 @@ const {inputs}=batch();
 const doc=JSON.parse(execFileSync("./forma",["emit-core","examples/expenses/engine.lisp"],{
   maxBuffer:16<<20,env:{...process.env,FORMA_OUTPUT_BYTES:"16777216"}
 }));
-const source=library(doc,{},false,{jsonRows:true});
+const source=library(doc,{},false,{jsonRows:true,direct:["assess","evaluate"]});
+const typedBodies=source.slice(source.indexOf("priv fn typed"),source.indexOf("pub fn assess("));
+assert.match(typedBodies,/priv fn typed\d+_\d+\(v\d+: Vec<Row\d+>, v\d+: Row\d+/);
+assert.match(typedBodies,/\.category\b/);
+assert.doesNotMatch(typedBodies,/invoke_item|Map<|\.Record\(/);
 const [,input,output]=source.match(/pub fn assess\(a0: (Row\d+)\) -> (Row\d+)/);
 const template=read("bench/library-loop.blood.in")
   .replace("INPUT_TYPE",`engine.${input}`).replace("OUTPUT_TYPE",`engine.${output}`);
@@ -47,7 +51,12 @@ writeFileSync(`${cwd}/main.blood`,template.replace("PLAIN","engine.assess(input)
   .replace("METERED","engine.assess_with_limits(input, .Some(engine.Limits {}))"));
 const exe=resolve(cwd,"measure");
 execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
+const journeys=JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/journeys.lisp"])).value;
+const reference=JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/run.lisp"])).value;
+assert.ok(journeys.some(j=>!j.input.lines.length));
 for(const name of ["plain","metered"]){
+  const check=execFileSync(exe,{input:JSON.stringify({inputs:journeys.map(j=>j.input),metered:name==="metered"}),encoding:"utf8"});
+  assert.deepEqual(JSON.parse(check.slice(check.indexOf("\n")+1)),reference.results.map(r=>r.actual));
   const stdin=JSON.stringify({inputs,metered:name==="metered"});
   const out=execFileSync(exe,{input:stdin,encoding:"utf8",maxBuffer:16<<20});
   const cut=out.indexOf("\n");

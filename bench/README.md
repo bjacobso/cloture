@@ -47,8 +47,8 @@ single-line submissions and matching CSV text. Each submission includes
 its own prior monthly balance. The benchmark checks the first 30 imports
 and times only decisions. It checks each decision, including totals and
 ordered reasons, against a Wasm interpreter session. Session timings
-include calls through the host boundary. Blood timings include library
-initialization on each call. Node conversion to `bigint` and external
+include calls through the host boundary. Blood timings include any
+initialization the selected wrapper requires. Node conversion to `bigint` and external
 JSON decoding, encoding and process startup are outside the timed loops.
 `node bench/profile-library.mjs` uses macOS `sample` on a separate
 100,000-line run of the generated host and saves the profile under

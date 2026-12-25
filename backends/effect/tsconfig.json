@@ -1,7 +1,7 @@
 {
   "compilerOptions":{
     "target":"ES2023","module":"NodeNext","strict":true,"noEmit":true,
-    "skipLibCheck":true,"exactOptionalPropertyTypes":true
+    "skipLibCheck":true,"exactOptionalPropertyTypes":true,"allowImportingTsExtensions":true
   },
   "include":["*.ts","golden/*.ts"]
 }
