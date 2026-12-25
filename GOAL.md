@@ -123,6 +123,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - [x] **BACK-5. One engine, three doors.** [Compiled expense engine](examples/expenses/README.md#compiled-libraries). `node bench/expense-targets.mjs` matched all 20 journeys and one planted failure on the interpreter, a Blood host and Node.
 
   - [x] BACK-5a. Effect `--library` specializes internal helpers from concrete checked use sites, including record tails. Text, money, days and lending passed typed runtime checks.
+  - [x] BACK-5a follow-up. `node backends/effect/verify.mjs` checked nested and first-class `concat` with empty vectors, repeated elements and immutable tagged inputs.
   - [x] BACK-5b. One checked export supplies Blood and the Node package. [TypeScript consumer](examples/expenses/consumer.ts) uses only the generated declarations.
 
 - [x] **BACK-6. Speed of the compiled library. Finding.** [10,000 decisions across four modes](findings/0016-library-speed.md). Plain Blood 389.1 → 15.0 ms. Constant initialization and conversion accounted for the largest measured improvement.

@@ -117,7 +117,22 @@ try{
       (define wrap [s] (json-print (JObject [{:key "items" :value (JArray [(JString s)])}])))`);
     const imported=join(jsonDir,"imported.ts");
     writeFileSync(imported,await moduleText(core(file),true));
-    check([path,scalarPath,multi,tree,imported]);
+    const vectors=join(jsonDir,"vectors.ts");
+    writeFileSync(file,`(export merge)
+      (type Item (Tagged Empty (Named String)))
+      (signature merge (-> (Vector Item) (Vector Item) (Vector Item)))
+      (define merge [a b] (concat a (concat [] b)))`);
+    writeFileSync(vectors,await moduleText(core(file),true));
+    const concat=join(jsonDir,"concat.ts");
+    writeFileSync(file,`(let [append concat] (append (concat [1] [2 2]) [3]))`);
+    writeFileSync(concat,await moduleText(core(file)));
+    check([path,scalarPath,multi,tree,imported,vectors,concat]);
+    assert.equal(show((await import(pathToFileURL(concat))).result),run("run",file));
+    const {merge}=await import(pathToFileURL(vectors));
+    const left=Object.freeze([{_tag:"Empty"}]),right=Object.freeze([{_tag:"Named",p0:"λ"}]);
+    assert.deepEqual(merge(left,right),[...left,...right]);
+    assert.deepEqual(merge([],right),right);
+    assert.deepEqual(merge(left,[]),left);
     assert.equal((await import(pathToFileURL(imported))).wrap("λ\n"),JSON.stringify({items:["λ\n"]}));
     assert.deepEqual((await import(pathToFileURL(tree))).result,[true,false,true,false]);
     writeFileSync(file,"(define f [x] (+ x 1)) (= [f] [f])");

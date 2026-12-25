@@ -227,6 +227,7 @@ export function generate(doc:Document,library=false):string{
         return `nth(${x}, ${key==="first"?"0n":y})`;
       case "reduce":return `(${z}).reduce(${x}, ${y})`;
       case "conj":return `[...${x}, ${y}]`;
+      case "concat":return `[...(${x}), ...(${y})]`;
       case "reverse":return `[...${x}].reverse()`;
       case "count":return `BigInt((${x}).length)`;
       case "map":case "filter":return `(${y}).${key}(${x})`;
@@ -249,6 +250,7 @@ export function generate(doc:Document,library=false):string{
           return `((x: bigint, y: bigint) => int(x ${n.text==="quot"?"/":n.text} y))`;
         }
         if(n.text==="text-chars") return "((text: string) => Array.from(text))";
+        if(n.text==="concat") return "(<T>(left: ReadonlyArray<T>, right: ReadonlyArray<T>) => [...left, ...right])";
         if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
         if(n.text==="canonical-number?"){helpers.add(n.text);return "canonicalNumber";}
         if(n.text==="scalar-code"||n.text==="scalar-text"){

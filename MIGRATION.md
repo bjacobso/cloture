@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · Effect vector concatenation. Direct `concat` emits a fresh
+array with both inputs spread in order. A local alias keeps a generic
+element type. `node backends/effect/verify.mjs` passed strict compilation,
+escape checks, 45 goldens, interpreter comparison for an alias and three
+library calls with tagged elements and empty operands. `node scripts/gate.mjs`
+passed 128 Blood tests and all 232 fixtures on native, Wasm and Python.
+
 2026-12-24 · DATA-3. A `parse-int` / `format-int` round trip accepted
 `9007199254740993` and rejected `5e-324`, `1e+21` and `0.000001`.
 `canonical-number?` recognizes finite shortest binary64 text with
