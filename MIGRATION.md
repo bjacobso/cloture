@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-6a. `node bench/expense-targets.mjs` followed by
+`node bench/expense-speed.mjs`: all 10,000 normalized submissions
+matched including ordered reasons and totals. Seed 1, independent
+balances. Wasm session 2,120.5 ms including host calls, plain Blood
+389.1 ms, metered Blood 386.2 ms, Node 18.2 ms. Single samples; the
+small metering difference is within run-to-run variation. The first
+30 CSV records were checked against their generated inputs outside the
+timed loop. `node scripts/gate.mjs` passed.
+`node bench/profile-library.mjs` sampled an unmetered run with symbols:
+193 inclusive samples in `copy_cost`, 173 in `invoke_item`, 137 in
+initialization and 64 in `access` (overlapping counts). Copy accounting
+recursively walks records even when its leaf counters are off.
+
 2026-12-24 · BACK-5b. `node bench/expense-targets.mjs` generated the
 Blood library and strict TypeScript package from one checked engine
 export. The generic Blood JSON host and the Node consumer matched all

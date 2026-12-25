@@ -39,6 +39,21 @@ and error messages. Indented output is compared as output only: parsing
 the 16-level pretty-printed array exhausted the default interpreter
 memory budget in a separate probe.
 
+## Compiled decision costs
+
+Run `node bench/expense-targets.mjs` first, then `node bench/expense-speed.mjs`.
+The [seed-1 generator](../examples/expenses/batch.mjs) supplies 10,000
+single-line submissions and matching CSV text. Each submission includes
+its own prior monthly balance. The benchmark checks the first 30 imports
+and times only decisions. It checks each decision, including totals and
+ordered reasons, against a Wasm interpreter session. Session timings
+include calls through the host boundary. Blood timings include library
+initialization on each call. Node conversion to `bigint` and external
+JSON decoding, encoding and process startup are outside the timed loops.
+`node bench/profile-library.mjs` uses macOS `sample` on a separate
+100,000-line run of the generated host and saves the profile under
+`build/library-loop/`. Sampling includes host I/O.
+
 ## Interpreter agreement
 
 Run `node scripts/gate.mjs --full` to build both session adapters and

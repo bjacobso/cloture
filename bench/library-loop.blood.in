@@ -1,0 +1,21 @@
+namespace compiled
+
+@derive(std.Json)
+priv struct Run { inputs: Vec<INPUT_TYPE>, metered: bool }
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let data = std.sys.Stdio.read_all_bytes(16777216)?
+    let .Ok(text) = try data.to_str() else { return 1 }
+    let .Ok(run) = try std.json.decode<Run>(text) else { return 2 }
+    let results: Vec<OUTPUT_TYPE> = []
+    let start = std.sys.Clock.now()
+    for input in run.inputs {
+        let attempt = if run.metered { try METERED } else { try PLAIN }
+        if attempt is .Err(e) { std.sys.Stdio.eprintln(e.message); return 3 }
+        if attempt is .Ok(value) { results.push(value) }
+    }
+    let elapsed = std.sys.Clock.now() - start
+    std.sys.Stdio.write_out("$elapsed\n")?
+    std.sys.Stdio.write_out(std.json.encode(results))?
+    0
+}
