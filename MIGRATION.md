@@ -29,6 +29,16 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · Canonical JSON now partitions wide objects in Forma.
+`0fabf84` exhausted 384 MiB sorting 256 shuffled keys. `node bench/json.mjs`
+now checks 261 entries including duplicates, an empty key, and scalar
+ordering across the BMP boundary. Wasm passed with 128 MiB allocation
+budgets and four million steps; Blood and strict Effect matched the
+same bytes. Equal keys retain input order. At 12 partition levels the
+sort falls back to insertion, so skewed inputs can still be expensive.
+`node scripts/gate.mjs` passed 128 Blood tests and 237 fixtures per
+runtime. `node backends/effect/verify.mjs` passed 45 goldens.
+
 2026-12-25 · `text-concat` joins string vectors in one pass. The previous
 JSON quoting fold and a 128-scalar chunk accumulator both exceeded a
 384 MiB allocation budget on 28,820 scalars. `node bench/json.mjs`

@@ -115,6 +115,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] DATA-1b.1. Unicode scalar conversion passed five D2 fixtures and both compiled targets.
   - [x] DATA-1b.2. Ordinary and canonical printers passed interpreter, Blood and strict Effect checks. [Examples](examples/json-print.lisp).
   - [x] DATA-1b follow-up. `node bench/json.mjs` matched 28,820 scalars against `JSON.stringify` on Wasm, Blood and Effect with `text-concat`. Five new D2 fixtures passed on native, Wasm and Python.
+  - [x] DATA-1b wide objects. `node bench/json.mjs` matched 261 entries including duplicate keys on Wasm, Blood and Effect.
   - [x] DATA-1b.3. [Located parser](examples/json-parse.lisp) passed 19 interpreter checks, Blood host tests and strict Effect comparisons including 360 numeric forms.
   - [x] DATA-1c. `node bench/json.mjs`: 59 distinct inputs × 3 printers, 8 located errors. Re-reading 16-level indented output exceeds the default memory budget.
 
@@ -152,6 +153,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
+| DATA-1b | Canonicalize wide objects | Stable partitioning in `json.lisp` | 0 | 26 net | Insertion sorting 256 shuffled keys exhausted 384 MiB. Limit partition depth and keep small objects on the insertion path. |
 | DATA-1b | Assemble escaped fragments without repeated prefix copies | `text-concat` | 24 | 1 | Quoting 28,820 scalars with `reduce` and `str` exhausted 384 MiB. A 128-scalar chunk accumulator also exhausted it because each iteration charges for the complete record. |
 | APP-7 | Delimited records with located errors | `delimited.lisp` | 0 | 61 | One physical line per record, one-based scalar columns |
 | APP-6a | Compile the money library | Standalone lowering of existing N1 `quot` | 7 | 0 | `emit-blood` rejected `money.lisp:52:13` |
@@ -257,6 +259,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-24 (DATA-2, SHA-256) | 14,364 | 914 | 21 | 28 |
 | 2026-12-24 (DATA-3, binary64 text) | 14,443 | 1,387 | 21 | 29 |
 | 2026-12-25 (DATA-1b, text-concat) | 14,467 | 1,385 | 21 | 30 |
+| 2026-12-25 (DATA-1b, wide objects) | 14,467 | 1,411 | 21 | 30 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.

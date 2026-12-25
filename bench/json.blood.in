@@ -14,7 +14,15 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let .Ok(quoted) = try json.json_canonical(.JString(inputs[0].clone())) else { return 4 }
     std.sys.Stdio.write_out(quoted)?
     std.sys.Stdio.write_out("\n")?
-    for i in 1..inputs.len() {
+    let .Ok(keys) = try std.json.decode<Vec<str>>(inputs[1]) else { return 5 }
+    let entries: Vec<json.Row5> = []
+    for i in 0..keys.len() {
+        entries.push(json.Row5 { key: keys[i].clone(), value: .JString("$i") })
+    }
+    let .Ok(ordered) = try json.json_canonical(.JObject(entries)) else { return 6 }
+    std.sys.Stdio.write_out(ordered)?
+    std.sys.Stdio.write_out("\n")?
+    for i in 2..inputs.len() {
         let text = inputs[i]
         let .Ok(row) = try observe(text) else { return 3 }
         std.sys.Stdio.write_out(std.json.encode(row))?

@@ -44,15 +44,24 @@ const errors=[
 ];
 const inputs=[...cases.keys(),...errors.map(([s])=>s)];
 const path="preludes/json.lisp";
-const session=await createSession(readFileSync("build/forma-session-v1.wasm"));
+const session=await createSession(readFileSync("build/forma-session-v1.wasm"),{physicalMemoryBytes:512<<20});
 const longText=("a".repeat(127)+'🙂\n"\\').repeat(220);
+const wideKeys=Array.from({length:256},(_,i)=>`k${(i*73)%256}`);
+wideKeys.push("k0","🙂","\ue000","k0","");
+const entries=wideKeys.map((key,i)=>({key,value:String(i)}));
+// Keep duplicate keys and their original relative order in the reference.
+const wide="{"+[...entries].sort((a,b)=>Buffer.compare(Buffer.from(a.key),Buffer.from(b.key)))
+  .map(({key,value})=>`${JSON.stringify(key)}:${JSON.stringify(value)}`).join(",")+"}";
 const dir=mkdtempSync(resolve("build/json-")), cwd=resolve(dir,"compiled");
 const ts=mkdtempSync(resolve("backends/effect/json-"));
 const compiler=process.env.BLOOD??"blood", blood=compiler.includes("/")?resolve(compiler):compiler;
 try{
   session.project({format:"forma-source/v1",entry:"/main.lisp",preludes:[],files:[
     {path:`/${path}`,source:readFileSync(path,"utf8")},
-    {path:"/main.lisp",source:`(import "./${path}" [Json JString JsonResult JsonOk JsonError json-parse json-print json-canonical json-indented])
+    {path:"/main.lisp",source:`(import "./${path}" [Json JString JObject JsonResult JsonOk JsonError json-parse json-print json-canonical json-indented])
+      (signature wide (-> (Vector {:key String :value String}) String))
+      (define wide [entries]
+        (json-canonical (JObject (map (fn [e] {:key e.key :value (JString e.value)}) entries))))
       (define quote-text [s] (json-canonical (JString s)))
       (define glue [parts] (text-concat parts))
       (define observe [text]
@@ -72,6 +81,7 @@ try{
   });
   const quoted=JSON.stringify(longText);
   assert.equal(session.call("quote-text",[longText]),quoted);
+  assert.equal(session.call("wide",[entries],{memoryBytes:128<<20,temporaryBytes:128<<20,steps:4000000}),wide);
   const parts=Array(100).fill("x");
   assert.throws(()=>session.call("glue",[parts],{steps:20}),/execution step budget exhausted/);
   assert.equal(session.call("glue",[parts],{steps:500}),parts.join(""));
@@ -81,6 +91,8 @@ try{
   check([file]);
   const m=await import(pathToFileURL(file));
   assert.equal(m.json_canonical({_tag:"JString",p0:longText}),quoted);
+  assert.equal(m.json_canonical({_tag:"JObject",p0:entries.map(({key,value})=>
+    ({key,value:{_tag:"JString",p0:value}}))}),wide);
   function compare(name,rows){
     assert.equal(rows.length,inputs.length);
     rows.forEach((row,i)=>assert.deepEqual(row.map(s=>Buffer.from(s)),
@@ -96,9 +108,10 @@ try{
   writeFileSync(`${cwd}/main.blood`,readFileSync("bench/json.blood.in"));
   const exe=resolve(dir,"probe");
   execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
-  const output=execFileSync(exe,{encoding:"utf8",input:JSON.stringify([longText,...inputs]),timeout:30000});
-  const [long,...rows]=output.trimEnd().split("\n");
+  const output=execFileSync(exe,{encoding:"utf8",input:JSON.stringify([longText,JSON.stringify(wideKeys),...inputs]),timeout:30000});
+  const [long,ordered,...rows]=output.trimEnd().split("\n");
   assert.equal(long,quoted);
+  assert.equal(ordered,wide);
   compare("Blood",rows.map(line=>JSON.parse(line)));
   console.log(`JSON seed 1: ${cases.size} distinct inputs × 3 printers, ${errors.length} located errors matched on interpreter, Blood and Effect`);
 }finally{

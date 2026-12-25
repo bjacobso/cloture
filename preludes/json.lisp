@@ -78,6 +78,25 @@
                   {:done false :out []} fields)]
     (if r.done r.out (conj r.out entry))))
 
+; Stable partitions keep equal keys in input order. Bound recursion on
+; adversarial pivot orders and leave small objects on the insertion path.
+(signature earlier (-> String (-> {:key String :value Json} Bool)))
+(define earlier [pivot] (fn [f] (key-before f.key pivot)))
+(signature equal-key (-> String (-> {:key String :value Json} Bool)))
+(define equal-key [pivot] (fn [f] (= f.key pivot)))
+(signature later (-> String (-> {:key String :value Json} Bool)))
+(define later [pivot] (fn [f] (key-before pivot f.key)))
+(signature order-fields (-> (Vector {:key String :value Json}) Int (Vector {:key String :value Json})))
+(define order-fields [fields depth]
+  (if (if (< (count fields) 8) true (= depth 0))
+    (reduce insert-field [] fields)
+    (let [middle (nth fields (quot (count fields) 2))
+          pivot middle.key
+          left (order-fields (filter (earlier pivot) fields) (- depth 1))
+          same (filter (equal-key pivot) fields)
+          right (order-fields (filter (later pivot) fields) (- depth 1))]
+      (concat left (concat same right)))))
+
 (define escape-char [c]
   (let [n (scalar-code c)]
     (if (>= n 32)
@@ -92,13 +111,22 @@
 (define quoted-string [s]
   (str "\"" (str (text-concat (map escape-char (text-chars s))) "\"")))
 
+(signature append-part (-> String (-> {:out String :sep String} String {:out String :sep String})))
+(define append-part [separator]
+  (fn [s part] {:out (str (str s.out s.sep) part) :sep separator}))
 (signature surround (-> String String String String (Vector String) String))
 (define surround [open close pad next parts]
   (if (= (count parts) 0) (str open close)
-    (let [r (reduce (fn [s part]
-                      {:out (str (str s.out s.sep) part) :sep (str "," next)})
-                    {:out open :sep next} parts)]
+    (let [r (reduce (append-part (str "," next)) {:out open :sep next} parts)]
       (str (str r.out pad) close))))
+
+; Keep the containing collection out of each callback's captured frame.
+(signature render-member (-> (-> Json Bool String String) Bool String String (-> {:key String :value Json} String)))
+(define render-member [render sorted next colon]
+  (fn [entry] (str (str (quoted-string entry.key) colon) (render entry.value sorted next))))
+(signature render-element (-> (-> Json Bool String String) Bool String (-> Json String)))
+(define render-element [render sorted next]
+  (fn [x] (render x sorted next)))
 
 ; pad is empty for compact output, otherwise LF plus the current indent.
 (signature render-json (-> Json Bool String String))
@@ -110,14 +138,12 @@
       (JNumber token) token
       (JString s) (quoted-string s)
       (JArray xs)
-        (surround "[" "]" pad next (map (fn [x] (render-json x sorted next)) xs))
+        (surround "[" "]" pad next (map (render-element render-json sorted next) xs))
       (JObject fields)
-        (let [ordered (if sorted (reduce insert-field [] fields) fields)
+        (let [ordered (if sorted (order-fields fields 12) fields)
               colon (if (= pad "") ":" ": ")]
           (surround "{" "}" pad next
-            (map (fn [entry]
-                   (str (str (quoted-string entry.key) colon)
-                        (render-json entry.value sorted next))) ordered))))))
+            (map (render-member render-json sorted next colon) ordered))))))
 (define json-print [v] (render-json v false ""))
 (define json-canonical [v] (render-json v true ""))
 (define json-indented [v] (render-json v true "\n"))
