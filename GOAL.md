@@ -124,7 +124,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 - [ ] **BACK-6. Speed of the compiled library. Finding.** Measure the BACK-5 engine over the 10,000-line batch from APP-11 on the interpreter, Blood with and without metering, and Node. Find the largest cost in the Blood output; records as string-keyed maps and calls through a string-labelled dispatcher are the suspects. **Accept:** closed record types compile to Blood structs and known calls to direct calls where the types allow; the note reports before and after, and what still forces the boxed representation.
 
   - [x] BACK-6a. [Seeded input, comparison and baseline profile](bench/README.md#compiled-decision-costs). 10,000 matching decisions; unmetered calls still traverse values for copy accounting.
-  - [ ] BACK-6a.2. Skip unmetered copy accounting and measure its cost separately.
+  - [x] BACK-6a.2. Skipping unmetered copy accounting reduced the 10,000-call sample from 389.1 to 344.0 ms. Metered memory limits still enforced.
   - [ ] BACK-6b. Lower eligible closed functions to typed Blood and compare the same batch, recording fallback boundaries and the finding.
 
 ## Next mission · A real program
@@ -304,7 +304,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Two targets | Source-free evaluation matched 119 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 92/137 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes; 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
+| Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (344 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |

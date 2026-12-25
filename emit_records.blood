@@ -33,7 +33,8 @@ priv fn emit_match(nodes: Vec<Node>, id: u64, mut globals: Target, locals: Map<s
 // Collection programs share one value representation so a row-polymorphic
 // function can operate on multiple layouts. Control flow and calls are
 // still compiled directly; no syntax or interpreter ships in the binary.
-priv fn collection_runtime() -> str {
+priv fn collection_runtime(library: bool) -> str {
+    let guard = if library { "if !budget.metered { return }" } else { "" }
     """
     priv struct Saved { width: u64, value: Item }
     priv struct Function { code: str, captured: Vec<Saved>, arity: u64, variadic: bool }
@@ -81,6 +82,7 @@ priv fn collection_runtime() -> str {
     priv fn primitive(slot: u64, name: str) -> Item { .Primitive(slot, name.clone()) }
 
     priv fn capture_cost(mut budget: Budget, at: str, saved: Vec<Saved>) fails { Problem } {
+        $guard
         scratch(mut budget, at, saved.len() * 48, "frame copy")?
         for slot in saved {
             reserve(mut budget, at, slot.width)?
@@ -105,6 +107,7 @@ priv fn collection_runtime() -> str {
     }
 
     priv fn copy_cost(mut budget: Budget, at: str, v: Item) fails { Problem } {
+        $guard
         if v is .Snapshot(s) {
             if s.bytes <= budget.limits.memory_bytes && s.temporary <= budget.limits.temporary_bytes {
                 budget.limits.memory_bytes -= s.bytes
@@ -133,6 +136,7 @@ priv fn collection_runtime() -> str {
     }
 
     priv fn frame_cost(mut budget: Budget, at: str, fields: Map<str, Item>) fails { Problem } {
+        $guard
         scratch(mut budget, at, fields.len() * 48, "frame copy")?
         for k in fields.keys_view() {
             reserve(mut budget, at, k.len())?

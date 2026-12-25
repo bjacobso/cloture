@@ -75,6 +75,12 @@ test "optional limits" {
     let result = try text.trim_with_limits(" x ", .Some(small))
     assert result is .Err(e) && e.message.contains("step budget exhausted")
     assert text.trim(" x ")? == "x"
+    let tight = lending.Limits { memory_bytes: 1024 }
+    let rule = lending.Row0 { collection: "books", limit: 5, days: 21 }
+    let account = lending.Row3 { today: 1, borrowed: 0, overdue: false }
+    let limited = try lending.decide_loan_with_limits(rule, account, .Some(tight))
+    assert limited is .Err(e) && e.message.contains("memory budget exhausted")
+    assert lending.decide_loan(rule, account)?.due == 22
 }
 
 test "optional values and vector results" {

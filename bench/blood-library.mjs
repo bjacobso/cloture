@@ -66,7 +66,12 @@ try{
   execFileSync(compiler,["new",cwd,"--name","compiled"]);
   for(const name of ["text","lending","days","money","json"]){
     const doc=core(`preludes/${name}.lisp`);
-    writeFileSync(`${cwd}/${name}.blood`,library(doc));
+    const generated=library(doc);
+    for(const fn of ["copy_cost","capture_cost","frame_cost"]){
+      const body=generated.split(`priv fn ${fn}(`)[1].split("\n")[1];
+      assert.equal(body.trim(),"if !budget.metered { return }");
+    }
+    writeFileSync(`${cwd}/${name}.blood`,generated);
   }
   const dict=core("preludes/dict.lisp");
   assert.throws(()=>library(dict),/dict\.lisp:6:1: missing type argument/);

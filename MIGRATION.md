@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-6a.2. `node bench/expense-speed.mjs` matched 10,000
+decisions after skipping recursive copy, frame and capture accounting
+in unmetered libraries. Plain Blood 344.0 ms (389.1 before), metered
+383.7 ms, Node 26.0 ms, Wasm session 2,068.5 ms. Single runs.
+`node bench/blood-library.mjs` passed nine tests including the new
+memory refusal. `node bench/standalone.mjs` and the ordinary gate passed.
+
 2026-12-24 · BACK-6a. `node bench/expense-targets.mjs` followed by
 `node bench/expense-speed.mjs`: all 10,000 normalized submissions
 matched including ordered reasons and totals. Seed 1, independent

@@ -427,7 +427,7 @@ priv fn emit_blood(nodes: Vec<Node>, checked: Checked, sources: Vec<SourceCost>,
     let src = native_runtime(linked, globals.boxed, library)
     if globals.boxed {
         src.push(version_runtime())
-        src.push(collection_runtime())
+        src.push(collection_runtime(library))
         for id in checked.types.keys_view() {
             if nodes[id].core is .Ascribe(_, _, _) && checked.types.get_view(id) is .Some(t) &&
                 (t is .Record(_) || t is .Nullable(_) || t is .Optional(_) || t is .Effect(_) || t.tag() == "Unit" || globals.tagged.contains(t.tag())) {
