@@ -10,6 +10,10 @@ node scripts/build-native.mjs
 node bench/blood-library.mjs --parity
 ```
 
+The generator passes checked rows to `forma emit-blood-library` through
+a private temporary file. It needs a writable system temporary directory
+and removes the file when the emitter returns or times out after 30 seconds.
+
 Put the generated source in a Blood package named `compiled` with a
 `.blood` suffix. Each input's basename becomes a namespace under `compiled`.
 For example, `compiled.text.parse_int("42")?` returns `Option<i64>`.

@@ -63,6 +63,12 @@ function textTests(){
   }).join("\n")}\n}\n`;
 }
 try{
+  const large=`${dir}/large.lisp`, payload="abc".repeat(100000);
+  writeFileSync(large,`(export message) (define message [] "${payload}end-of-input")`);
+  const largeDoc=core(large);
+  const first=library(largeDoc);
+  assert.ok(first.includes("end-of-input"));
+  assert.equal(library(largeDoc),first);
   execFileSync(compiler,["new",cwd,"--name","compiled"]);
   for(const name of ["text","lending","days","money","json"]){
     const doc=core(`preludes/${name}.lisp`);

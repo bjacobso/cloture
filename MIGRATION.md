@@ -29,6 +29,15 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · Blood library emission. A macOS process sample showed the
+emitter blocked in `read` after nine hours. The generator now supplies a
+regular file as stdin and limits the child to 30 seconds. `node
+bench/blood-library.mjs --parity` generated identical output twice with
+a 300 KB literal, preserved its final marker, passed nine host tests and
+matched 83,525 observations. `node scripts/gate.mjs` passed 128 Blood
+tests and 232 fixtures each on native, Wasm and Python. The large input
+exercises the new path; it does not reliably reproduce the old stall.
+
 2026-12-24 · Effect vector concatenation. Direct `concat` emits a fresh
 array with both inputs spread in order. A local alias keeps a generic
 element type. `node backends/effect/verify.mjs` passed strict compilation,

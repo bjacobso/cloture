@@ -101,6 +101,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] BACK-2a. [Closed signatures](backends/blood/README.md). `node bench/blood-library.mjs` compiled four namespaces and passed four host tests covering limits, records, vectors and `Optional`.
   - [x] BACK-2b. `node bench/blood-library.mjs` passed six host tests including tagged payloads and all six dictionary functions specialized to `String` keys and `Int` values.
   - [x] BACK-2c. `node bench/blood-library.mjs --parity` compared 83,525 money and date observations, 34 text assertions, 42 lending inputs under two policies and six dictionary assertions.
+  - [x] BACK-2 follow-up. File-backed emitter input with a 30-second timeout passed repeated generation with a 300 KB literal and all 83,525 parity observations.
 
 - [x] **BACK-3. An Effect TypeScript backend. Finding.** [45 goldens and limitations](findings/0014-effect.md). `node backends/effect/verify.mjs` passed strict compilation, escape checks, runtime comparisons and located rejections with Effect 4.2.2.
   - [x] BACK-3 follow-up. Recursive data equality via `Equal.equals` passed nested field-order, payload, optional and vector-order checks. Collections of functions still stop at the comparison site.

@@ -1,9 +1,27 @@
 import {spawnSync} from "node:child_process";
-import {readFileSync} from "node:fs";
-import {basename} from "node:path";
+import {closeSync,mkdtempSync,openSync,readFileSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename,join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {coreGraph} from "../../bench/core-graph.mjs";
 import {directEmitter} from "./direct.mjs";
+
+// Give the blocking reader a definite EOF even for graphs larger than a pipe.
+function emit(rows){
+  const dir=mkdtempSync(join(tmpdir(),"forma-library-"));
+  try{
+    const path=join(dir,"rows.json");
+    writeFileSync(path,JSON.stringify(rows),{mode:0o600});
+    const fd=openSync(path,"r");
+    try{
+      const out=spawnSync("./forma",["emit-blood-library"],{
+        stdio:[fd,"pipe","pipe"],encoding:"utf8",maxBuffer:32<<20,timeout:30000
+      });
+      if(out.status!==0) throw out.error??Error(out.stderr.trim()||`emitter terminated: ${out.signal}`);
+      return out.stdout;
+    }finally{closeSync(fd);}
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}
 
 function ident(s,at){
   const id=s.replaceAll("-","_").replace(/\?$/,"_p");
@@ -221,9 +239,7 @@ priv fn pack_binary(op: IntBinary) -> Item {
         .Multiply => primitive(2, "*"), .Divide => primitive(3, "quot")
     }
 }`);
-  const out=spawnSync("./forma",["emit-blood-library"],{input:JSON.stringify(rows),encoding:"utf8",maxBuffer:32<<20});
-  if(out.status!==0) throw out.error??Error(out.stderr.trim()||`emitter terminated: ${out.signal}`);
-  const source=out.stdout;
+  const source=emit(rows);
   return [source.replace("namespace compiled",`namespace compiled.${namespace}`),
     ...declarations,...fast.sources(),...exports].join("\n\n");
 }
