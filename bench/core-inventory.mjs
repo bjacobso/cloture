@@ -4,6 +4,10 @@ import {readFileSync} from "node:fs";
 const read = path => readFileSync(path,"utf8");
 const doc = read("CORE.md");
 const core = read("core.blood");
+const decimal=read("canonical_number.blood").split("pub fn canonical_number")[1].trim();
+const emitted=read("emit_records.blood").split("priv fn canonical_number")[1].split("priv fn digest")[0]
+  .replace(/^    /gm,"").replaceAll("$$","$").trim();
+assert.equal(emitted,decimal,"standalone binary64 conversion drift");
 const section = (text, start, end) => {
   const body = text.split(start)[1];
   assert.ok(body && (!end || body.includes(end)),start);

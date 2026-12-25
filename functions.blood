@@ -135,6 +135,10 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         let .Bool(v) = args[0] else { fail forma.problem_at(at, "not expects a Boolean", .General) }
         return .Bool(!v)
     }
+    if op is .CanonicalNumber {
+        let .Text(s) = args[0] else { fail forma.problem_at(at, "canonical-number? expects a string", .General) }
+        return .Bool(forma.canonical_number(s))
+    }
     if op is .Digest {
         let .Text(s) = args[0] else { fail forma.problem_at(at, "sha256 expects a string", .General) }
         forma.reserve(mut budget, 64, at)?

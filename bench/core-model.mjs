@@ -142,6 +142,7 @@ function primitives() {
   add("scalar-code",arrow("String","Int"));
   add("scalar-text",arrow("Int","String"));
   add("sha256",arrow("String","String"));
+  add("canonical-number?",arrow("String","Bool"));
   add("nullable-or",arrow(["Nullable",a],a,a));
   add("Some",arrow(a,["Optional",a]));
   add("None",["Optional",a]);
@@ -371,6 +372,7 @@ function primitive(name,[x,y,z]) {
     case "reverse": return x.toReversed();
     case "text-chars": return Array.from(x);
     case "sha256": return createHash("sha256").update(x,"utf8").digest("hex");
+    case "canonical-number?": return x.length<=25&&Number.isFinite(Number(x))&&String(Number(x))===x;
     case "scalar-code": return Array.from(x).length===1?BigInt(x.codePointAt(0)):-1n;
     case "scalar-text": return x<0n||x>1114111n||x>=55296n&&x<=57343n?"":String.fromCodePoint(Number(x));
     case "concat": return x.concat(y);

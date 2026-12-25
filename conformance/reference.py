@@ -1,5 +1,7 @@
 """Independent Forma draft interpreter. Python stdlib only."""
 import hashlib
+import math
+from decimal import Decimal
 import json
 import re
 import sys
@@ -375,6 +377,7 @@ def primitives():
                   "text-chars": arrow("String", vector("String")),
                   "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
                   "sha256": arrow("String", "String"),
+                  "canonical-number?": arrow("String", "Bool"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
                   "syntax-error": arrow("Tree", "String", a),
@@ -979,6 +982,22 @@ def apply(f, args, site):
         return args[0][::-1]
     if f == "text-chars":
         return list(args[0])
+    if f == "canonical-number?":
+        s = args[0]
+        if len(s) > 25:
+            return False
+        try:
+            number = float(s)
+        except ValueError:
+            return False
+        if not math.isfinite(number):
+            return False
+        if number == 0:
+            return s == "0"
+        shortest = Decimal(repr(number)).normalize()
+        if -6 <= shortest.adjusted() < 21:
+            return s == format(shortest, "f")
+        return s == format(shortest, "e")
     if f == "sha256":
         return hashlib.sha256(args[0].encode("utf-8")).hexdigest()
     if f == "scalar-code":

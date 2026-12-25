@@ -29,6 +29,17 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · DATA-3. A `parse-int` / `format-int` round trip accepted
+`9007199254740993` and rejected `5e-324`, `1e+21` and `0.000001`.
+`canonical-number?` recognizes finite shortest binary64 text with
+ECMAScript decimal point placement, using the SDK's parser and shortest
+formatter. It returns a Boolean and never converts a Forma integer.
+`node bench/decimal.mjs` matched 9,679 spellings against Node; this
+seeded check samples the domain. The gate and `node bench/independent.mjs`
+passed 232 fixtures. `node bench/targets.mjs --programs-only` matched
+138 Blood, 99 Effect and 98 common results out of 142 programs,
+including all five new success cases, and caught both mutations.
+
 2026-12-24 · APP-2 follow-up. `node bench/unicode.mjs` passed on the
 Wasm interpreter, generated Blood and strict Effect TypeScript. Unicode
 16.0 default lowercase is opt-in via `preludes/unicode.lisp`; ASCII

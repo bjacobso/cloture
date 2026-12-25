@@ -113,6 +113,15 @@ string for 0 through 0x10FFFF except 0xD800 through 0xDFFF. All other
 integers return `""`. Neither operation normalizes text. In particular
 U+0000 round-trips and a combining sequence can contain several scalars.
 
+`canonical-number? : (-> String Bool)` holds exactly for strings returned
+by ECMAScript Number::toString with radix 10 on finite binary64 values.
+Zero is `"0"`. Use the nearest shortest decimal that rounds to the same
+binary64 value (ties to even). Write ordinary decimal for magnitudes in
+`[1e-6,1e21)`; otherwise use one leading digit, optional fraction and `e`
+with an explicit sign and unpadded exponent. Reject whitespace, redundant
+zeros, negative zero and nonfinite values. A canonical spelling fits in
+25 ASCII bytes; longer inputs return false without numeric conversion.
+
 `sha256 : (-> String String)` computes SHA-256 (FIPS 180-4) over the
 UTF-8 bytes of the input without normalization, byte-order mark insertion
 or a trailing terminator. The result is exactly 64 lowercase hexadecimal

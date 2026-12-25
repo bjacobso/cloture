@@ -118,6 +118,8 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **DATA-2. Digests. Finding.** [Keep the UTF-8 `sha256` primitive](findings/0015-digests.md). The library schedule exceeded budgets at 1 KiB, 1 MiB and 16 MiB. Five successful digest fixtures matched on both targets.
 
+- [x] **DATA-3. Canonical binary64 text.** `node bench/decimal.mjs` matched 9,679 spellings against ECMAScript. Five successful D2 fixtures matched on both targets; two located type errors passed on native, Wasm and Python.
+
 - [x] **BACK-5. One engine, three doors.** [Compiled expense engine](examples/expenses/README.md#compiled-libraries). `node bench/expense-targets.mjs` matched all 20 journeys and one planted failure on the interpreter, a Blood host and Node.
 
   - [x] BACK-5a. Effect `--library` specializes internal helpers from concrete checked use sites, including record tails. Text, money, days and lending passed typed runtime checks.
@@ -157,6 +159,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | DATA-2 | Digest packaged UTF-8 data | `sha256` | 34 | 0 | `node bench/digest-cost.mjs --prefix`: 1 KiB exceeds the step budget in the message schedule alone, 1 MiB while splitting input, 16 MiB exceeds memory. |
 | APP-2, APP-4, APP-7 | Search, split and parse text | `preludes/text.lisp` | 0 | 105 | Twelve operations; [contracts and budget measurements](findings/0011-text.md). |
 | APP-2 | Lowercase multilingual text without a locale | `preludes/unicode.lisp` | 0 | 34 + 439 generated | Unicode 16 mappings and case context in 128-scalar pages. |
+| DATA-3 | Recognize canonical binary64 text | `canonical-number?` | 76 | 0 | `parse-int` accepts `9007199254740993` even though binary64 rounds it, and rejects `5e-324`. `text-chars` can check decimal syntax but the core provides no conversion from text to Float. The exact denominator of the smallest subnormal is 2^1074, beyond checked Int. |
 
 **Items in order.** Starting point: the commit that adds this section.
 
@@ -248,6 +251,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-24 (APP-2a, Unicode scalars) | 13,840 | 217 | 21 | 25 |
 | 2026-12-24 (DATA-1b.1, scalar codes) | 14,333 | 660 | 21 | 27 |
 | 2026-12-24 (DATA-2, SHA-256) | 14,364 | 914 | 21 | 28 |
+| 2026-12-24 (DATA-3, binary64 text) | 14,443 | 1,387 | 21 | 29 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
@@ -306,7 +310,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 119 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 93/137 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
+| Two targets | Source-free evaluation matched 124 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 98/142 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
@@ -316,7 +320,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks, 34 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
-| V2 language draft | Native, Wasm, Python and relocated Python passed 225/225 across 27 rules. A1: 116 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
+| V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |

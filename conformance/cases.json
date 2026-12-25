@@ -1,6 +1,13 @@
 {
   "version": "forma/2-draft.1",
   "cases": [
+    {"id":"D2.canonical-small","source":"(canonical-number? \"5e-324\")","expect":{"type":"Bool","value":"true"}},
+    {"id":"D2.canonical-large","source":"(canonical-number? \"1.7976931348623157e+308\")","expect":{"type":"Bool","value":"true"}},
+    {"id":"D2.canonical-boundaries","source":"(map canonical-number? [\"0.000001\" \"0.0000001\" \"1e-7\" \"100000000000000000000\" \"1e+21\" \"1e21\"])","expect":{"type":"(Vector Bool)","value":"[true false true true true false]"}},
+    {"id":"D2.canonical-rounding","source":"(canonical-number? \"9007199254740993\")","expect":{"type":"Bool","value":"false"}},
+    {"id":"D2.canonical-zero","source":"(canonical-number? \"-0\")","expect":{"type":"Bool","value":"false"}},
+    {"id":"D2.canonical-int","source":"(canonical-number? 42)","expect":{"phase":"check","code":"mismatch","at":[1,20]}},
+    {"id":"D2.canonical-flag","source":"(canonical-number? true)","expect":{"phase":"check","code":"mismatch","at":[1,20]}},
     {"id":"D2.sha-million","source":"(signature ten (-> String String)) (define ten [s] (let [pair (str s s) four (str pair pair)] (str (str four four) pair))) (sha256 (ten (ten (ten (ten (ten (ten \"a\")))))))","expect":{"type":"String","value":"\"cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0\""}},
     {"id":"D2.sha-empty","source":"(sha256 \"\")","expect":{"type":"String","value":"\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\""}},
     {"id":"D2.sha-abc","source":"(sha256 \"abc\")","expect":{"type":"String","value":"\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\""}},

@@ -218,6 +218,7 @@ export function generate(doc:Document,library=false):string{
         return `(String(${x}) + String(${y}))`;
       case "text-chars":return `Array.from(${x})`;
       case "sha256":helpers.add("sha256");return `sha256(${x})`;
+      case "canonical-number?":helpers.add(key);return `canonicalNumber(${x})`;
       case "scalar-code":case "scalar-text":
         helpers.add(key);
         return `${key==="scalar-code"?"scalarCode":"scalarText"}(${x})`;
@@ -249,6 +250,7 @@ export function generate(doc:Document,library=false):string{
         }
         if(n.text==="text-chars") return "((text: string) => Array.from(text))";
         if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
+        if(n.text==="canonical-number?"){helpers.add(n.text);return "canonicalNumber";}
         if(n.text==="scalar-code"||n.text==="scalar-text"){
           helpers.add(n.text);
           return n.text==="scalar-code"?"scalarCode":"scalarText";
@@ -364,6 +366,9 @@ export function generate(doc:Document,library=false):string{
   }`);
   if(helpers.has("scalar-text")) declarations.push(`function scalarText(n: bigint): string {
     return n < 0n || n > 1114111n || (n >= 55296n && n <= 57343n) ? "" : String.fromCodePoint(Number(n));
+  }`);
+  if(helpers.has("canonical-number?")) declarations.push(`function canonicalNumber(s: string): boolean {
+    return s.length <= 25 && Number.isFinite(Number(s)) && String(Number(s)) === s;
   }`);
   if(helpers.has("sha256")) declarations.unshift(`import { createHash } from "node:crypto";
     function sha256(text: string): string {
