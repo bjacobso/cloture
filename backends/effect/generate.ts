@@ -12,6 +12,12 @@ function identifier(s:string,n:Node){
   const id=s.replaceAll("-","_").replace(/\?$/,"_p");
   return /^[a-zA-Z][a-zA-Z0-9_]*$/.test(id)?id:reject(n,s);
 }
+// Keep the checked module identity in nominal references. A dollar sign
+// cannot occur in an ordinary emitted identifier. Tags remain data strings.
+function familyName(s:string,n:Node){
+  const imported=/^M#(\d+)\/(.+)$/.exec(s);
+  return imported?`$M${imported[1]}_${identifier(imported[2],n)}`:identifier(s,n);
+}
 
 export function generate(doc:Document,library=false):string{
   if(doc.format!=="forma-core/v1") throw Error("expected forma-core/v1");
@@ -58,9 +64,10 @@ export function generate(doc:Document,library=false):string{
       }
       default:
         if(!tagged.has(t.tag)||t.parts.length) reject(n,`schema ${t.tag}`);
-        if(errors.has(t.tag)) return t.tag;
+        const name=familyName(t.tag,n);
+        if(errors.has(t.tag)) return name;
         needsSchema.add(t.tag);
-        return `Schema.suspend((): Schema.Schema<${t.tag}> => ${t.tag}Schema)`;
+        return `Schema.suspend((): Schema.Schema<${name}> => ${name}Schema)`;
     }
   }
   function type(t:Ty,n:Node):string{
@@ -77,11 +84,11 @@ export function generate(doc:Document,library=false):string{
       case "->":return `(${t.parts.slice(0,-1).map((p,i)=>`a${i}: ${type(p,n)}`).join(", ")}) => ${type(t.parts[t.parts.length-1],n)}`;
       case "Effect":{
         if(b?.tag!=="Errors"||c?.tag!=="Needs") reject(n,"open effects");
-        const failures=b.parts.map(p=>errors.has(p.tag)?p.tag:reject(n,`error ${p.tag}`));
+        const failures=b.parts.map(p=>errors.has(p.tag)?familyName(p.tag,n):reject(n,`error ${p.tag}`));
         const services=c.parts.map(p=>operations.get(p.tag)?.service??reject(n,`requirement ${p.tag}`));
         return `Effect.Effect<${type(a,n)}, ${failures.join(" | ")||"never"}, ${[...new Set(services)].join(" | ")||"never"}>`;
       }
-      default:return tagged.has(t.tag)?t.tag:reject(n,`type ${t.tag}`);
+      default:return tagged.has(t.tag)?familyName(t.tag,n):reject(n,`type ${t.tag}`);
     }
   }
   function declare(n:Node){
@@ -89,15 +96,15 @@ export function generate(doc:Document,library=false):string{
     const [head,...variants]=children(body);
     if(head?.text!=="Tagged") return;
     if(label.children.length) reject(n,"parameterized tagged type");
-    const family=identifier(label.text,n);
-    tagged.add(family);
+    const family=familyName(label.text,n);
+    tagged.add(label.text);
     const union:string[]=[];
     for(const variant of variants){
       const key=children(variant)[0]?.text??variant.text;
       const args=ty(variant).parts.slice(0,-1);
-      ctors.set(key,{type:family,fields:args,site:variant});
+      ctors.set(key,{type:label.text,fields:args,site:variant});
       if(key===label.text&&variants.length===1&&args.length===1){
-        errors.add(family);
+        errors.add(label.text);
         declarations.push(`export class ${family} extends Schema.TaggedError<${family}>()(${q(key)}, { value: ${schema(args[0],n)} }) {}`);
         return;
       }
@@ -180,8 +187,9 @@ export function generate(doc:Document,library=false):string{
     const key=op.text, joined=values.join(", ");
     const ctor=ctors.get(key), method=operations.get(key);
     if(ctor){
-      if(errors.has(ctor.type)) return `new ${ctor.type}({ value: ${x} })`;
-      return `((): ${ctor.type} => ({ _tag: ${q(key)}${values.map((v,i)=>`, p${i}: ${v}`).join("")} }))()`;
+      const name=familyName(ctor.type,n);
+      if(errors.has(ctor.type)) return `new ${name}({ value: ${x} })`;
+      return `((): ${name} => ({ _tag: ${q(key)}${values.map((v,i)=>`, p${i}: ${v}`).join("")} }))()`;
     }
     if(method) return `Effect.gen(function* () { const service = yield* ${method.service}; return yield* service[${q(method.key)}](${joined}); })`;
     if(op.binding!==undefined||op.children.length) return `(${expr(op)})(${joined})`;
@@ -347,7 +355,8 @@ export function generate(doc:Document,library=false):string{
       const payload=c.fields.map((p,i)=>`p${i}: ${schema(p,c.site)}`);
       return `Schema.TaggedStruct(${q(key)}, { ${payload.join(", ")} })`;
     });
-    declarations.push(`export const ${family}Schema: Schema.Schema<${family}> = Schema.Union([${members.join(", ")}]);`);
+    const name=familyName(family,node(doc.steps[0].id));
+    declarations.push(`export const ${name}Schema: Schema.Schema<${name}> = Schema.Union([${members.join(", ")}]);`);
   }
   if(helpers.has("scalar-code")) declarations.push(`function scalarCode(s: string): bigint {
     const n = s.codePointAt(0);

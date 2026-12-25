@@ -112,7 +112,13 @@ try{
        (= [(Leaf 1) (Empty)] [(Empty) (Leaf 1)])]`);
     writeFileSync(tree,await moduleText(core(file)));
     assert.equal(run("run",file),"[true false true false]");
-    check([path,scalarPath,multi,tree]);
+    writeFileSync(file,`(import "../../preludes/json.lisp" [JArray JObject JString json-print])
+      (export wrap)
+      (define wrap [s] (json-print (JObject [{:key "items" :value (JArray [(JString s)])}])))`);
+    const imported=join(jsonDir,"imported.ts");
+    writeFileSync(imported,await moduleText(core(file),true));
+    check([path,scalarPath,multi,tree,imported]);
+    assert.equal((await import(pathToFileURL(imported))).wrap("λ\n"),JSON.stringify({items:["λ\n"]}));
     assert.deepEqual((await import(pathToFileURL(tree))).result,[true,false,true,false]);
     writeFileSync(file,"(define f [x] (+ x 1)) (= [f] [f])");
     assert.throws(()=>generate(core(file)),/input\.lisp:1:\d+: unsupported Effect target: structural equality/);

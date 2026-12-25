@@ -29,6 +29,14 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-24 · BACK-3 imports. The Effect generator keeps checked module
+identities in constructor discriminants and maps qualified family names
+to valid TypeScript identifiers in declarations, schemas and references.
+`node backends/effect/verify.mjs` passed 45 goldens and an imported JSON
+printer with a nested array and escaped newline. Strict project `tsc`
+passed. Module IDs are internal to a checked graph; generated names are
+not a persistent interchange format.
+
 2026-12-24 · BACK-3 follow-up. `node backends/effect/verify.mjs`
 passed all 45 goldens and a recursive tagged tree with nested records,
 vectors and options. `Equal.equals` compares immutable data structurally;
