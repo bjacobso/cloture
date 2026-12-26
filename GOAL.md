@@ -13,6 +13,7 @@
 | RQ3 · What can change while a program runs? | An incremental revision is indistinguishable from a clean rebuild, including when the model's type changes. | LIVE |
 | RQ4 · Is the specification sufficient? | Someone holding only `SPEC.md` can build an implementation that passes. | EV, SPEC |
 | RQ6 · Can one source serve two runtimes? | A Forma library compiles to Blood and to Effect TypeScript, and both agree with the interpreter on every observation. | BACK |
+| RQ7 · Can the tests be Forma too? | A testing library and one runner replace per-suite drivers, catch the same planted faults, and need no new primitive. | TEST |
 | RQ5 · Is it enough for a real program? | A complete application of about 1,000 lines can be written in Forma, with every missing capability supplied by a library or by a primitive whose need is shown. | APP |
 
 **Where we are.** The five live development milestones passed on 2026-12-24 (`8efb7ba` to `b7f7cc0`); see [Completed](#completed). They work on hand-written cases and narrow inputs. The next batch replaces hand-written confidence with generated evidence, writes the core down, and widens live editing past its current limits.
@@ -140,6 +141,37 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] BACK-6a. [Seeded input, comparison and baseline profile](bench/README.md#compiled-decision-costs). 10,000 matching decisions; unmetered calls still traverse values for copy accounting.
   - [x] BACK-6a.2. Skipping unmetered copy accounting reduced the 10,000-call sample from 389.1 to 344.0 ms. Metered memory limits still enforced.
   - [x] BACK-6b. Opt-in typed structs, direct calls and known callbacks; metered calls and unsupported branches use the boxed runtime.
+
+## Current mission · Tests written in Forma
+
+**Why.** Programs are now written in Forma, but their tests are not. Each suite is a JavaScript file that builds cases, drives the interpreter and both backends itself, and compares results. The harness is larger than the code it tests, it is not type-checked against that code, and every new library adds another driver. `preludes/journeys.lisp` shows the alternative in miniature: a test is a name, an input and an expected value. This mission turns that into a testing library and one runner, and measures what it replaces.
+
+**Rules for this mission.**
+
+- `suite`, `test`, `expect`, `cases` and `property` are library definitions built on the L5 syntax operations. If one of them needs a new primitive, say which and why before adding it.
+- A suite is a pure value. Running it yields a vector of results as data, so the same suite runs unchanged on the interpreter, Blood and Effect. Printing belongs to the runner.
+- A failure names the authored file, line and column of the failing expectation and shows expected against actual. A type error in a test is a located check error, not a runtime failure.
+- A missing external reference is an error. Nothing is ever skipped silently; a suite that ran zero expectations fails.
+
+**Sketch, not a commitment.**
+
+```lisp
+(suite "money"
+  (test "addition keeps the currency"
+    (expect (add (usd 150) (usd 250)) => (usd 400)))
+  (cases "rounding" [amount places rounded]
+    [[(usd 1005) 1 (usd 1010)] [(usd 1004) 1 (usd 1000)]]
+    (expect (round-to amount places) => rounded))
+  (cases "matches the reference" [amount places]
+    [[(usd 1005) 1] [(usd -1005) 1]]
+    (agrees-with "reference/round" (round-to amount places))))
+```
+
+- [ ] **TEST-1. A testing prelude.** `preludes/test.lisp` with `suite`, `test`, `expect` and table-driven `cases`, plus `expect-error` for a located failure. Rewrite `journeys.lisp` on top of it. **Accept:** the 20 expense journeys and the money and days comparisons run from Forma suites with the same verdicts as today; a deliberately wrong expectation reports its authored line and both values; a suite with a type error is rejected by `./forma check` at the right place; no evaluator, checker or emitter file changes, or each change is justified in the finding.
+- [ ] **TEST-2. One runner, three targets.** `./forma test FILE…` runs suites on the interpreter. `node scripts/test.mjs FILE…` compiles each file once per backend and runs the same suites on Blood and Effect through one generic host, then reports per target and fails on any disagreement between targets. Selecting by suite or test name is supported. **Accept:** the TEST-1 suites agree on all three targets; a fault planted in one backend's output is reported as a disagreement naming the target and the test; the runner is wired into the gate.
+- [ ] **TEST-3. External references.** `agrees-with NAME EXPR` compares a result with a reference the host supplies by name, as a live function or as a recorded table with a digest. Values cross as JSON. The report states which kind was used. **Accept:** one suite agrees with a JavaScript reference on all three targets; an unregistered name, a stale digest and a value JSON cannot represent each fail with a located message.
+- [ ] **TEST-4. Properties.** `property NAME [x gen …] EXPR` with seeded generators for the built-in data and for user records, and shrinking to a small counterexample. The same seed produces the same cases on every target. **Accept:** three algebraic laws for money and for sets pass at 1,000 draws on all three targets; a planted violation is found and shrunk to a counterexample of stated minimal size; the seed in the report reproduces it.
+- [ ] **TEST-5. What it replaced. Finding.** Port every JavaScript suite that only builds cases and compares results. Repeat the EV-10 fault matrix against the ported suites. Report lines of harness before and after, faults caught before and after, gate time before and after, and what still needs JavaScript and why. **Accept:** `findings/tests-in-forma.md` with those four comparisons; no ported suite catches fewer planted faults than the one it replaced.
 
 ## Next mission · A real program
 
