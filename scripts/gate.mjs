@@ -38,6 +38,7 @@ stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 if (full) {
   stage("isolated Python", node, "bench/independent.mjs");
+  stage("CLI and Wasm budgets", node, "bench/budgets.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
   stage("generator blind spots", "python3", "bench/fault-fixtures.py");

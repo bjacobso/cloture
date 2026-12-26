@@ -110,7 +110,9 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
         }
         if pure {
             candidate = book.current.clone()
-            let file = LiveFile { path: "repl", revision: book.revision, sequential: true }
+            // Both snapshots describe this submission's virtual notebook.
+            // Keep its serial in diagnostics while preserving incremental reuse.
+            let file = LiveFile { path: path.clone(), revision: book.revision, sequential: true }
             let text = ""
             for i in 0..book.cells.len() {
                 let old = book.cells[i]
@@ -122,7 +124,7 @@ priv fn submit(mut book: Notebook, source: str) -> str fails { Problem } {
             }
             candidate.live = file
             provide { LocalCheckpoint } {
-                report = revise(mut candidate, "repl", text, mut budget)?
+                report = revise(mut candidate, path, text, mut budget)?
             }
         } else {
             for i in 0..book.cells.len() {

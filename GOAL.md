@@ -124,7 +124,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] DATA-2 follow-up. `sha256-bytes` digests arbitrary byte vectors, including invalid UTF-8. `node bench/digest-cost.mjs` matched nine lengths; six new D2 fixtures passed.
   - [x] DATA-2 follow-up. `inflate-raw` bounds compressed and decoded data at 1 MiB each. Six successful programs agreed on both targets; `node bench/inflate.mjs` covers three block types and corrupt streams.
   - [x] DATA-2 follow-up. IEEE CRC-32 matched five lengths and four executable fixtures on both targets.
-  - [ ] Restore REPL cell paths for budget diagnostics found by `node bench/budgets.mjs`.
+  - [x] Restore REPL submission paths for budget diagnostics. `node bench/budgets.mjs` passed unchanged location checks and now runs in the extended gate.
 
 - [x] **DATA-3. Canonical binary64 text.** `node bench/decimal.mjs` matched 9,679 spellings against ECMAScript. Five successful D2 fixtures matched on both targets; two located type errors passed on native, Wasm and Python.
 

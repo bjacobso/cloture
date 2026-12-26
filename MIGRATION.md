@@ -29,6 +29,13 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · REPL diagnostics. Incremental replacement now identifies
+both snapshots by the submission path, preserving reuse and restoring
+`repl-2` on a failed second submission. Line numbers still refer to
+the assembled notebook. `node scripts/gate.mjs` passed before and
+after the fix. `node bench/budgets.mjs` passed the CLI location and
+rollback checks and both stateless modules' physical memory limits.
+
 2026-12-25 · DATA-2. `crc32` shares byte validation and step charges
 with `sha256-bytes`. `node bench/crc32.mjs` compares five lengths with
 Node, checks step exhaustion and reproduces the 1 KiB library memory
