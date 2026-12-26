@@ -21,6 +21,9 @@ priv fn primitive_type(mut solver: forma.Solver, op: forma.Direct, s: str, at: s
     if op is .ScalarText { return arrow([atom("Int")], atom("String")) }
     if op is .Digest { return arrow([atom("String")], atom("String")) }
     if op is .ByteDigest { return arrow([vector_of(atom("Int"))], forma.Ty.Optional([atom("String")])) }
+    if op is .InflateRaw {
+        return arrow([atom("Int"), vector_of(atom("Int"))], forma.Ty.Optional([vector_of(atom("Int"))]))
+    }
     if op is .CanonicalNumber { return arrow([atom("String")], atom("Bool")) }
     if op is .Root { return arrow([atom("Float")], atom("Float")) }
     let a = fresh(mut solver)

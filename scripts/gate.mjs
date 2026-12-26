@@ -53,6 +53,7 @@ if (full) {
   stage("JSON agreement",node,"bench/json.mjs");
   stage("Unicode lowercasing",node,"bench/unicode.mjs");
   stage("Binary64 decimal notation",node,"bench/decimal.mjs");
+  stage("bounded DEFLATE",node,"bench/inflate.mjs");
   stage("three-way program agreement",node,"bench/targets.mjs","--programs-only");
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("expense libraries",node,"bench/expense-targets.mjs");

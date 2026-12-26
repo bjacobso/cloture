@@ -365,6 +365,28 @@ priv fn collection_runtime(library: bool) -> str {
         }
         .Text(std.enc.hex_str(hash.finish()))
     }
+    priv fn inflate_raw(mut budget: Budget, cancel: Atomic<bool>, at: str, limit: i64, item: Item) -> Item fails { Problem } {
+        let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: inflate-raw expects a vector" } }
+        if limit < 0 || limit > 1048576 || items.len() > 1048576 { return absent() }
+        scratch(mut budget, at, items.len() + limit.to_u64(), "inflate-raw")?
+        let data: Vec<u8> = []
+        for part in items {
+            visit(mut budget, cancel, at)?
+            let .Int(n) = part else { fail Problem { message: "$$at: inflate-raw expects integers" } }
+            if n < 0 || n > 255 { return absent() }
+            data.push(n.to_u8())
+        }
+        let options = std.compress.deflate.Options { max_out: limit.to_u64() + 1 }
+        let .Ok(raw) = try std.compress.deflate.inflate_consumed(data[0..data.len()], options, 32768) else { return absent() }
+        if raw.bytes.len() > limit.to_u64() { return absent() }
+        reserve(mut budget, at, 32 + raw.bytes.len() * 32)?
+        let out: Vec<Item> = []
+        for b in raw.bytes {
+            visit(mut budget, cancel, at)?
+            out.push(.Int(b.to_i64()))
+        }
+        present(.Vector(out))
+    }
     priv fn byte_digest(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
         let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: sha256-bytes expects a vector" } }
         let hash = std.crypto.Sha256.new()

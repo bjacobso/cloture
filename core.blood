@@ -14,7 +14,7 @@ priv enum Core {
 pub enum Direct {
     Apply, Get, Assoc, Add, Sub, Mul, Quot, Equal, Lt, Le, Gt, Ge,
     Negate, Root, Head, Index, Count, Reverse, Append, Concat,
-    MapEach, Filter, Reduce, Default, Stringify, TextChars, ScalarCode, ScalarText, Digest, CanonicalNumber, Present, Absent, TextConcat, ByteDigest
+    MapEach, Filter, Reduce, Default, Stringify, TextChars, ScalarCode, ScalarText, Digest, CanonicalNumber, Present, Absent, TextConcat, ByteDigest, InflateRaw
 }
 
 pub fn direct_operator(key: str) -> Direct {
@@ -49,6 +49,7 @@ pub fn direct_operator(key: str) -> Direct {
     if key == "scalar-text" { return .ScalarText }
     if key == "sha256" { return .Digest }
     if key == "sha256-bytes" { return .ByteDigest }
+    if key == "inflate-raw" { return .InflateRaw }
     if key == "canonical-number?" { return .CanonicalNumber }
     if key == "Some" { return .Present }
     if key == "None" { return .Absent }

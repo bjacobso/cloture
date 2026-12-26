@@ -139,6 +139,16 @@ returns `None`. Otherwise the result is `Some` of the 64 lowercase
 hexadecimal digits, including for the empty vector. For example,
 `(sha256-bytes [97 98 99])` equals `(Some (sha256 "abc"))`.
 
+`inflate-raw : (-> Int (Vector Int) (Optional (Vector Int)))` decodes
+the first complete raw DEFLATE stream (RFC 1951, 32 KiB window, no
+preset dictionary). The first argument bounds the number of output
+octets. Both this limit and the input length must be between 0 and
+1,048,576 inclusive. Each input element must be in 0 through 255,
+including any octets after the stream, which otherwise have no effect.
+Success returns `Some` of the output octets. Invalid bounds, invalid
+octets, corrupt or truncated streams and output exceeding the limit
+return `None`. Execution budgets can still interrupt the call.
+
 ## 4. Types and declarations
 
 ### T1 · Inference and function types

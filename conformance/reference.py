@@ -5,6 +5,7 @@ from decimal import Decimal
 import json
 import re
 import sys
+import zlib
 from collections import Counter
 from dataclasses import dataclass, replace
 
@@ -379,6 +380,7 @@ def primitives():
                   "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
                   "sha256": arrow("String", "String"),
                   "sha256-bytes": arrow(vector("Int"), ("Optional", "String")),
+                  "inflate-raw": arrow("Int", vector("Int"), ("Optional", vector("Int"))),
                   "canonical-number?": arrow("String", "Bool"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
@@ -1004,6 +1006,18 @@ def apply(f, args, site):
         return s == format(shortest, "e")
     if f == "sha256":
         return hashlib.sha256(args[0].encode("utf-8")).hexdigest()
+    if f == "inflate-raw":
+        limit, data = args
+        if not 0 <= limit <= 1048576 or len(data) > 1048576 or any(n < 0 or n > 255 for n in data):
+            return Tagged("None", [])
+        decoder = zlib.decompressobj(-15)
+        try:
+            decoded = decoder.decompress(bytes(data), limit + 1)
+        except zlib.error:
+            return Tagged("None", [])
+        if not decoder.eof or len(decoded) > limit:
+            return Tagged("None", [])
+        return Tagged("Some", [list(decoded)])
     if f == "sha256-bytes":
         if any(n < 0 or n > 255 for n in args[0]):
             return Tagged("None", [])

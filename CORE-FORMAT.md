@@ -96,7 +96,7 @@ structural checks do not repeat type checking.
 `<=`, `>`, `>=`, `not`, `sqrt`, `get`, `assoc`, `first`, `nth`, `count`,
 `reverse`, `conj`, `concat`, `map`, `filter`, `reduce`, `nullable-or`,
 `str`, `text-chars`, `text-concat`, `scalar-code`, `scalar-text`, `sha256`,
-`sha256-bytes`, `canonical-number?`, `Some` or `None`. A field projection becomes a `get`
+`sha256-bytes`, `inflate-raw`, `canonical-number?`, `Some` or `None`. A field projection becomes a `get`
 call with a keyword. Optional construction wraps supplied fields listed in
 `optional` in `Some` and inserts `None` for missing ones.
 

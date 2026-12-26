@@ -146,8 +146,8 @@ try{
   }
   for(let i=0;i<compiled.length;i+=12) batch(compiled.slice(i,i+12),i);
   assert.equal(caught.size,2);
-  for(const c of fixtures.filter(c=>c.id.startsWith("D2.bytes-")))
-    assert.equal(observed.get(c.id)?.size,2,`missing byte digest target: ${c.id}`);
+  for(const c of fixtures.filter(c=>/^D2\.(bytes|inflate)-/.test(c.id)))
+    assert.equal(observed.get(c.id)?.size,2,`missing binary target: ${c.id}`);
   for(const [target,groups] of Object.entries(denied)){
     for(const [reason,ids] of groups) console.log(`${target} unsupported ${reason}: ${ids.length} (${ids.join(", ")})`);
   }

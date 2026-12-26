@@ -30,6 +30,8 @@ if (import.meta.main) {
   assert.equal(compiled('(map scalar-code (map scalar-text [0 65 55296 128578 1114111]))'),'[0 65 -1 128578 1114111]');
   const million=JSON.parse(readFileSync("conformance/cases.json")).cases.find(c=>c.id==="D2.sha-million");
   assert.equal(compiled(million.source),million.expect.value);
+  assert.equal(compiled('(let [f inflate-raw] [(f 3 [75 76 74 6 0]) (inflate-raw 0 [7])])'),
+    '[(Some [97 98 99]) (None)]');
   assert.equal(compiled('(let [f sha256-bytes] [(f (conj [0 128] 255)) (sha256-bytes [-1])])'),
     '[(Some "5240672d7b51756b829ad0ef8d9468b7a078afa2f410484fd3892dab47becb72") (None)]');
   assert.equal(compiled('(map canonical-number? ["1e+21" "1e-7" "-0" "9007199254740993"])'),"[true true false false]");

@@ -61,7 +61,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
     // reads, updates and calls through closures on the shared representation.
     if budget.versions.len() > 0 && args.len() > 0 {
         if f is .Primitive(_, p) && (p is .MapEach || p is .Filter ||
-            p is .Reduce || p is .Reverse || p is .Concat || p is .TextConcat || p is .ByteDigest) {
+            p is .Reduce || p is .Reverse || p is .Concat || p is .TextConcat || p is .ByteDigest || p is .InflateRaw) {
             let last = args.len() - 1
             if args[last] is .Snapshot(_) || (p is .Concat && args[0] is .Snapshot(_)) {
                 let flat = args.clone()
@@ -138,6 +138,30 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
     if op is .CanonicalNumber {
         let .Text(s) = args[0] else { fail forma.problem_at(at, "canonical-number? expects a string", .General) }
         return .Bool(forma.canonical_number(s))
+    }
+    if op is .InflateRaw {
+        let .Int(limit) = args[0] else { fail forma.problem_at(at, "inflate-raw expects an integer limit", .General) }
+        let .Vector(items) = args[1] else { fail forma.problem_at(at, "inflate-raw expects a vector", .General) }
+        let none = forma.Value.Tagged(forma.Tagged { key: "None", values: [] })
+        if limit < 0 || limit > 1048576 || items.len() > 1048576 { return none }
+        forma.scratch(mut budget.temporary_bytes, items.len() + limit.to_u64(), 1, at, key)?
+        let data: Vec<u8> = []
+        for item in items {
+            forma.charge(mut budget, cancel, at)?
+            let .Int(n) = item else { fail forma.problem_at(at, "inflate-raw expects integers", .General) }
+            if n < 0 || n > 255 { return none }
+            data.push(n.to_u8())
+        }
+        let options = std.compress.deflate.Options { max_out: limit.to_u64() + 1 }
+        let .Ok(raw) = try std.compress.deflate.inflate_consumed(data[0..data.len()], options, 32768) else { return none }
+        if raw.bytes.len() > limit.to_u64() { return none }
+        forma.reserve(mut budget, 32 + raw.bytes.len() * 32, at)?
+        let out: Vec<forma.Value> = []
+        for b in raw.bytes {
+            forma.charge(mut budget, cancel, at)?
+            out.push(.Int(b.to_i64()))
+        }
+        return .Tagged(forma.Tagged { key: "Some", values: [.Vector(out)] })
     }
     if op is .ByteDigest {
         let .Vector(items) = args[0] else { fail forma.problem_at(at, "sha256-bytes expects a vector", .General) }

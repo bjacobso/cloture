@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · DATA-2. `inflate-raw` uses Blood's bounded raw DEFLATE
+decoder, Python zlib and Node zlib. `node bench/inflate.mjs` reproduced
+the overlapping-copy library limit at 1,024 bytes and matched 8 KiB
+stored, fixed and dynamic blocks, truncation, output limits and 56
+single-bit changes. `node scripts/gate.mjs` passed 128 Blood tests and
+251 fixtures per runtime. `node bench/independent.mjs` passed 251;
+`node bench/standalone.mjs`, `node bench/lending.mjs` and the 45
+Effect goldens passed. `node bench/targets.mjs --programs-only`
+matched all six executable inflate fixtures on both targets.
+Decoding accepts a stream prefix, caps both directions at 1 MiB,
+and reports malformed data and overflow as `None`. Cancellation
+checks run during input and output conversion, outside the decoder.
+
 2026-12-25 · DATA-2. `sha256-bytes` hashes integer vectors without
 UTF-8 conversion. The new D2 fixtures cover an empty vector, a snapshot
 ending in `ff`, first-class use, both range boundaries and two static

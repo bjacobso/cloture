@@ -220,6 +220,7 @@ export function generate(doc:Document,library=false):string{
       case "text-concat":return `(${x}).join("")`;
       case "sha256":helpers.add("sha256");return `sha256(${x})`;
       case "sha256-bytes":helpers.add("sha256-bytes");return `sha256Bytes(${x})`;
+      case "inflate-raw":helpers.add("inflate-raw");return `inflateRaw(${x}, ${y})`;
       case "canonical-number?":helpers.add(key);return `canonicalNumber(${x})`;
       case "scalar-code":case "scalar-text":
         helpers.add(key);
@@ -256,6 +257,7 @@ export function generate(doc:Document,library=false):string{
         if(n.text==="concat") return "(<T>(left: ReadonlyArray<T>, right: ReadonlyArray<T>) => [...left, ...right])";
         if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
         if(n.text==="sha256-bytes"){helpers.add("sha256-bytes");return "sha256Bytes";}
+        if(n.text==="inflate-raw"){helpers.add("inflate-raw");return "inflateRaw";}
         if(n.text==="canonical-number?"){helpers.add(n.text);return "canonicalNumber";}
         if(n.text==="scalar-code"||n.text==="scalar-text"){
           helpers.add(n.text);
@@ -384,6 +386,15 @@ export function generate(doc:Document,library=false):string{
   if(helpers.has("sha256-bytes")) declarations.push(`function sha256Bytes(bytes: ReadonlyArray<bigint>): Option.Option<string> {
       if (bytes.some(n => n < 0n || n > 255n)) return Option.none();
       return Option.some(createHash("sha256").update(Uint8Array.from(bytes, Number)).digest("hex"));
+    }`);
+  if(helpers.has("inflate-raw")) declarations.unshift(`import { inflateRawSync } from "node:zlib";
+    function inflateRaw(limit: bigint, bytes: ReadonlyArray<bigint>): Option.Option<ReadonlyArray<bigint>> {
+      if (limit < 0n || limit > 1048576n || bytes.length > 1048576 || bytes.some(n => n < 0n || n > 255n))
+        return Option.none();
+      try {
+        const raw = inflateRawSync(Uint8Array.from(bytes, Number), {maxOutputLength: Number(limit) + 1});
+        return raw.length > Number(limit) ? Option.none() : Option.some(Array.from(raw, BigInt));
+      } catch { return Option.none(); }
     }`);
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Equal","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));
