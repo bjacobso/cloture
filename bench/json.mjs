@@ -26,7 +26,9 @@ function sorted(v){
 }
 let deep=0;
 for(let i=0;i<16;i++) deep=[deep];
-const corpus=[...atoms,deep,{"🙂":[{"z":true,"a":false}],"\ue000":"π"},
+let nested="quoted\nvalue";
+for(let i=0;i<16;i++) nested={k:nested};
+const corpus=[...atoms,deep,nested,{"🙂":[{"z":true,"a":false}],"\ue000":"π"},
   ...Array.from({length:64},()=>draw(4))];
 const cases=new Map();
 for(const value of corpus){

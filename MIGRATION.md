@@ -2,6 +2,19 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-25 · DATA-1b · Nested JSON objects
+
+At `8b7eed9`, wrapping a string in 15 successive `{"k": ...}`
+objects exhausted the 128-level evaluation guard in `quoted-string`.
+The existing 16-level array case did not expose the extra frames
+inside object rendering. Preparing indentation and ordering in
+argument expressions removes the enclosing `let` frames from the
+recursive path. The guard stays at 128. `node bench/json.mjs` now
+includes an escaped string under 16 objects. This remains bounded:
+a separate Wasm probe reached the guard with 19 nested objects.
+The standard gate passed. All 183 printer outputs and 12 located
+errors matched across Wasm, native Blood and strict Effect.
+
 ## 2026-12-25 · LIVE-14 · Cumulative allocations in persistent sessions
 
 The evaluator uses unsigned 64-bit cumulative counters. The session

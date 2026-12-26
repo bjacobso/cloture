@@ -129,21 +129,22 @@
   (fn [x] (render x sorted next)))
 
 ; pad is empty for compact output, otherwise LF plus the current indent.
+(define indent [pad] (if (= pad "") "" (str pad "  ")))
+; Compute padding and ordering before the recursive callback. Keeping
+; these bindings outside its call chain saves frames at every level.
 (signature render-json (-> Json Bool String String))
 (define render-json [v sorted pad]
-  (let [next (if (= pad "") "" (str pad "  "))]
-    (match v
-      JNull "null"
-      (JBool b) (if b "true" "false")
-      (JNumber token) token
-      (JString s) (quoted-string s)
-      (JArray xs)
-        (surround "[" "]" pad next (map (render-element render-json sorted next) xs))
-      (JObject fields)
-        (let [ordered (if sorted (order-fields fields 12) fields)
-              colon (if (= pad "") ":" ": ")]
-          (surround "{" "}" pad next
-            (map (render-member render-json sorted next colon) ordered))))))
+  (match v
+    JNull "null"
+    (JBool b) (if b "true" "false")
+    (JNumber token) token
+    (JString s) (quoted-string s)
+    (JArray xs)
+      (surround "[" "]" pad (indent pad) (map (render-element render-json sorted (indent pad)) xs))
+    (JObject fields)
+      (surround "{" "}" pad (indent pad)
+        (map (render-member render-json sorted (indent pad) (if (= pad "") ":" ": "))
+             (if sorted (order-fields fields 12) fields)))))
 (define json-print [v] (render-json v false ""))
 (define json-canonical [v] (render-json v true ""))
 (define json-indented [v] (render-json v true "\n"))

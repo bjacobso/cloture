@@ -26,7 +26,7 @@ Blood library suite, which `gate.mjs --full` already runs separately.
 ## JSON agreement
 
 Run `node bench/json.mjs` with the same prerequisites. The seed-1
-corpus includes a 16-level array, control escapes, surrogate pairs,
+corpus includes 16-level arrays and objects, control escapes, surrogate pairs,
 combining sequences, keys whose UTF-16 and scalar order differ, and
 number tokens outside the safe integer range. `JSON.rawJSON` preserves
 those tokens in the independent expected strings. Object keys in this
