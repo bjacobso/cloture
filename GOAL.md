@@ -342,7 +342,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Workspace migration | Live and saved task upgrades, rejection, undo and redo in fresh Wasm; both Chrome buttons tested | One closed task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
-| Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone | Costs across releases remain implementation-defined |
+| Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
 | Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
@@ -350,6 +350,8 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons | Native persistent database integration, concurrent workers and deployment checks |
 
 ## Completed
+
+- [x] **LIVE-14. Wide cumulative session budgets.** Allow logical memory and temporary allocation counts above 4 GiB independently of physical limits. Keep previous session requests valid. Verify wide and exhausted counts in the JavaScript and Python hosts.
 
 ### Live Forma development · 2026-12-24
 

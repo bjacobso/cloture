@@ -13,6 +13,19 @@ const failure = (operation, pattern) => error =>
 const MiB = 1024 * 1024;
 const physical = operation => failure(operation, /^Physical memory limit exhausted$/);
 
+// Repeated closure calls charge a captured string cumulatively. The
+// same workload fits comfortably inside the unchanged physical cap.
+const metered = await createSession(module, {physicalMemoryBytes:64*MiB});
+try {
+  metered.load("sum", "(define scan [s] (reduce (fn [total c] (if (= s c) total (+ total 1))) 0 (text-chars s)))");
+  const args = ["x".repeat(65536)];
+  const options = {steps:5_000_000, temporaryBytes:2**35};
+  assert.throws(() => metered.call("scan", args, {...options, memoryBytes:0xffffffff}),
+    failure("call", /memory budget exhausted/));
+  assert.equal(metered.call("scan", args, {...options, memoryBytes:2**36}), 65536);
+  assert.ok(metered.linearMemoryBytes <= 64*MiB);
+} finally { metered.dispose(); }
+
 const live = await createSession(module);
 try {
   for (const [source, expr, expected, report] of JSON.parse(readFileSync("bench/revisions.json"))) {
@@ -306,6 +319,16 @@ try {
     assert.equal(b.call("add", [i]), i + 5);
   }
   console.log("Independent sessions: incremental loads and 1,000 interleaved calls passed");
+  // Exact multiples leave a zero low word. Check each high word independently.
+  for (const key of ["memoryBytes", "temporaryBytes"]) {
+    assert.equal(a.call("add", [2], {[key]:2**32}), 42);
+    assert.equal(await a.callAsync("add", [2], {[key]:Number.MAX_SAFE_INTEGER}), 42);
+    for (const value of [-1, 2**32 + 0.5, 2**53])
+      assert.throws(() => a.call("add", [2], {[key]:value}), RangeError);
+  }
+  assert.throws(() => a.call("add", [2], {steps:2**32}), RangeError);
+  assert.throws(() => a.call("add", [2], {memoryBytes:2**32, temporaryBytes:0}), /temporary allocation/);
+  assert.throws(() => a.call("add", [2], {temporaryBytes:2**32, memoryBytes:0}), /memory budget/);
 
   for (const [tail, options, pattern] of [
     ["(", {}, /unclosed form/],

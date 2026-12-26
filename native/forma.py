@@ -51,6 +51,8 @@ def _limits(base, options):
     result = {**base, **options}
     for key, value in result.items():
         maximum = 128 if key in ("depth", "parse_depth") else 0xffffffff
+        if key in ("memory_bytes", "temporary_bytes"):
+            maximum = (1 << 64) - 1
         if type(value) is not int or not 0 <= value <= maximum:
             raise ValueError(f"Invalid limit: {key}")
     return result
@@ -196,7 +198,12 @@ class Session:
         if not isinstance(name, str) or not name or not isinstance(source, str):
             raise TypeError("Expected a name and source text")
         limits = _limits(self._defaults, options)
-        request = dict(op=op, name=name, source=source, args=args, limits=list(limits.values()), structured=True)
+        words = list(limits.values())
+        if max(words[3], words[11]) > 0xffffffff:
+            words.extend([words[3] >> 32, words[11] >> 32])
+            words[3] &= 0xffffffff
+            words[11] &= 0xffffffff
+        request = dict(op=op, name=name, source=source, args=args, limits=words, structured=True)
         reply, size = c.c_void_p(), c.c_size_t()
         # ctypes releases the GIL. Keep the lock until the borrowed reply is copied.
         with self._lock:

@@ -79,7 +79,11 @@ parser nodes, parser depth and checker steps. Append two unsigned 32-bit
 integers for lowering steps and expansion steps, in that order. An optional
 eleventh integer sets solver steps. A twelfth sets cumulative temporary bytes,
 including argument conversion and response encoding. The engine accepts lengths
-8, 10, 11 and 12. Omitted step limits default to 1,000,000 each and temporary
+8, 10, 11, 12 and 14. For wider cumulative budgets append **both**
+high words: the thirteenth word adds its value times 2³² to logical
+memory bytes, the fourteenth does the same for temporary bytes. Send
+the 12-word form when both high words are zero for compatibility with
+older engines. Omitted step limits default to 1,000,000 each and temporary
 bytes default to 67,108,864. Both depth limits have a maximum
 of 128. Each encoded message is limited to 1 MiB.
 

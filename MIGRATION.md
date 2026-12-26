@@ -2,6 +2,23 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-25 · LIVE-14 · Cumulative allocations in persistent sessions
+
+The evaluator uses unsigned 64-bit cumulative counters. The session
+wire previously limited each allowance to one 32-bit word. A reduction
+over 65,536 characters repeatedly charges a captured string, exhausting
+4,294,967,295 logical bytes while fitting in a 64 MiB Wasm session.
+With a 64 GiB logical allowance it returned 65,536; the probe used
+24,510,464 bytes of linear memory. Physical limits and defaults stay
+the same. The optional 14-word request adds the two high words; old
+engines reject the longer request. JavaScript stops at safe integers.
+
+Reproduce with `node scripts/gate.mjs`, `node bench/sessions.mjs`,
+`node scripts/build-native.mjs`, `python3 bench/native.py` and
+`node experiments/web/verify.mjs`. The standard gate, Wasm sessions,
+11 Python tests and web verification passed. The stateless API retains
+its existing 32-bit limits.
+
 ## Stretch goal · Dynamic applications with Blood UI
 
 2026-12-24: The browser REPL now edits a single `define` using byte ranges

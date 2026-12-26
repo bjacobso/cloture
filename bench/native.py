@@ -11,6 +11,19 @@ from forma import Session, Keyword, FormaError, _lib
 
 
 class NativeSessions(unittest.TestCase):
+    def test_wide_allocations(self):
+        with Session() as s:
+            s.load("lib", "(define add [x] (+ 40 x))")
+            for key in ("memory_bytes", "temporary_bytes"):
+                for value in (1 << 32, (1 << 64) - 1):
+                    self.assertEqual(s.call("add", [2], **{key: value}), 42)
+                self.assertRaises(ValueError, s.call, "add", [2], **{key: 1 << 64})
+            self.assertRaises(ValueError, s.call, "add", [2], steps=1 << 32)
+            self.assertRaisesRegex(FormaError, "memory budget", s.call, "add", [2],
+                                   memory_bytes=0, temporary_bytes=1 << 32)
+            self.assertRaisesRegex(FormaError, "temporary allocation", s.call, "add", [2],
+                                   memory_bytes=1 << 32, temporary_bytes=0)
+
     def test_project(self):
         bundle = json.loads(Path("examples/shop.json").read_text())
         with Session() as session:

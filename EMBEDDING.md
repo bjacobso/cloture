@@ -200,6 +200,8 @@ as a portable execution guarantee.
 
 The compiler charges source staging, parser nodes, syntax copies, macro splices, plans, scope entries and type-solving buffers. Runtime charges include expression slots, frames, collection construction, intermediate strings, effects, host arguments and response encoding. Examples of logical costs are 64 bytes per parser node, 8 per child index, 32 per value slot and 48 per frame entry. JSON escaping reserves up to six bytes per input byte plus two quotes per chunk. A checked `1` currently spends 443 temporary bytes compiling and 32 evaluating. The same operation can consume both memory allowances.
 
+Persistent sessions accept cumulative memory and temporary budgets above 4 GiB. JavaScript accepts nonnegative safe integers and Python accepts unsigned 64-bit integers. For example, `{memoryBytes: 8 * 2**30}` allows 8 GiB of cumulative charges, leaving the physical ceiling and other limits unchanged. Use multiplication for wide counts: JavaScript bit shifts truncate to 32 bits. Rebuild the session engine before using wide budgets.
+
 These counts estimate selected allocations independently of the target allocator. They do not cap physical heap usage, peak live memory, retained session state, internal copies, request JSON decoding, callback work or elapsed time. Continue to use trusted inputs.
 
 **Output** counts UTF-8 bytes, including escaping and delimiters, excluding diagnostics and the CLI's trailing newline. `emit-json` counts the complete artifact. Host data counts as its printed Forma representation; journal entries also charge the operation, site, arguments, error name and response. A callback may already have run when its response exceeds a limit. See [byte limit tests](memory.blood).

@@ -15,7 +15,7 @@ priv struct SessionRequest {
 
 priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) -> str needs { Checkpoint } fails { Problem } {
     let l = req.limits
-    if (l.len() != 8 && l.len() != 10 && l.len() != 11 && l.len() != 12) || l[2] > 128 || l[6] > 128 {
+    if (l.len() != 8 && l.len() != 10 && l.len() != 11 && l.len() != 12 && l.len() != 14) || l[2] > 128 || l[6] > 128 {
         fail Problem { message: "session: invalid limits" }
     }
     let budget = Budget { steps: l[0].to_u64(), requests: l[1].to_u64(), depth: l[2].to_u64(),
@@ -26,7 +26,12 @@ priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) 
         budget.expand_steps = l[9].to_u64()
     }
     if l.len() >= 11 { budget.solver_steps = l[10].to_u64() }
-    if l.len() == 12 { budget.temporary_bytes = l[11].to_u64() }
+    if l.len() >= 12 { budget.temporary_bytes = l[11].to_u64() }
+    // Cumulative charges can exceed linear memory even in a small session.
+    if l.len() == 14 {
+        budget.memory_bytes += l[12].to_u64() * 4294967296
+        budget.temporary_bytes += l[13].to_u64() * 4294967296
+    }
     if budget.output_bytes > capacity { budget.output_bytes = capacity }
     // A checkpoint is self-contained on replay. Restore its sequence number
     // in a private candidate so failures never advance the active revision.

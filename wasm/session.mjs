@@ -97,8 +97,14 @@ function limits({steps=1_000_000, requests=10_000, depth=128, memoryBytes=64*cap
                  lowerSteps=1_000_000, expandSteps=1_000_000, solverSteps=1_000_000, temporaryBytes=64*capacity}) {
   const values = [steps, requests, depth, memoryBytes, outputBytes, parseNodes, parseDepth, checkSteps,
     lowerSteps, expandSteps, solverSteps, temporaryBytes];
-  if (depth > 128 || parseDepth > 128 || values.some(n => !Number.isInteger(n) || n < 0 || n > 0xffffffff))
-    throw new RangeError("Expected unsigned 32-bit limits and depth <= 128");
+  if (depth > 128 || parseDepth > 128 || values.some((n,i) =>
+      !Number.isSafeInteger(n) || n < 0 || (i !== 3 && i !== 11 && n > 0xffffffff)))
+    throw new RangeError("Expected unsigned safe allocation counts, other limits unsigned 32-bit and depth <= 128");
+  if (memoryBytes > 0xffffffff || temporaryBytes > 0xffffffff) {
+    values.push(Math.floor(memoryBytes / 2**32), Math.floor(temporaryBytes / 2**32));
+    values[3] %= 2**32;
+    values[11] %= 2**32;
+  }
   return values;
 }
 
