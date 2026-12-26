@@ -326,8 +326,46 @@
                          :column (if newline 1 (+ s.column 1))})))
                   {:i 0 :line 1 :cr false :column 1} xs)]
     (JsonError r.line r.column reason)))
+; Feed the reader one lexeme at a time so its calls never carry the
+; entire document. A second step catches trailing junk in a bare atom
+; (for example truex). Error positions remain relative to the document.
+(type Stream {:reader Reader :start Int :raw String :quoted Bool :escaped Bool})
+(signature feed (-> Reader Int String Reader))
+(define feed [reader start raw]
+  (let [xs (text-chars raw) local (assoc reader :result (assoc reader.result :next 0))
+        step (read-step xs local) at step.result
+        end (if (< at.next (count xs)) (read-step xs step) step)
+        r end.result]
+    (assoc end :result (assoc r :next (+ start r.next)))))
+(signature idle (-> Reader Int Stream))
+(define idle [reader pos] {:reader reader :start pos :raw "" :quoted false :escaped false})
+(signature flush (-> Stream Stream))
+(define flush [s]
+  (if (= s.raw "") s
+    (let [reader (feed s.reader s.start s.raw) r reader.result]
+      (idle reader r.next))))
+(signature stream-step (-> Stream String Stream))
+(define stream-step [s c]
+  (let [reader s.reader r reader.result]
+    (cond
+      (not (= r.error "")) s
+      s.quoted
+        (let [more (assoc s :raw (str s.raw c))]
+          (cond s.escaped (assoc more :escaped false)
+                (= c "\\") (assoc more :escaped true)
+                (= c "\"") (flush more)
+                :else more))
+      (cond (= c "[") true (= c "]") true (= c "{") true (= c "}") true
+            (= c ":") true (= c ",") true (= c "\"") true :else (whitespace c))
+        (let [ready (flush s) prev ready.reader result prev.result i ready.start]
+          (cond (not (= result.error "")) ready
+                (whitespace c) (assoc ready :start (+ i 1))
+                (= c "\"") (assoc (assoc ready :raw c) :quoted true)
+                :else (idle (feed prev i c) (+ i 1))))
+      :else (assoc s :raw (str s.raw c)))))
 (define json-parse [text]
   (let [xs (text-chars text)
-        state (reduce (fn [s unused] (read-step xs s)) (waiting (Top) "value" 0) xs)
-        final (read-step xs state) r final.result]
+        state (flush (reduce stream-step (idle (waiting (Top) "value" 0) 0) xs))
+        reader state.reader result reader.result
+        final (if (= result.error "") (feed reader state.start "") reader) r final.result]
     (if (= r.error "") (JsonOk r.value) (located-error xs r.next r.error))))

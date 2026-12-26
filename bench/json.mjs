@@ -38,8 +38,12 @@ for(const value of corpus){
   cases.set(row[1],[row[1],row[1],row[2]]);
 }
 cases.set(' \r\n"\\uD83D\\uDE42\\/\\u00e9" ',Array(3).fill('"🙂/é"'));
+const many=Array.from({length:32},(_,index)=>({index,word:`word-${index}`}));
+const pretty=JSON.stringify(many,null,2);
+cases.set(pretty,[JSON.stringify(many),JSON.stringify(many),pretty]);
 const errors=[
   ["[1,\r\n ]",2,2],['{"🙂":1 "x":2}',1,8],['"\\uD800"',1,8],
+  ["[truex]",1,6],["  1false",1,4],['{"k": "abc',1,11],["[  \n",2,1],
   ['"\n"',1,2],['{"a":1,"a":0}',1,8],["1e+",1,4],["false\nx",2,1],["",1,1]
 ];
 const inputs=[...cases.keys(),...errors.map(([s])=>s)];
@@ -70,7 +74,8 @@ try{
           (JsonError l c reason) [(str "" l) (str "" c) reason]))`}]});
   const reference=inputs.map((text,i)=>{
     try{
-      const row=session.call("observe",[text]);
+      const row=session.call("observe",[text],text===pretty?
+        {memoryBytes:384<<20,temporaryBytes:384<<20,steps:4000000}:{});
       if(cases.has(text)) assert.deepEqual(row,cases.get(text),text);
       else{
         assert.deepEqual(row.slice(0,2),errors[i-cases.size].slice(1).map(String),text);
@@ -85,7 +90,8 @@ try{
   const parts=Array(100).fill("x");
   assert.throws(()=>session.call("glue",[parts],{steps:20}),/execution step budget exhausted/);
   assert.equal(session.call("glue",[parts],{steps:500}),parts.join(""));
-  const core=JSON.parse(execFileSync("./forma",["emit-core",path],{maxBuffer:16<<20}));
+  const core=JSON.parse(execFileSync("./forma",["emit-core",path],{
+    maxBuffer:16<<20,env:{...process.env,FORMA_OUTPUT_BYTES:"16777216"}}));
   const file=resolve(ts,"json.ts");
   writeFileSync(file,await moduleText(core));
   check([file]);

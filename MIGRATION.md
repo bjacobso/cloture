@@ -29,6 +29,27 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · DATA-1c. The old string and number scanners folded over
+the whole input for every token. `9b09c92` exhausted 384 MiB parsing
+1,518 bytes of indented JSON with 32 short records. Ending those folds
+early still passed the entire vector through reader calls and exhausted
+the same budget. The parser now feeds one lexeme at a time, retaining
+document offsets for errors. `node bench/json.mjs` exercises the records,
+trailing junk, unfinished strings and whitespace at EOF. Large arrays
+and long tokens can still exhaust memory: 48 records failed at 384 MiB
+in the initial streaming experiment. The JSON bench and both backend verifiers
+allow 16 MiB for checked-core export; the CLI default is unchanged.
+The three targets agreed on 60 inputs × three printers and 12 errors.
+`node backends/effect/verify.mjs` passed 45 goldens. A separate Wasm
+comparison of 496 single-character edits against `9b09c92` agreed on
+values, error reasons and positions.
+The public gate passed through three-way agreement, including 128
+Blood tests, 237 fixtures per runtime, 10,000 generated programs and
+83,525 Blood library observations. The extended run hit the ten-minute
+limit at the standalone expense journeys. Repeating the remaining
+stages from that point also timed out there. `node examples/expenses/run.mjs`
+passed all 20 journeys without standalone compilation.
+
 2026-12-25 · Blood library record labels use raw identifiers. A checked
 record with a `:requires` field previously emitted a reserved word in
 the generated struct. `node bench/blood-library.mjs --parity` now

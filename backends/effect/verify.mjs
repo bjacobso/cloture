@@ -51,7 +51,8 @@ export function check(files){
 if(import.meta.main){
 const dir=mkdtempSync("build/effect-"), file=`${dir}/input.lisp`, outputs=new Map();
 const run=(cmd,path)=>execFileSync("./forma",[cmd,path],{encoding:"utf8"}).trimEnd();
-const core=path=>JSON.parse(run("emit-core",path));
+const core=path=>JSON.parse(execFileSync("./forma",["emit-core",path],{
+  maxBuffer:16<<20,env:{...process.env,FORMA_OUTPUT_BYTES:"16777216"}}));
 async function golden(id,path,expected){
   const code=await moduleText(core(path));
   const value=run("run",path);

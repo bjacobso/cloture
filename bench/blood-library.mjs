@@ -29,7 +29,8 @@ async function lendingOracle(){
   }finally{session.dispose();}
 }
 function core(path){
-  return JSON.parse(execFileSync("./forma",["emit-core",path],{encoding:"utf8",maxBuffer:16<<20}));
+  return JSON.parse(execFileSync("./forma",["emit-core",path],{
+    encoding:"utf8",maxBuffer:16<<20,env:{...process.env,FORMA_OUTPUT_BYTES:"16777216"}}));
 }
 
 // Reuse the checked operands of the text assertions so the public calls

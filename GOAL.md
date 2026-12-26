@@ -118,7 +118,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] DATA-1b follow-up. `node bench/json.mjs` matched 28,820 scalars against `JSON.stringify` on Wasm, Blood and Effect with `text-concat`. Five new D2 fixtures passed on native, Wasm and Python.
   - [x] DATA-1b wide objects. `node bench/json.mjs` matched 261 entries including duplicate keys on Wasm, Blood and Effect.
   - [x] DATA-1b.3. [Located parser](examples/json-parse.lisp) passed 19 interpreter checks, Blood host tests and strict Effect comparisons including 360 numeric forms.
-  - [x] DATA-1c. `node bench/json.mjs`: 59 distinct inputs × 3 printers, 8 located errors. Re-reading 16-level indented output exceeds the default memory budget.
+  - [x] DATA-1c. `node bench/json.mjs`: 60 distinct inputs × 3 printers, 12 located errors. Token-local scanning covers 32 indented records within 384 MiB.
 
 - [x] **DATA-2. Digests. Finding.** [Keep the UTF-8 `sha256` primitive](findings/0015-digests.md). The library schedule exceeded budgets at 1 KiB, 1 MiB and 16 MiB. Five successful digest fixtures matched on both targets.
 
@@ -320,7 +320,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 124 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 98/142 programs matched on both targets | JSON: 177 printer outputs and eight errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
+| Two targets | Source-free evaluation matched 124 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 98/142 programs matched on both targets | JSON: 180 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
