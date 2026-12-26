@@ -139,6 +139,12 @@ returns `None`. Otherwise the result is `Some` of the 64 lowercase
 hexadecimal digits, including for the empty vector. For example,
 `(sha256-bytes [97 98 99])` equals `(Some (sha256 "abc"))`.
 
+`crc32 : (-> (Vector Int) (Optional Int))` returns `Some` of the
+unsigned CRC-32/ISO-HDLC checksum in vector order (reflected
+polynomial 0xedb88320, initial and final XOR values 0xffffffff).
+The empty vector gives zero and ASCII `123456789` gives 3421780262.
+Any element outside 0 through 255 returns `None`.
+
 `inflate-raw : (-> Int (Vector Int) (Optional (Vector Int)))` decodes
 the first complete raw DEFLATE stream (RFC 1951, 32 KiB window, no
 preset dictionary). The first argument bounds the number of output

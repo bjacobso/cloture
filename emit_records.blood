@@ -387,16 +387,23 @@ priv fn collection_runtime(library: bool) -> str {
         }
         present(.Vector(out))
     }
-    priv fn byte_digest(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
-        let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: sha256-bytes expects a vector" } }
+    priv fn byte_digest(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item, checksum: bool) -> Item fails { Problem } {
+        let key = if checksum { "crc32" } else { "sha256-bytes" }
+        let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: $$key expects a vector" } }
+        let crc: u32 = 0
         let hash = std.crypto.Sha256.new()
         let byte: Vec<u8> = [0]
         for part in items {
             visit(mut budget, cancel, at)?
-            let .Int(n) = part else { fail Problem { message: "$$at: sha256-bytes expects integers" } }
+            let .Int(n) = part else { fail Problem { message: "$$at: $$key expects integers" } }
             if n < 0 || n > 255 { return absent() }
             byte[0] = n.to_u8()
-            hash.update(byte[0..1])
+            if checksum { crc = std.hash.crc32_from(crc, byte[0..1]) }
+            else { hash.update(byte[0..1]) }
+        }
+        if checksum {
+            reserve(mut budget, at, 32)?
+            return present(.Int(crc.to_i64()))
         }
         reserve(mut budget, at, 96)?
         present(.Text(std.enc.hex_str(hash.finish())))

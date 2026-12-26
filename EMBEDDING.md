@@ -126,7 +126,7 @@ console.log(check("(+ 40 2)")); // Int
 console.log(check.linearMemoryBytes, check.physicalMemoryBytes); // current capacity, ceiling
 ```
 
-Each `load` creates private linear memory, even when sharing a compiled module. `physicalMemoryBytes` defaults to 128 MiB, rounds down to 64 KiB pages and cannot change per call. The module requires 17 pages plus room for a 64 KiB output buffer. Start with at least 2 MiB for small scripts. The maximum is 4 GiB. These limits cover Wasm linear memory; JavaScript source encoding, results and engine overhead are separate.
+Each `load` creates private linear memory, even when sharing a compiled module. `physicalMemoryBytes` defaults to 128 MiB, rounds down to 64 KiB pages and cannot change per call. The module requires 18 pages plus room for a 64 KiB output buffer. Start with at least 2 MiB for small scripts. The maximum is 4 GiB. These limits cover Wasm linear memory; JavaScript source encoding, results and engine overhead are separate.
 
 If growth fails, the adapter clears the arena and reinstantiates the module before throwing `Physical memory limit exhausted`. Retry a smaller program on the same function. Memory capacity can stay high after recovery. Per-call logical budgets still apply independently.
 

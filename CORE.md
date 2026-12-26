@@ -297,6 +297,7 @@ Run `node bench/core-inventory.mjs` to check both lists.
 | `sha256` | String → String | Lowercase hexadecimal SHA-256 of UTF-8 bytes |
 | `sha256-bytes` | Vector Int → Optional String | SHA-256 of octets in order; None for an out-of-range element |
 | `inflate-raw` | Int, Vector Int → Optional (Vector Int) | Bounded first RFC 1951 stream; None on failure |
+| `crc32` | Vector Int → Optional Int | Unsigned CRC-32/ISO-HDLC of octets, None on invalid input |
 | `canonical-number?` | String → Bool | Finite binary64 shortest decimal in ECMAScript notation |
 | `sqrt` | (Float) → Float | extension |
 | `nullable-or` | (Nullable a,a) → a | T3 |

@@ -29,6 +29,20 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · DATA-2. `crc32` shares byte validation and step charges
+with `sha256-bytes`. `node bench/crc32.mjs` compares five lengths with
+Node, checks step exhaustion and reproduces the 1 KiB library memory
+limit. `node scripts/gate.mjs` passed 128 Blood tests and 257 fixtures
+per runtime; `node bench/independent.mjs` passed 257 relocated cases.
+The linker minimum for the stateless modules grew from 17 to 18 pages.
+`node bench/budgets.mjs` passed the Wasm limits, exhaustion and recovery
+checks, then found a pre-existing CLI location mismatch: replacement
+errors use `repl` since the incremental revision change in `8efb7ba`,
+while the budget test requires the submitted cell's `repl-2` path.
+`node bench/standalone.mjs` passed. `node bench/targets.mjs --programs-only`
+matched all four executable CRC fixtures on both targets and caught
+both mutations. Generated CRC code requires Node's `node:zlib` CRC API.
+
 2026-12-25 · DATA-2. `inflate-raw` uses Blood's bounded raw DEFLATE
 decoder, Python zlib and Node zlib. `node bench/inflate.mjs` reproduced
 the overlapping-copy library limit at 1,024 bytes and matched 8 KiB

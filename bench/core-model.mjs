@@ -1,6 +1,6 @@
 import {coreGraph} from "./core-graph.mjs";
 import {createHash} from "node:crypto";
-import {inflateRawSync} from "node:zlib";
+import {crc32,inflateRawSync} from "node:zlib";
 // Executable judgments for CORE.md. Arrays are compound syntax; a leading
 // internal symbol distinguishes vector and record literals from calls.
 const V = Symbol("vector"), R = Symbol("record");
@@ -146,6 +146,7 @@ function primitives() {
   add("sha256",arrow("String","String"));
   add("sha256-bytes",arrow(vector("Int"),["Optional","String"]));
   add("inflate-raw",arrow("Int",vector("Int"),["Optional",vector("Int")]));
+  add("crc32",arrow(vector("Int"),["Optional","Int"]));
   add("canonical-number?",arrow("String","Bool"));
   add("nullable-or",arrow(["Nullable",a],a,a));
   add("Some",arrow(a,["Optional",a]));
@@ -377,6 +378,8 @@ function primitive(name,[x,y,z]) {
     case "text-chars": return Array.from(x);
     case "text-concat": return x.join("");
     case "sha256": return createHash("sha256").update(x,"utf8").digest("hex");
+    case "crc32": return x.some(n=>n<0n||n>255n)?{tag:"None",values:[]}:
+      {tag:"Some",values:[BigInt(crc32(Uint8Array.from(x,Number)))]};
     case "inflate-raw": {
       const none={tag:"None",values:[]};
       if(x<0n||x>1048576n||y.length>1048576||y.some(n=>n<0n||n>255n))return none;

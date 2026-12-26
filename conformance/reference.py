@@ -381,6 +381,7 @@ def primitives():
                   "sha256": arrow("String", "String"),
                   "sha256-bytes": arrow(vector("Int"), ("Optional", "String")),
                   "inflate-raw": arrow("Int", vector("Int"), ("Optional", vector("Int"))),
+                  "crc32": arrow(vector("Int"), ("Optional", "Int")),
                   "canonical-number?": arrow("String", "Bool"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
@@ -1018,9 +1019,11 @@ def apply(f, args, site):
         if not decoder.eof or len(decoded) > limit:
             return Tagged("None", [])
         return Tagged("Some", [list(decoded)])
-    if f == "sha256-bytes":
+    if f in ("sha256-bytes", "crc32"):
         if any(n < 0 or n > 255 for n in args[0]):
             return Tagged("None", [])
+        if f == "crc32":
+            return Tagged("Some", [zlib.crc32(bytes(args[0]))])
         return Tagged("Some", [hashlib.sha256(bytes(args[0])).hexdigest()])
     if f == "scalar-code":
         return ord(args[0]) if len(args[0]) == 1 else -1

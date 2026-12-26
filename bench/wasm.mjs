@@ -1,11 +1,11 @@
 const pageSize = 65536;
-const initial = 17; // linker minimum verified in scripts/bounded-wasm.mjs
+const initial = 18; // linker minimum verified in scripts/bounded-wasm.mjs
 const exhausted = Symbol("Wasm growth denied");
 
 export async function load(bytes, operation = "eval", {physicalMemoryBytes = 128 * 1024 * 1024} = {}) {
   if (!Number.isSafeInteger(physicalMemoryBytes) || physicalMemoryBytes < initial * pageSize ||
       physicalMemoryBytes > 2 ** 32)
-    throw new RangeError("physicalMemoryBytes must be an integer from 17 Wasm pages to 4 GiB");
+    throw new RangeError(`physicalMemoryBytes must be an integer from ${initial} Wasm pages to 4 GiB`);
   const module = bytes instanceof WebAssembly.Module ? bytes : await WebAssembly.compile(bytes);
   const imports = WebAssembly.Module.imports(module);
   if (!imports.some(x => x.module === "env" && x.name === "memory" && x.kind === "memory") ||

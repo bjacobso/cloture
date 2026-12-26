@@ -10,10 +10,10 @@ export function boundMemory(input, output, {stateless = false} = {}) {
   });
   if (stateless) {
     // Fail at build time if the linker's minimum changes under the adapter.
-    const memory = /^ \(memory \$0 17\)$/m;
-    assert.match(wat, memory);
+    const memory = /^ \(memory \$0 18\)$/m;
+    assert.ok(memory.test(wat),`unexpected linker minimum: ${wat.match(/^ \(memory .*$/m)?.[0]}`);
     wat = wat.replace(memory, "").replace(/^ \(global /m,
-      ' (import "env" "memory" (memory $0 17))\n (global ');
+      ' (import "env" "memory" (memory $0 18))\n (global ');
   }
   // Only match instruction lines, never bytes inside a data segment.
   const grow = /^( *)\(memory\.grow\b/gm;

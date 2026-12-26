@@ -61,7 +61,7 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
     // reads, updates and calls through closures on the shared representation.
     if budget.versions.len() > 0 && args.len() > 0 {
         if f is .Primitive(_, p) && (p is .MapEach || p is .Filter ||
-            p is .Reduce || p is .Reverse || p is .Concat || p is .TextConcat || p is .ByteDigest || p is .InflateRaw) {
+            p is .Reduce || p is .Reverse || p is .Concat || p is .TextConcat || p is .ByteDigest || p is .InflateRaw || p is .Crc32) {
             let last = args.len() - 1
             if args[last] is .Snapshot(_) || (p is .Concat && args[0] is .Snapshot(_)) {
                 let flat = args.clone()
@@ -163,16 +163,22 @@ pub fn apply(nodes: Vec<forma.Node>, globals: Map<str, forma.Binding>, at: str, 
         }
         return .Tagged(forma.Tagged { key: "Some", values: [.Vector(out)] })
     }
-    if op is .ByteDigest {
-        let .Vector(items) = args[0] else { fail forma.problem_at(at, "sha256-bytes expects a vector", .General) }
+    if op is .ByteDigest || op is .Crc32 {
+        let .Vector(items) = args[0] else { fail forma.problem_at(at, "$key expects a vector", .General) }
+        let crc: u32 = 0
         let hash = std.crypto.Sha256.new()
         let byte: Vec<u8> = [0]
         for item in items {
             forma.charge(mut budget, cancel, at)?
-            let .Int(n) = item else { fail forma.problem_at(at, "sha256-bytes expects integers", .General) }
+            let .Int(n) = item else { fail forma.problem_at(at, "$key expects integers", .General) }
             if n < 0 || n > 255 { return .Tagged(forma.Tagged { key: "None", values: [] }) }
             byte[0] = n.to_u8()
-            hash.update(byte[0..1])
+            if op is .Crc32 { crc = std.hash.crc32_from(crc, byte[0..1]) }
+            else { hash.update(byte[0..1]) }
+        }
+        if op is .Crc32 {
+            forma.reserve(mut budget, 32, at)?
+            return .Tagged(forma.Tagged { key: "Some", values: [.Int(crc.to_i64())] })
         }
         forma.reserve(mut budget, 96, at)?
         return .Tagged(forma.Tagged { key: "Some", values: [.Text(std.enc.hex_str(hash.finish()))] })

@@ -16,7 +16,8 @@ async function physicalLimits(file, bytes) {
   for (const physicalMemoryBytes of [0, MiB, 2*MiB+0.5, 2**32+1, NaN, "2"]) {
     await assert.rejects(load(module, "eval", {physicalMemoryBytes}), RangeError);
   }
-  await assert.rejects(load(module, "eval", {physicalMemoryBytes:17*65536}), /too small for output buffer/);
+  await assert.rejects(load(module, "eval", {physicalMemoryBytes:17*65536}), /18 Wasm pages/);
+  await assert.rejects(load(module, "eval", {physicalMemoryBytes:18*65536}), /too small for output buffer/);
   assert.equal((await load(module)).physicalMemoryBytes, 128*MiB);
   for (const mode of file === "forma" ? ["eval"] : ["eval", "check", "run"]) {
     const small = await load(module, mode, {physicalMemoryBytes:2*MiB+65535});
