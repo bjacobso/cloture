@@ -378,6 +378,7 @@ def primitives():
                   "text-concat": arrow(vector("String"), "String"),
                   "scalar-code": arrow("String", "Int"), "scalar-text": arrow("Int", "String"),
                   "sha256": arrow("String", "String"),
+                  "sha256-bytes": arrow(vector("Int"), ("Optional", "String")),
                   "canonical-number?": arrow("String", "Bool"),
                   "syntax-kind": arrow("Tree", "String"), "syntax-token": arrow("Tree", "String"),
                   "syntax-children": arrow("Tree", vector("Tree")),
@@ -1003,6 +1004,10 @@ def apply(f, args, site):
         return s == format(shortest, "e")
     if f == "sha256":
         return hashlib.sha256(args[0].encode("utf-8")).hexdigest()
+    if f == "sha256-bytes":
+        if any(n < 0 or n > 255 for n in args[0]):
+            return Tagged("None", [])
+        return Tagged("Some", [hashlib.sha256(bytes(args[0])).hexdigest()])
     if f == "scalar-code":
         return ord(args[0]) if len(args[0]) == 1 else -1
     if f == "scalar-text":

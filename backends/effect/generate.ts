@@ -219,6 +219,7 @@ export function generate(doc:Document,library=false):string{
       case "text-chars":return `Array.from(${x})`;
       case "text-concat":return `(${x}).join("")`;
       case "sha256":helpers.add("sha256");return `sha256(${x})`;
+      case "sha256-bytes":helpers.add("sha256-bytes");return `sha256Bytes(${x})`;
       case "canonical-number?":helpers.add(key);return `canonicalNumber(${x})`;
       case "scalar-code":case "scalar-text":
         helpers.add(key);
@@ -254,6 +255,7 @@ export function generate(doc:Document,library=false):string{
         if(n.text==="text-concat") return '((parts: ReadonlyArray<string>) => parts.join(""))';
         if(n.text==="concat") return "(<T>(left: ReadonlyArray<T>, right: ReadonlyArray<T>) => [...left, ...right])";
         if(n.text==="sha256"){helpers.add("sha256");return "sha256";}
+        if(n.text==="sha256-bytes"){helpers.add("sha256-bytes");return "sha256Bytes";}
         if(n.text==="canonical-number?"){helpers.add(n.text);return "canonicalNumber";}
         if(n.text==="scalar-code"||n.text==="scalar-text"){
           helpers.add(n.text);
@@ -374,9 +376,14 @@ export function generate(doc:Document,library=false):string{
   if(helpers.has("canonical-number?")) declarations.push(`function canonicalNumber(s: string): boolean {
     return s.length <= 25 && Number.isFinite(Number(s)) && String(Number(s)) === s;
   }`);
-  if(helpers.has("sha256")) declarations.unshift(`import { createHash } from "node:crypto";
-    function sha256(text: string): string {
+  if(helpers.has("sha256")||helpers.has("sha256-bytes"))
+    declarations.unshift(`import { createHash } from "node:crypto";`);
+  if(helpers.has("sha256")) declarations.push(`function sha256(text: string): string {
       return createHash("sha256").update(text, "utf8").digest("hex");
+    }`);
+  if(helpers.has("sha256-bytes")) declarations.push(`function sha256Bytes(bytes: ReadonlyArray<bigint>): Option.Option<string> {
+      if (bytes.some(n => n < 0n || n > 255n)) return Option.none();
+      return Option.some(createHash("sha256").update(Uint8Array.from(bytes, Number)).digest("hex"));
     }`);
   const body=[...declarations,...code,""].join("\n");
   const imports=["Context","Effect","Equal","Exit","Option","Schema"].filter(k=>body.includes(`${k}.`));

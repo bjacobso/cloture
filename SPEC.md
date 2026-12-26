@@ -132,6 +132,13 @@ UTF-8 bytes of the input without normalization, byte-order mark insertion
 or a trailing terminator. The result is exactly 64 lowercase hexadecimal
 characters, including leading zeroes.
 
+`sha256-bytes : (-> (Vector Int) (Optional String))` computes the same
+digest over the octets in vector order, without text encoding. Each
+integer must be in 0 through 255 inclusive. An out-of-range element
+returns `None`. Otherwise the result is `Some` of the 64 lowercase
+hexadecimal digits, including for the empty vector. For example,
+`(sha256-bytes [97 98 99])` equals `(Some (sha256 "abc"))`.
+
 ## 4. Types and declarations
 
 ### T1 · Inference and function types

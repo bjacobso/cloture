@@ -2,10 +2,26 @@ import {spawnSync} from "node:child_process";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {createSession} from "../wasm/session.mjs";
 
 const dir=mkdtempSync("build/digest-");
 const prefix=readFileSync("bench/digest-prefix.lisp","utf8");
 try{
+  if(!process.argv.includes("--prefix")){
+    const session=await createSession(readFileSync("build/forma-session-v1.wasm"));
+    try{
+      session.project({format:"forma-source/v1",entry:"/main.lisp",preludes:[],files:[{
+        path:"/main.lisp",source:`(define digest [bytes]
+          (match (sha256-bytes bytes) None "" (Some s) s))`}]});
+      for(const size of [0,1,55,56,63,64,65,256,4097]){
+        const bytes=Array.from({length:size},(_,i)=>i%256);
+        assert.equal(session.call("digest",[bytes]),createHash("sha256").update(Uint8Array.from(bytes)).digest("hex"));
+      }
+      assert.equal(session.call("digest",[[255,-1]]),"");
+      assert.throws(()=>session.call("digest",[Array(256).fill(0)],{steps:100}),/step budget exhausted/);
+      console.log("byte digests: nine lengths, invalid octet and step limit passed");
+    }finally{session.dispose();}
+  }
   for(const size of [64,1024,1<<20,16<<20]){
     const input="a".repeat(size);
     for(const mode of process.argv.includes("--prefix")?["schedule"]:["schedule","sha256"]){

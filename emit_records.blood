@@ -365,6 +365,20 @@ priv fn collection_runtime(library: bool) -> str {
         }
         .Text(std.enc.hex_str(hash.finish()))
     }
+    priv fn byte_digest(mut budget: Budget, cancel: Atomic<bool>, at: str, item: Item) -> Item fails { Problem } {
+        let .Vector(items) = materialize(budget.versions, item) else { fail Problem { message: "$$at: sha256-bytes expects a vector" } }
+        let hash = std.crypto.Sha256.new()
+        let byte: Vec<u8> = [0]
+        for part in items {
+            visit(mut budget, cancel, at)?
+            let .Int(n) = part else { fail Problem { message: "$$at: sha256-bytes expects integers" } }
+            if n < 0 || n > 255 { return absent() }
+            byte[0] = n.to_u8()
+            hash.update(byte[0..1])
+        }
+        reserve(mut budget, at, 96)?
+        present(.Text(std.enc.hex_str(hash.finish())))
+    }
     priv fn scalar_code(at: str, item: Item) -> Item fails { Problem } {
         let .Text(s) = item else { fail Problem { message: "$$at: scalar-code expects a string" } }
         if s.is_empty() || s.len() > 4 { return .Int(-1) }

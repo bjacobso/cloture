@@ -31,8 +31,18 @@ startup, reading, checking and evaluation. The prefix is an incomplete
 implementation; failure times do not measure full hashing throughput.
 Native bit operators could reduce schedule cost but would leave the
 large-input scalar vector and its budget charges. No new bit operators
-were added. The primitive accepts text only. Generated TypeScript using
+were added. `sha256` accepts text only. Generated TypeScript using
 it requires `node:crypto`.
+
+**2026-12-25 · Binary inputs.** UTF-8 cannot represent every byte
+sequence. For example, scalar 255 encodes as `c3 bf`, while a binary
+file can contain `ff` alone. The schedule cost above applies equally
+to binary input. `sha256-bytes` accepts a vector of integers, checks
+each octet before conversion and returns `None` on invalid input.
+The interpreter and emitted Blood visit each integer under the step
+budget. `node bench/digest-cost.mjs` compares lengths around the
+padding and block boundaries against Node and exercises all octets.
+Materializing vectors still limits the size of binary inputs.
 
 **Related work and reproduction.** [FIPS 180-4](https://doi.org/10.6028/NIST.FIPS.180-4),
 §6.2, specifies the schedule and digest. Run `node scripts/gate.mjs`,

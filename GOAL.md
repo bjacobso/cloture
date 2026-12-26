@@ -121,6 +121,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] DATA-1c. `node bench/json.mjs`: 60 distinct inputs × 3 printers, 12 located errors. Token-local scanning covers 32 indented records within 384 MiB.
 
 - [x] **DATA-2. Digests. Finding.** [Keep the UTF-8 `sha256` primitive](findings/0015-digests.md). The library schedule exceeded budgets at 1 KiB, 1 MiB and 16 MiB. Five successful digest fixtures matched on both targets.
+  - [x] DATA-2 follow-up. `sha256-bytes` digests arbitrary byte vectors, including invalid UTF-8. `node bench/digest-cost.mjs` matched nine lengths; six new D2 fixtures passed.
 
 - [x] **DATA-3. Canonical binary64 text.** `node bench/decimal.mjs` matched 9,679 spellings against ECMAScript. Five successful D2 fixtures matched on both targets; two located type errors passed on native, Wasm and Python.
 
@@ -164,6 +165,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 | APP-2, APP-7 | Inspect a submitted string | `text-chars` | 36 | 0 | `first`, `nth` and `count` reject strings; `str` only concatenates. Added lines include the standalone runtime. |
 | DATA-1 | Decode `\u` escapes and compare arbitrary Unicode keys | `scalar-code`, `scalar-text` | 37 | 0 | Splitting, testing equality and joining cannot construct an unseen scalar. A lookup table would need 1,112,064 scalar entries, exceeding the default step budget just to traverse. |
 | DATA-2 | Digest packaged UTF-8 data | `sha256` | 34 | 0 | `node bench/digest-cost.mjs --prefix`: 1 KiB exceeds the step budget in the message schedule alone, 1 MiB while splitting input, 16 MiB exceeds memory. |
+| DATA-2 | Digest binary files | `sha256-bytes` | 31 net | 0 | A lone `ff` octet cannot be encoded as UTF-8. The same library message schedule still exceeds the step budget for 1 KiB. |
 | APP-2, APP-4, APP-7 | Search, split and parse text | `preludes/text.lisp` | 0 | 105 | Twelve operations; [contracts and budget measurements](findings/0011-text.md). |
 | APP-2 | Lowercase multilingual text without a locale | `preludes/unicode.lisp` | 0 | 34 + 439 generated | Unicode 16 mappings and case context in 128-scalar pages. |
 | DATA-3 | Recognize canonical binary64 text | `canonical-number?` | 76 | 0 | `parse-int` accepts `9007199254740993` even though binary64 rounds it, and rejects `5e-324`. `text-chars` can check decimal syntax but the core provides no conversion from text to Float. The exact denominator of the smallest subnormal is 2^1074, beyond checked Int. |
@@ -262,6 +264,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-25 (DATA-1b, text-concat) | 14,467 | 1,385 | 21 | 30 |
 | 2026-12-25 (DATA-1b, wide objects) | 14,467 | 1,411 | 21 | 30 |
 | 2026-12-25 (BACK-2, raw record labels) | 14,467 | 1,411 | 21 | 30 |
+| 2026-12-25 (DATA-2, byte vectors) | 14,498 | 1,449 | 21 | 31 |
 
 - [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
@@ -320,7 +323,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Two targets | Source-free evaluation matched 124 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 98/142 programs matched on both targets | JSON: 180 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
+| Two targets | Source-free evaluation matched 131 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 105/149 programs matched on both targets | JSON: 180 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |

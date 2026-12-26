@@ -29,6 +29,19 @@ Build an interactive application entirely in Forma on a reusable native host. In
 
 ## Implementation log
 
+2026-12-25 · DATA-2. `sha256-bytes` hashes integer vectors without
+UTF-8 conversion. The new D2 fixtures cover an empty vector, a snapshot
+ending in `ff`, first-class use, both range boundaries and two static
+type failures. `node scripts/gate.mjs` passed 128 Blood tests and 243
+fixtures per runtime; `node bench/independent.mjs` matched all 243 after
+relocation. `node bench/digest-cost.mjs` matched nine lengths from 0
+through 4,097 bytes with Node, rejected a negative byte and interrupted
+the operation on step exhaustion. Integer vectors cost more space than
+packed bytes. See [0015](findings/0015-digests.md).
+`node bench/standalone.mjs` passed, including calls via a local
+binding. `node bench/targets.mjs --programs-only` matched 105 of 149
+programs on both targets, including all four valid byte digest programs.
+
 2026-12-25 · DATA-1c. The old string and number scanners folded over
 the whole input for every token. `9b09c92` exhausted 384 MiB parsing
 1,518 bytes of indented JSON with 32 short records. Ending those folds
