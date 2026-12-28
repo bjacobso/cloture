@@ -84,6 +84,7 @@ if (full) {
   stage("review desk model",node,"examples/expenses/review.mjs");
   stage("live policy",node,"examples/expenses/edit-rule.mjs");
   stage("lending", node, "bench/lending.mjs");
+  stage("independent lending",node,"bench/lending-independent.mjs");
   stage("finite expense comparisons",node,"examples/expenses/explore.mjs");
   stage("Blood libraries",node,"bench/blood-library.mjs","--parity");
   stage("Effect TypeScript",node,"backends/effect/verify.mjs");

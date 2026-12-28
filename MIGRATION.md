@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-5 · Lending comparison
+
+`node bench/lending-independent.mjs` compared an isolated Python policy
+with native and Wasm. All three journeys and 42 accounts under three
+rules agreed. Extending the equipment term by a day changed three due
+dates. The sample covers counts 0–6 and days 0, 1 and 100.
+
 ## 2026-12-28 · HOST-4 · Generated origins
 
 Generated nodes copy coordinates from source IDs. Expansion frames

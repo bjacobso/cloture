@@ -366,7 +366,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **HOST-2c. Compiled data contracts.** [Nullable contracts](bench/linked-data.mjs) passed 18 HTTP/RPC/MCP cases. Escaping local failure payloads must also be host data.
 - [x] **HOST-3.** [SQLite contacts](HOSTS.md#sqlite-contacts-executable) packages the Wasm session into one Node 24 executable script. Verified grants, create, pair rollback, restart, read-back and two migration versions.
 - [x] **HOST-4.** [Structured origins](CORE-FORMAT.md#origin-representation) pass source IDs through generation and store typed macro locations. The wire format still renders strings.
-- [ ] **HOST-5.** Independent implementation comparison for the lending rules and journeys.
+- [x] **HOST-5.** [Independent Python policy](bench/lending-reference.py) matched native and Wasm on 126 decisions and three journeys.
 - [ ] **HOST-6.** Stretch: Forma-controlled layout and styling, desktop interaction and resource lifetime verification.
 
 ### WRITE · Making it legible
@@ -407,7 +407,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [dictionary elaboration](findings/0028-dictionaries.md), [six explicit absence cases](findings/0026-optional.md), [seven derived forms](findings/0027-forms.md) and [eight scope probes](findings/0021-hygiene.md) | Multi-method dictionary translation, polymorphic row signatures and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
-| Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
+| Library lending | [126 independent comparisons](bench/lending-independent.mjs), 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Bounded grid, two collections |
 | App delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [18 nullable cases](bench/linked-data.mjs); [OpenAPI grouping in Forma](findings/0030-response-groups.md); [host data](conformance/host-data.mjs), [replay](conformance/authority.mjs), [MCP cancellation](bench/mcp-cancel.py) and [SQLite restart](bench/contacts.mjs) | SQLite requires Node 24. Native database integration, concurrent workers and deployment checks remain open. |
 
 ## Completed
@@ -527,6 +527,7 @@ node bench/aot-domain.mjs
 node experiments/web/verify.mjs
 node experiments/web/snapshots.mjs
 node bench/lending.mjs
+node bench/lending-independent.mjs
 node examples/expenses/run.mjs
 node examples/expenses/review.mjs
 node examples/expenses/edit-rule.mjs
