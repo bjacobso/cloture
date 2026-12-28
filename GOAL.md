@@ -325,6 +325,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-28 (MIN-4, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-5, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-6, derived explicitly) | 14,707 | 1,594 | 21 | 33 |
+| 2026-12-28 (MIN-7, experimental elaboration) | 14,707 | 1,594 | 21 | 33 |
 
 - [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
   - [x] **MIN-2a. Stateless Wasm checking.** Guard descending linear stack frames. The 40-pair `do!` reports the physical stack limit in checked modes and a following call succeeds.
@@ -332,7 +333,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **MIN-4. `effect` and `await`.** [L5 transformation](findings/0025-direct.md) matched nine examples. The stock spelling lowers before macro expansion and rebuilt calls lose the authored operation site.
 - [x] **MIN-5. `Optional` and `Nullable`.** [Explicit tagged values](findings/0026-optional.md) matched six consumers. Retain contextual conversion for T3 and use explicit constructors when erasure agreement matters.
 - [x] **MIN-6. `form` and `macro` typed slots.** [Derived declaration](findings/0027-forms.md) passed seven reauthored cases. The extra expansion frame precludes transparent replacement.
-- [ ] **MIN-7. Typeclasses as elaboration.** Elaborate T5–T6 dispatch to explicit dictionaries in the core. Compare with the current dispatch on the outer constructor: what programs does each accept, and what does each cost?
+- [x] **MIN-7. Typeclasses as elaboration.** [Explicit dictionaries](findings/0028-dictionaries.md) matched all six accepted T5–T6 fixtures. Five failed before translation. Manual dictionary choice can distinguish two vector instances.
 - [ ] **MIN-8. Handlers.** State what `handle` needs from the core given that clauses resume exactly once. Compare with Koka, Effekt and Unison abilities and say what single resumption gives up and buys.
 - [ ] **MIN-9. Reauthor an elaborator.** Move one piece of reusable elaboration or tooling, such as JSON Schema projection in `emit-json`, into Forma while the Blood compiler still builds alone and the empty-prelude path still works.
 - [ ] **MIN-10. Synthesis.** Write `findings/core-size.md`: what moved, what could not, and the smallest core the evidence supports. Revise the thesis sentence at the top of this file to match.
@@ -398,7 +399,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
-| Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [six explicit absence cases](findings/0026-optional.md), [seven derived forms](findings/0027-forms.md) and [eight scope probes](findings/0021-hygiene.md) | Polymorphic row signature coverage, multi-parameter superclasses and higher kinds beyond unary constructors |
+| Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [dictionary elaboration](findings/0028-dictionaries.md), [six explicit absence cases](findings/0026-optional.md), [seven derived forms](findings/0027-forms.md) and [eight scope probes](findings/0021-hygiene.md) | Multi-method dictionary translation, polymorphic row signatures and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |

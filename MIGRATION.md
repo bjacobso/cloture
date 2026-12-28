@@ -2,6 +2,12 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-7 · Dictionary passing
+
+`node bench/dictionaries.mjs` translated all six successful T5 and T6
+fixtures to core without class dispatch. The [single-method experiment](findings/0028-dictionaries.md)
+reduced depth from 11 to 8 on nested boxes but increased steps and bytes.
+
 ## 2026-12-28 · MIN-6 · Derived forms
 
 `node bench/form-library.mjs` matched seven L1 cases on native and Wasm
