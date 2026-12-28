@@ -297,7 +297,7 @@ Tracks in default priority order. Items within a track are ordered.
   - [x] CORE-3a. Dispatch control forms, literals and direct scalar calls by core tag. All five Wasm workloads were within 2.3% of the preceding build after compilation finished.
   - [x] CORE-3b. Resolve built-in lookup and indirect calls, preserving lexical shadowing. The standalone test covers repeated references and shadowed names.
   - [x] CORE-3c. Resolve action and syntax operations and check all consumers for residual spelling-based dispatch.
-- [ ] **CORE-4. Rows, stated. Finding.** Write the typing rules for open records and for effect rows with `has` and `without`. Test the principal-type claim in T1: for generated programs, every signature the checker accepts must be an instance of the inferred type. **Accept:** rules in `CORE.md`, a generator property, and a comparison with Rémy rows, scoped labels and Koka's effect rows.
+- [x] **CORE-4. Rows, stated. Finding.** [Rules](CORE.md#open-records-and-effect-rows) and [6,000 signature checks](findings/0019-rows.md). All 2,820 accepted ground signatures specialized the inferred scheme.
 - [ ] **CORE-5. Instance resolution terminates. Finding.** T10 and T11 claim each prerequisite is structurally smaller. Write the argument, relate it to the Paterson conditions, and try to break it with generated adversarial instance sets. **Accept:** a proof sketch or a counterexample fixed in the spec, plus the adversarial cases as fixtures.
 - [ ] **CORE-6. Hygiene, stated. Finding.** L5 says introduced locals stay distinct from the caller's. State the guarantee precisely, including what template macros (L2) do and do not promise, and attack it: capture of a caller local, capture by a caller local, shadowed primitives, nested macro-generating macros. **Accept:** success and rejection fixtures for each attack and a paragraph in `SPEC.md` that matches observed behavior.
 - [ ] **CORE-7. Stretch: mechanize.** State progress and preservation for the CORE-1 fragment in a proof assistant, after CORE-2 is stable. **Accept:** checked proofs, or a note on which lemma failed and what it says about the rules.
@@ -392,7 +392,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
-| Types and macros | Nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Multi-parameter superclasses and higher kinds beyond unary constructors |
+| Types and macros | [6,000 row signature checks](findings/0019-rows.md), nested instance patterns, ordered prerequisites, structural GADT refinement, existential packages, typed macros, structured syntax, nested quasiquotation and expansion traces | Polymorphic row signature coverage, multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
@@ -466,6 +466,7 @@ node bench/gate-failures.mjs
 node bench/fuzz.mjs --seed 1 --count 10000
 node bench/fuzz.mjs --model --seed 1 --count 10000
 node bench/core-cases.mjs
+node bench/row-instances.mjs
 node bench/fuzz.mjs --feature tagged --seed 1 --count 10000
 node bench/fuzz.mjs --feature classes --seed 1 --count 10000
 node bench/fuzz.mjs --feature templates --seed 1 --count 10000

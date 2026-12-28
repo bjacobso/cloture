@@ -111,6 +111,69 @@ GET, SET and ADD require direct application with a literal key. VEC
 leaves the fresh type unconstrained on empty input. IF checks both arms;
 FN checks unused bodies. Primitive schemes below quantify free variables.
 
+### Open records and effect rows
+
+These are checker rules. The action rules extend the fragment above;
+the pure evaluator below does not execute services. Write `∅` for a
+closed empty row. A record row is a finite map `F` optionally extended
+by a tail `ρ`. In `{F | ρ}`, `dom(F) ∩ dom(ρ) = ∅`. Flatten solved
+tails before comparing records; repeated keys are an error. The printed
+`& a` in an inferred record stands for a fresh tail. The concrete record
+signatures used below are closed.
+
+```text
+Given {F | ρ} ≐ {G | σ}, unify F(k) ≐ G(k) on every common k.
+Let L = F restricted to dom(F) − dom(G), R = G restricted to dom(G) − dom(F).
+Both closed: require L = R = ∅.
+Only ρ open: require L = ∅; solve ρ := R. Symmetrically for σ.
+Both open, L = R = ∅: unify ρ ≐ σ.
+Otherwise both open: require ρ ≠ σ; fresh δ disjoint from F and G;
+                     solve ρ := {R | δ}, σ := {L | δ}.
+```
+
+Apply the ordinary occurs check. GET determines one field and leaves
+the rest unconstrained. SET preserves exactly that rest, including
+types of fields never read. For example `(fn [r] (assoc r :x r.y))`
+has type `{x:a,y:b | ρ} → {x:b,y:b | ρ}`. A caller may add a `z`
+field to both records with the same type. Dropping it on return fails.
+
+An action `A(t,E,N)` has two separately kinded finite **sets**: failures
+`E` and operation requirements `N`. An open set is a union of labels
+and tails, each possibly masked. Under a closing substitution θ:
+
+```text
+θ([L & r₁ … & rₙ]) = L ∪ θ(r₁) ∪ … ∪ θ(rₙ)
+θ((without r k …)) = θ(r) − {k,…}
+θ ⊨ (has k r₁ … rₙ) iff k ∈ θ(r₁) ∪ … ∪ θ(rₙ)
+
+succeed v, v:t                                   ⇒ A(t,∅,∅)
+fail (K v), v:payload(K), fresh t                ⇒ A(t,{K},∅)
+S.op(args), args match declared inputs           ⇒ A(result,declared failures,{S.op})
+await a:A(t,E,N); continuation on t:A(u,F,M)     ⇒ A(u,E∪F,N∪M)
+catch a:A(t,E,N), K∈E, recovery on K:A(t,F,M)   ⇒ A(t,(E−{K})∪F,N∪M)
+provide k to a:A(t,E,N), k∈N, pure handler for k ⇒ A(t,E,N−{k})
+run-effect a:A(t,∅,∅)                          ⇒ t
+```
+
+The sequencing rule describes a bind inside `effect`; a plain return
+there wraps its value in `succeed`. A handler can reintroduce a failure.
+Set subtraction distributes over every union operand. When a required
+label is absent from the known part, a closed row fails. A single free
+tail can split into the label and a residual row. With several possible
+sources, preserve the membership obligation and mask each contributing
+tail; assigning the label to just the first would exclude valid callers.
+Generalization carries unresolved obligations into the scheme. A written
+`(where (has K e f) …)` assumption entails a requirement on any superset
+of those tails of the same kind. At specialization check membership
+again. This describes the accepted forms; the implementation does not
+search all solutions to arbitrary set equations.
+
+For T1 the tested implication is: if inference gives `∀a.C ⇒ t` and
+checking the same body against a ground signature `s` succeeds, some
+kind-preserving θ satisfies `C` and `θ(t) = s`. Compare records modulo
+key order and effects modulo set equality. [Generated instances](findings/0019-rows.md)
+cover projection, update, sequencing, recovery and provision.
+
 ## Evaluation
 
 `ρ ⊢ e ⇓ v` evaluates under a lexical value environment. `f @ A ⇓ v`

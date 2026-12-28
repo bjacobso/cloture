@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · CORE-4 · Record and effect rows
+
+`node bench/row-instances.mjs` checked 6,000 seed-1 signatures. All
+2,820 accepted cases matched the inferred scheme; 3,180 negative cases
+failed both checks. The [comparison](findings/0019-rows.md) covers
+ground instances of five body patterns. The [rules](CORE.md#open-records-and-effect-rows)
+distinguish disjoint record tails from overlapping effect sets.
+
 ## 2026-12-28 · APP-12 · Expense desk inventory
 
 The [RQ5 report](findings/expense-desk.md) counts 399 application and
