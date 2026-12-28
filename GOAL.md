@@ -354,7 +354,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **SPEC-2. Multi-file projects.** [Project v1](SPEC.md#project-profile--forma-projectv1) matched 15 bundles on native, Wasm and independent Python, including private names, aliases, cycles, missing files and shared dependencies.
 - [x] **SPEC-3. Host data.** [Host data profile](SPEC.md#host-data-profile--forma-datav1): ten direct calls on native and Wasm, checked IR and schema round trips, malformed envelopes and rejected non-data values.
 - [x] **SPEC-4. Authority, cancellation and replay.** [Authority profile](SPEC.md#authority-cancellation-and-replay-profile) checks preflight, offline replay, changed sites, typed failures, malformed journals and masked cleanup.
-- [ ] **SPEC-5. Revisions and workspaces.** Specify `revise`, `probe`, the reuse report and the workspace snapshot format as a profile another implementation could pass.
+- [x] **SPEC-5. Revisions and workspaces.** [Revision profile](SPEC.md#revisions-and-workspaces-profile) includes reuse reports, ten native and Wasm observations and a portable v3 counter snapshot.
 - [ ] **SPEC-6. Boundaries.** Fixtures for Unicode spans in locations, polymorphic recursion and row constraints. Specify type-variable normalization and the shape of a diagnostic beyond phase, code and position.
 - [ ] **SPEC-7. Freeze an edition.** Only after EV-8 and SPEC-1 to SPEC-6: review every recorded discrepancy, document extension boundaries and version breaking changes explicitly.
 
@@ -398,7 +398,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; [two locals inspected on both engines](EMBEDDING.md#pause-a-pure-call) | Full check every 30 edits; one breakpoint per pure call; isolated native debugging unavailable |
 | Libraries and UI | Twelve sequence checks, 38 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing |
-| Workspace migration | V3 restores lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
+| Workspace migration | V3 restores [counter](conformance/counter.workspace.json), lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 270/270 across 27 rules. Unchecked v1: 168/168; project v1: 15/15 on three targets. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Imported macros and types are outside project v1. Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
@@ -500,6 +500,7 @@ node conformance/projects.mjs
 node bench/end-to-end.mjs
 node conformance/host-data.mjs
 node conformance/authority.mjs
+node conformance/revisions.mjs
 node bench/independent.mjs
 node bench/first-contact.mjs
 node bench/compare.mjs ../forma-lang

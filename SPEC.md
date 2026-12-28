@@ -217,6 +217,77 @@ changed sites, rejected journals, cancellation and subsequent reuse.
 compares interpreted and compiled hosts. The Python offline session
 does not offer live providers or in-flight cancellation.
 
+### Revisions and workspaces profile
+
+**File session.** Begin with an empty session. `revise(path,source)`
+submits the complete replacement file. Check and evaluate a candidate
+before publishing it. A failure preserves the previous bindings and
+revision number. Count every success from 1, including identical input.
+`probe(path,source)` checks and executes against a private copy, returns
+the printed final result, and discards all definitions even on success.
+Undo by revising to earlier source.
+
+Use one of these report shapes. `N`, `R`, `C` and `F` are decimal
+revision, reused definition, rechecked definition and input form counts.
+`A`, `B` and `D` are compact JSON arrays of binding names.
+
+```text
+revision N: rebuilt F forms: REASON
+revision N: reused R, rechecked C (edits and dependents): A; reused: B
+```
+
+For incremental updates, `A` includes changed definitions and transitive
+dependents, `B` the retained definitions, each in current source order.
+Their lengths are `C` and `R`. Append `; removed: D` for deleted names
+in prior order. Signature edits count as definition edits. The initial
+file reports `no reusable definitions`. A full check every 30th success
+reports `revision checkpoint`. Rebuild conservatively for unsupported
+edits and give a reason. A rejected checkpoint is retried.
+
+**Project session.** Replace the complete source bundle. Report
+`project N: rebuilt graph (M modules): REASON` or `project N: reused graph; `
+followed by `unchanged project` or `edited PATH; reused R, rechecked C: A`.
+An optional `; retained prefix of F linked forms` describes the immutable
+prefix excluded from those counts. Imports and declarations can force
+relinking. A host may decline a successful candidate during validation;
+this also preserves the prior session.
+
+**Workspace v3.** The [counter fixture](conformance/counter.workspace.json)
+is a complete example. The outer JSON object has exactly `format`
+(`forma-workspace/v3`), `payload` (a JSON string, at most 4 MiB UTF-8)
+and `sha256` (lowercase hex SHA-256 of the exact UTF-8 payload).
+The payload object has exactly:
+
+* `name`, the application name; `revisions`, 1–30 complete source strings
+  oldest first; and `index`, the zero-based active revision.
+* `modelType`, the printed checked type of `(init)`, and `model`, a
+  prefix-ordered array of string tokens encoding one value.
+* `dependencies`, the same digest over the host's project JSON with the
+  application source replaced by `""`. Serialize with ECMAScript
+  `JSON.stringify` without indentation. Preserve member and file order:
+  `format,entry,preludes,files`, and `path,source` per file. The counter
+  uses `/contract.lisp` as entry, `/ui.lisp` and `/counter.lisp` as
+  preludes, and those two files followed by the entry in `files`. The
+  [UI source](experiments/ui/ui.lisp) and [contract and bundle builder](experiments/web/live.mjs)
+  fix the dependency bytes for this example.
+
+Model tokens are `n` for null, `t` and `f` for booleans, `s` plus text,
+`:` plus a nonempty keyword name, `i` plus canonical signed decimal i64,
+and `d` plus ECMAScript string conversion of a finite binary64 number.
+`vK` precedes K values and `rK` precedes K pairs of `:name` and value.
+Counts use unsigned decimal without redundant zeros. Reject duplicate
+or empty field names, trailing data, depth over 128 (root depth 0)
+and encodings that change upon decoding and re-encoding in ECMAScript
+property order.
+
+Restore in a fresh candidate with matching name and dependencies.
+Recheck the active source and initializer type, validate the saved
+model and run `view` before replacing the old session. Restore no grants
+or live handles. Moving one revision retains the current compatible
+model. A new edit discards redo and evicts the oldest revision above
+30. Legacy v1 and v2 task and lamp migrations are host extensions.
+Run `node conformance/revisions.mjs` after building both engines.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations

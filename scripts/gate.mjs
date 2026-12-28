@@ -64,6 +64,7 @@ if (full) {
   stage("native sessions", "python3", "bench/native.py");
   stage("suspended local bindings",node,"bench/debug.mjs");
   stage("host data profile",node,"conformance/host-data.mjs");
+  stage("revision profile",node,"conformance/revisions.mjs");
   stage("generator blind spots", "python3", "bench/fault-fixtures.py");
   stage("web", node, "experiments/web/verify.mjs");
   stage("desktop scene", "sh", "experiments/blood-ui/build.sh");

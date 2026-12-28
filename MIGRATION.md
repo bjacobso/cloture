@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-5 · Revisions and workspace v3
+
+`node conformance/revisions.mjs` matched ten edits and probes on
+native and Wasm. The saved counter restored byte for byte and kept
+its current model through undo, a corrupt restore attempt and redo.
+`node bench/revision-memory.mjs 60` covered failed checkpoint retry
+and all 29 undo steps. Both web snapshot suites passed. V3 requires
+the original dependency bytes and renews no grants.
+
 ## 2026-12-28 · SPEC-4 · Invocation authority
 
 `node conformance/authority.mjs` verified denial before callbacks,
