@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · CORE-7 · Progress and preservation
+
+`lean +leanprover/lean4:v4.37.1 proofs/Core.lean` checked the D2 lookup
+proofs and refuted a proposed inductive premise for GROUP. The
+[failed lemma](findings/0022-core-safety.md) concerns a self-capturing
+closure. Safety of the full fragment remains open.
+
 ## 2026-12-28 · CORE-6 · Template scope
 
 Eight [scope probes](findings/0021-hygiene.md) distinguished spliced

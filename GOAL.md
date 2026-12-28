@@ -300,7 +300,7 @@ Tracks in default priority order. Items within a track are ordered.
 - [x] **CORE-4. Rows, stated. Finding.** [Rules](CORE.md#open-records-and-effect-rows) and [6,000 signature checks](findings/0019-rows.md). All 2,820 accepted ground signatures specialized the inferred scheme.
 - [x] **CORE-5. Instance resolution terminates. Finding.** [Structural descent](findings/0020-instance-descent.md) through recursive classes. 150 generated resolutions passed and 57 bad prerequisites failed. Mutual descent and reconstruction fixtures passed on all three interpreters.
 - [x] **CORE-6. Hygiene, stated. Finding.** [Eight scope probes](findings/0021-hygiene.md) exposed five Python discrepancies. Fixed the reference and qualified all 270 fixtures on native, Wasm and Python.
-- [ ] **CORE-7. Stretch: mechanize.** State progress and preservation for the CORE-1 fragment in a proof assistant, after CORE-2 is stable. **Accept:** checked proofs, or a note on which lemma failed and what it says about the rules.
+- [x] **CORE-7. Stretch: mechanize.** [Lean statements and failed GROUP lemma](findings/0022-core-safety.md). Checked D2 lookup safety and a counterexample to inductive closure typing. General proof open.
 
 ### MIN · Minimality experiments
 
@@ -383,7 +383,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
+| Core size | [CORE.md](CORE.md): 21 expression variants and 33 primitives; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed; [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; finite comparisons for lending and expenses | Full check every 30 edits; wider project changes |
