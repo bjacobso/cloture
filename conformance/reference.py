@@ -81,6 +81,10 @@ class SymbolValue(str):
     """A keyword or primitive prints without string delimiters."""
 
 
+class Quoted(str):
+    """Printed syntax is distinct from the primitive with the same spelling."""
+
+
 def literal(s):
     if s.startswith('"'):
         return "String", json.loads(s)
@@ -151,7 +155,8 @@ class Expander:
             return replace(x, children=tuple(map(substitute, x.children)))
 
         tree = substitute(expr)
-        infer(tree, self.types)
+        if not self.unchecked:
+            infer(tree, self.types)
         return data_node(evaluate(tree, {**self.helpers, "@site": site}), site)
 
     def quote(self, n, site, env, depth=1, helper=False, renames=None):
@@ -266,10 +271,11 @@ class Expander:
             if n.head == "define-for-syntax":
                 _, name, params, body = n.children
                 validate_helper(body)
-                self.types[name.token] = (Var(), set())
-                t = function(params, body, self.types)
-                unify(self.types.pop(name.token)[0], t, body)
-                bind(self.types, name.token, t)
+                if not self.unchecked:
+                    self.types[name.token] = (Var(), set())
+                    t = function(params, body, self.types)
+                    unify(self.types.pop(name.token)[0], t, body)
+                    bind(self.types, name.token, t)
                 self.helpers[name.token] = Closure(tuple(x.token for x in params.children), body, self.helpers)
             elif n.head in ("form", "macro"):
                 self.macros[n.children[1].children[0].token] = n
@@ -534,7 +540,7 @@ def declare_class(n, env):
         env[name.token] = qualified, free(qualified)
 
 
-def declare_instance(n, env):
+def declare_instance(n, env, *, unchecked=False):
     _, head, *definitions = n.children
     params, rules = classes[head.head]
     if len(head.children)-1 != len(params):
@@ -577,6 +583,9 @@ def declare_instance(n, env):
     impl = {}
     for definition in definitions:
         _, name, parameters, body = definition.children
+        if unchecked:
+            impl[name.token] = (parameters, body)
+            continue
         _, sig, (pred,) = methods[name.token].qualified
         replacements = {v: Rigid(f"@{i}") for i, v in enumerate(free(sig))}
         replacements.update(zip(pred[1:], targets))
@@ -992,6 +1001,11 @@ def apply(f, args, site):
     if callable(f):
         return f(args, site)
     if isinstance(f, Closure):
+        if "&" in f.params:
+            if len(args) < f.params.index("&"):
+                raise Rejection(site, "arity", "run")
+        elif len(args) != len(f.params):
+            raise Rejection(site, "arity", "run")
         scope = f.scope.copy()
         for i, key in enumerate(f.params):
             if key == "&":
@@ -999,7 +1013,21 @@ def apply(f, args, site):
                 break
             scope[key] = args[i]
         return evaluate(f.body, scope)
+    if expander.unchecked:
+        if not isinstance(f, SymbolValue) or f not in expander.arities:
+            raise Rejection(site, "dynamic-type", "run")
+        if len(args) != expander.arities[f]:
+            raise Rejection(site, "arity", "run")
+        if ((f in ("+", "-", "*", "quot", "<", ">", "<=", ">=") and any(type(x) is not int for x in args))
+                or (f == "not" and type(args[0]) is not bool)
+                or (f in ("nth", "count", "first", "conj", "reverse") and not isinstance(args[0], list))
+                or (f == "nth" and type(args[1]) is not int)
+                or (f in ("get", "assoc") and (not isinstance(args[0], dict)
+                    or not isinstance(args[1], SymbolValue) or not args[1].startswith(":")))):
+            raise Rejection(site, "dynamic-type", "run")
     if f == "first":
+        if not args[0]:
+            raise Rejection(site, "bounds", "run")
         return args[0][0]
     if f == "reverse":
         return args[0][::-1]
@@ -1084,6 +1112,8 @@ def apply(f, args, site):
     if f == "conj":
         return a + [b]
     if f == "get":
+        if b[1:] not in a:
+            raise Rejection(site, "missing-field", "run")
         return a[b[1:]]
     if f == "assoc":
         return {**a, b[1:]: args[2]}
@@ -1114,8 +1144,14 @@ def evaluate(n, env):
         if s in env:
             return env[s]
         name, *path = s.split(".")
+        if expander.unchecked and name not in env and name not in expander.arities:
+            raise Rejection(n, "unbound", "run")
         value = env.get(name, SymbolValue(name))
         for key in path:
+            if not isinstance(value, dict):
+                raise Rejection(n, "dynamic-type", "run")
+            if key not in value:
+                raise Rejection(n, "missing-field", "run")
             value = value[key]
         return value
     head, *args = xs
@@ -1140,7 +1176,7 @@ def evaluate(n, env):
         return expander.quote(args[0], env["@site"], env, helper=True)
     if head.token == ":":
         value = evaluate(args[0], env)
-        if args[1].token == "{":
+        if not expander.unchecked and args[1].token == "{":
             value = value.copy()
             for k, t in zip(args[1].children[::2], args[1].children[1::2]):
                 key = k.token[1:]
@@ -1148,9 +1184,12 @@ def evaluate(n, env):
                     value[key] = Tagged("Some", [value[key]]) if key in value else Tagged("None", [])
         return value
     if head.token == "quote":
-        return syntax(args[0])
+        return Quoted(syntax(args[0])) if expander.unchecked else syntax(args[0])
     if head.token == "if":
-        return evaluate(args[1] if evaluate(args[0], env) else args[2], env)
+        test = evaluate(args[0], env)
+        if type(test) is not bool:
+            raise Rejection(n, "dynamic-type", "run")
+        return evaluate(args[1] if test else args[2], env)
     if head.token == "let":
         pairs, scope = args[0].children, env.copy()
         for key, expr in zip(pairs[::2], pairs[1::2]):
@@ -1178,7 +1217,7 @@ def evaluate(n, env):
 
 
 def display(value):
-    if isinstance(value, SymbolValue):
+    if isinstance(value, (SymbolValue, Quoted)):
         return str(value)
     if hasattr(value, "constructor_name"):
         return value.constructor_name
@@ -1218,7 +1257,27 @@ def typename(t, names):
     return t
 
 
-def observe(source, trace=False):
+def register_runtime(program):
+    # Dispatch and constructors need declarations even when expression
+    # inference, instance body checking and contextual conversions are off.
+    env = {}
+    for index, n in enumerate(program):
+        if (n.head == ":" and index+1 < len(program) and program[index+1].head == "define"
+                and n.children[1].token == program[index+1].children[1].token):
+            n.children[0].token = "signature"
+        elif n.head == "type":
+            declare_type(n, env)
+        elif n.head == "typeclass":
+            declare_class(n, env)
+        elif n.head == "instance":
+            declare_instance(n, env, unchecked=True)
+        elif n.head == "error":
+            name = n.children[1].token
+            families[name] = 0
+            constructors[name] = arrow(Var(), name)
+
+
+def observe(source, trace=False, unchecked=False):
     global expander, constructors, families, awaits, classes, methods, evidence, deferred, aliases
     a = Var()
     families = {"Optional": 1, "Vector": 1, "Int": 0, "Bool": 0, "String": 0, "Unit": 0}
@@ -1227,10 +1286,17 @@ def observe(source, trace=False):
     constructors = {"Some": arrow(a, ("Optional", a)), "None": arrow(("Optional", a))}
     awaits = []
     expander = Expander()
+    expander.unchecked = unchecked
+    if unchecked:
+        expander.arities = {k: len(t)-2 for k, (t, _) in primitives().items()}
+        expander.arities.update(get=2, assoc=3, str=2)
     frames = expander.log
     try:
         program = expander.program(read(source))
-        t = typename(check(program), {})
+        if unchecked:
+            register_runtime(program)
+        else:
+            t = typename(check(program), {})
         env = {k: (lambda args, site, name=k: Tagged(name, args)) for k in constructors}
         expander.global_values = env
         for name, constructor in env.items():
@@ -1239,7 +1305,8 @@ def observe(source, trace=False):
         env.update({key: dispatch(method, env) for key, method in methods.items()})
         for expr in program:
             value = evaluate(expr, env)
-        result = dict(type=t, value=value if t == "Syntax" else display(value))
+        result = (dict(value=display(value)) if unchecked else
+                  dict(type=t, value=value if t == "Syntax" else display(value)))
     except Rejection as e:
         result, frames = e.result, e.trace
     if trace:
@@ -1249,7 +1316,8 @@ def observe(source, trace=False):
 
 if __name__ == "__main__":
     batch = json.load(sys.stdin)
-    if batch["version"] != "forma/2-draft.1":
+    if batch["version"] not in ("forma/2-draft.1", "forma-unchecked/v1"):
         raise ValueError("unsupported draft")
-    results = [dict(id=c["id"], actual=observe(c["source"], c.get("trace"))) for c in batch["cases"]]
+    results = [dict(id=c["id"], actual=observe(c["source"], c.get("trace"),
+                                               batch["version"] == "forma-unchecked/v1")) for c in batch["cases"]]
     print(json.dumps(dict(version=batch["version"], implementation="Python", results=results)))

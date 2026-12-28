@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-1 · Unchecked evaluation
+
+`node conformance/run.mjs --unchecked` sends only IDs and sources to
+each adapter. Native, Wasm and Python passed 168 observations, including
+all 148 successful checked sources under erasure. The 20 extra fixtures
+cover skipped arms, erased signatures, runtime kinds, operand order and
+located failures. The Python path registers declarations without checking
+expression bodies. The checked protocol stays at `forma/2-draft.1`.
+Unchecked service failures and invalid declarations remain outside v1.
+
 ## 2026-12-28 · LIVE-8 · Suspended local bindings
 
 Rebuild the Wasm and native session engines together with their adapters.

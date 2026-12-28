@@ -7,14 +7,17 @@ import {load} from "../bench/wasm.mjs";
 
 const {version,cases}=JSON.parse(readFileSync(0,"utf8"));
 const target=process.argv[2];
-if (version!=="forma/2-draft.1" || !["native","wasm"].includes(target)) throw Error("Unsupported version or target");
+const unchecked=version==="forma-unchecked/v1";
+if ((!unchecked && version!=="forma/2-draft.1") || !["native","wasm"].includes(target)) throw Error("Unsupported version or target");
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("FORMA_")));
 const wasm={};
 if (target==="wasm") {
   const module=await WebAssembly.compile(readFileSync(new URL("../build/forma-api.wasm",import.meta.url)));
-  for (const op of ["check","run","trace"]) wasm[op]=await load(module,op);
+  for (const op of unchecked?["eval"]:["check","run","trace"]) wasm[op]=await load(module,op);
 }
 const diagnostics=[
+  [/^arity mismatch:/,"arity"],[/^unknown (function|value) /,"unbound"],
+  [/^(?:\S+ expects (?:integers|a Boolean|a vector|a record|a keyword)|expected (?:an integer index|a function))$/,"dynamic-type"],
   [/^expected a binding name/,"invalid-binding"],
   [/^(invalid instance pattern|unsupported instance target)/,"invalid-instance-pattern"],
   [/^(wrong macro arity|expected \d+ (form|macro) arguments?)/,"macro-arity"],[/^duplicate definition /,"duplicate-definition"],
@@ -38,7 +41,7 @@ const dir=mkdtempSync(join(tmpdir(),"forma-spec-"));
 const path=join(dir,"input.lisp");
 function invoke(op,source) {
   if (target==="wasm") return wasm[op](source);
-  const p=spawnSync(fileURLToPath(new URL("../forma",import.meta.url)),[op,path],{encoding:"utf8",timeout:5000,env});
+  const p=spawnSync(fileURLToPath(new URL("../forma",import.meta.url)),op==="eval"?[path]:[op,path],{encoding:"utf8",timeout:5000,env});
   if (p.error || ![0,1].includes(p.status)) throw p.error??Error(`CLI failure ${p.signal??p.status}`);
   if (p.status) throw Error(p.stderr.trimEnd());
   return p.stdout.trimEnd();
@@ -53,8 +56,9 @@ function frame({name,definition,invocation,arguments:args}) {
 }
 function observe(source,trace) {
   if (target==="native") writeFileSync(path,source);
-  let phase="check";
+  let phase=unchecked?"run":"check";
   try {
+    if (unchecked) return {value:invoke("eval",source)};
     const type=invoke("check",source).split("\n").at(-1);
     phase="run";
     const actual={type,value:invoke("run",source)};

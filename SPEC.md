@@ -36,6 +36,48 @@ The checked protocol still carries `expect` only; a fixture's optional
 `unchecked` observation (`value` or `failure`) describes the separate
 erasure test. Without it, the expected value is the checked value.
 
+### Unchecked profile · `forma-unchecked/v1`
+
+Use the [batch protocol](#6-conformance-interface) with this profile's version,
+fresh environments and sufficient resources. Submit only `id` and
+`source`. A success returns `{"value":"42"}` with the final printed
+value and no inferred type. A failure returns, for example,
+`{"phase":"run","code":"dynamic-type","at":[1,1]}` for `(+ true 1)`.
+Positions follow R1. Diagnostic prose is implementation-specific.
+
+The portable inputs are successful checked programs under A1, including
+the stated T3 exceptions, and the following dynamic fragment. Use
+well-formed single-file expressions with B1 functions, `let`, `if`,
+signatures, ascriptions, literals, vectors, closed records, integer
+arithmetic and comparisons, `not`, `=`, `first`, `count`, `nth` and
+`get`. Each selected operation must have a defined result or a fault
+below. Ill-formed declarations, ill-typed macro helpers, and unchecked
+service or instance errors are outside this extension.
+
+* Read and expand before execution. Register constructors and dispatch
+  rules. Skip expression inference and erase signatures and ascriptions
+  without converting values. In particular, `(: 42 String)` yields `42`.
+* Evaluate only the selected `if` arm. An unused arm may name a missing
+  value or have a different type. Evaluate ordinary arguments left to
+  right before checking call arity. Report the first evaluated fault.
+* Compare data by runtime kind and structure. A Boolean differs from
+  an integer and quoted syntax differs from a primitive. Only Booleans
+  select branches; only integers are integer operands and indices.
+* Report `run/unbound` at the evaluated missing name. Report `run/arity`
+  at the application for the wrong number of arguments. Report
+  `run/dynamic-type` at the application or `if` for a non-function,
+  wrong operand kind, non-Boolean test, non-record receiver or
+  non-keyword field key. A dotted projection uses the dotted token's
+  position. Missing fields use `run/missing-field`; a bad integer index
+  or empty `first` uses `run/bounds`. Arithmetic retains `run/overflow`
+  and `run/division-by-zero`.
+
+Run `node conformance/run.mjs --unchecked` for native, Wasm and Python.
+The runner combines [dynamic cases](conformance/unchecked.json) with
+every checked success, using a fixture's `unchecked.diagnostic` for a
+located failure. Supply an adapter command after `--unchecked` to test
+another implementation.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations

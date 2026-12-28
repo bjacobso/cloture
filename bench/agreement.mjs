@@ -27,7 +27,7 @@ const total = Array(6).fill(0);
 try {
   for (const {id,source,expect,unchecked} of cases) {
     if (!("value" in expect)) continue;
-    const expected = unchecked ?? {value:expect.value};
+    const expected = unchecked?.failure ? {failure:unchecked.failure} : unchecked ?? {value:expect.value};
     for (const [i,observe] of [native,dynamic].entries()) {
       const result = observe(source);
       const column = 3*i + ("failure" in result ? 2 : result.value === expect.value ? 0 : 1);

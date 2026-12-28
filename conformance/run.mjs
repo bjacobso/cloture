@@ -4,9 +4,20 @@ import {readFileSync} from "node:fs";
 import {fileURLToPath} from "node:url";
 import {isDeepStrictEqual} from "node:util";
 
-const {version,cases:all}=JSON.parse(readFileSync(new URL("./cases.json",import.meta.url)));
 const external=process.argv.slice(2);
+const unchecked=external[0]==="--unchecked";
+if (unchecked) external.shift();
+const {version,cases:all}=JSON.parse(readFileSync(new URL(unchecked?"./unchecked.json":"./cases.json",import.meta.url)));
+if (unchecked) {
+  const checked=JSON.parse(readFileSync(new URL("./cases.json",import.meta.url)));
+  for (const {id,source,expect,unchecked:override} of checked.cases) {
+    if (!Object.hasOwn(expect,"value")) continue;
+    const observed=override?.failure ? override.diagnostic : {value:override?.value??expect.value};
+    all.push({id,source,expect:observed});
+  }
+}
 const coverage=external[0]==="--coverage";
+if (unchecked && coverage) throw Error("Coverage applies to the checked rules");
 if (coverage) external.shift();
 let cases=all;
 if (external[0]==="--rules") {
@@ -45,6 +56,8 @@ if (coverage) {
 const input=JSON.stringify({version,cases:cases.map(({id,source,trace})=>({id,source,trace}))});
 const adapter=fileURLToPath(new URL("./blood.mjs",import.meta.url));
 const commands=external.length ? [external] : ["native","wasm"].map(target=>[process.execPath,adapter,target]);
+if (unchecked && !external.length)
+  commands.push(["python3","-I","-S",fileURLToPath(new URL("./reference.py",import.meta.url))]);
 for (const [command,...args] of commands) {
   const p=spawnSync(command,args,{input,encoding:"utf8",timeout:30000,maxBuffer:8<<20});
   if (p.error || p.status!==0) throw p.error??Error(p.stderr||`Adapter failed: ${p.signal??p.status}`);

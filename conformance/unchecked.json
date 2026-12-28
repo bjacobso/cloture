@@ -1,0 +1,25 @@
+{
+  "version":"forma-unchecked/v1",
+  "cases":[
+    {"id":"U1.skipped","source":"(if true 42 missing)","expect":{"value":"42"}},
+    {"id":"U1.mixed","source":"(if false 1 \"yes\")","expect":{"value":"\"yes\""}},
+    {"id":"U1.erased","source":"(: 42 String)","expect":{"value":"42"}},
+    {"id":"U1.signature","source":"(signature bad (-> Int String)) (define bad [x] x) (bad 7)","expect":{"value":"7"}},
+    {"id":"U1.distinct","source":"(= true 1)","expect":{"value":"false"}},
+    {"id":"U1.syntax","source":"(= '+ +)","expect":{"value":"false"}},
+    {"id":"U1.empty","source":"(first [])","expect":{"phase":"run","code":"bounds","at":[1,1]}},
+    {"id":"U1.key","source":"(get {} 1)","expect":{"phase":"run","code":"dynamic-type","at":[1,1]}},
+    {"id":"U1.strict","source":"(+ (quot 1 0))","expect":{"phase":"run","code":"division-by-zero","at":[1,4]}},
+    {"id":"U1.unbound","source":"(if false 42 missing)","expect":{"phase":"run","code":"unbound","at":[1,14]}},
+    {"id":"U1.test","source":"(let [x 7] (if x 1 0))","expect":{"phase":"run","code":"dynamic-type","at":[1,12]}},
+    {"id":"U1.bool","source":"(+ true 1)","expect":{"phase":"run","code":"dynamic-type","at":[1,1]}},
+    {"id":"U1.byte","source":"(let [x \"π\"] (+ x 2))","expect":{"phase":"run","code":"dynamic-type","at":[1,15]}},
+    {"id":"U1.index","source":"(nth [1] true)","expect":{"phase":"run","code":"dynamic-type","at":[1,1]}},
+    {"id":"U1.bounds","source":"(nth [42] -1)","expect":{"phase":"run","code":"bounds","at":[1,1]}},
+    {"id":"U1.function","source":"(let [x 2] (x 1))","expect":{"phase":"run","code":"dynamic-type","at":[1,12]}},
+    {"id":"U1.arity","source":"(let [id (fn [x] x)] (id 1 2))","expect":{"phase":"run","code":"arity","at":[1,22]}},
+    {"id":"U1.primitive","source":"(+ 1)","expect":{"phase":"run","code":"arity","at":[1,1]}},
+    {"id":"U1.field","source":"(get {} :x)","expect":{"phase":"run","code":"missing-field","at":[1,1]}},
+    {"id":"U1.order","source":"(+ (quot 1 0) (nth [] 0))","expect":{"phase":"run","code":"division-by-zero","at":[1,4]}}
+  ]
+}

@@ -152,7 +152,7 @@
     {"id":"A1.explicit","source":"(: {:n (Some 7)} {:n (Optional Int)})","expect":{"type":"{:n (Optional Int)}","value":"{:n (Some 7)}"}},
     {"id":"A1.omitted","source":"(: {} {:n (Optional Int)})","expect":{"type":"{:n (Optional Int)}","value":"{:n (None)}"},"unchecked":{"value":"{}"}},
     {"id":"A1.wrapped","source":"(: {:n 7} {:n (Optional Int)})","expect":{"type":"{:n (Optional Int)}","value":"{:n (Some 7)}"},"unchecked":{"value":"{:n 7}"}},
-    {"id":"T3.optional","source":"(let [r (: {} {:n (Optional Int)})] (match r.n (Some n) n None 9))","expect":{"type":"Int","value":"9"},"unchecked":{"failure":"missing field :n"}},
+    {"id":"T3.optional","source":"(let [r (: {} {:n (Optional Int)})] (match r.n (Some n) n None 9))","expect":{"type":"Int","value":"9"},"unchecked":{"failure":"missing field :n","diagnostic":{"phase":"run","code":"missing-field","at":[1,44]}}},
     {"id":"T3.nullable","source":"(nullable-or (: nil (Nullable Int)) 42)","expect":{"type":"Int","value":"42"}},
     {"id":"T3.bare","source":"(+ (: nil (Nullable Int)) 1)","expect":{"phase":"check","code":"mismatch","at":[1,4]}},
     {"id":"T3.required","source":"(: {} {:n Int})","expect":{"phase":"check","code":"mismatch","at":[1,4]}},
