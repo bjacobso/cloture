@@ -32,6 +32,22 @@ The result is a vector of `{suite, name, site, passed, expected, actual}`
 records. The journey adapter reuses typed comparison and failure counting
 while preserving its existing report format, including raw values.
 
+## Domain suites
+
+`examples/tests/expenses.lisp` runs `assess` on the same 20 submissions
+as the existing report. The comparison displays decision, ordered reasons
+and approver together. The policy vocabulary excludes commas and pipes,
+the separators in that display. An explicit outcome signature fixes the
+element type of the empty approved reason vector for Effect.
+
+`examples/tests/money-days.lisp` contains nine fixed checks and exposes
+the same checks for batches from `bench/money-days.py`. Python supplies
+the calendar, integer and formatting references; Forma decides each
+verdict, including the parsed validity bit and payload. The optional
+compiled library comparison independently checks the same references.
+The large batches require the Python host; invoking the suite file alone
+runs the nine fixed checks.
+
 ```sh
 node scripts/gate.mjs
 node bench/independent.mjs
@@ -39,4 +55,6 @@ node bench/independent.mjs
 node bench/test-prelude.mjs
 node examples/expenses/run.mjs
 ./forma run examples/lending.lisp
+node scripts/build-native.mjs
+node bench/blood-library.mjs --parity
 ```

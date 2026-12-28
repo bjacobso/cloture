@@ -157,7 +157,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] TEST-1a. [Capture the authored invocation](findings/tests-in-forma.md) as data during macro expansion.
 - [x] TEST-1b. [Pure testing library](preludes/test.lisp) and journey adapter. `node bench/test-prelude.mjs` checks wrong values, offsets, authored diagnostics and empty groups.
-- [ ] TEST-1c. Run expense, money and calendar comparisons from Forma suites.
+- [x] TEST-1c. [Expense](examples/tests/expenses.lisp) and [money and calendar](examples/tests/money-days.lisp) suites. `node bench/test-prelude.mjs` detects a planted fault in each domain.
 
 **Sketch, not a commitment.**
 
@@ -173,7 +173,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
     (agrees-with "reference/round" (round-to amount places))))
 ```
 
-- [ ] **TEST-1. A testing prelude.** `preludes/test.lisp` with `suite`, `test`, `expect` and table-driven `cases`, plus `expect-error` for a located failure. Rewrite `journeys.lisp` on top of it. **Accept:** the 20 expense journeys and the money and days comparisons run from Forma suites with the same verdicts as today; a deliberately wrong expectation reports its authored line and both values; a suite with a type error is rejected by `./forma check` at the right place; no evaluator, checker or emitter file changes, or each change is justified in the finding.
+- [x] **TEST-1. A testing prelude.** [Pure suites and authored diagnostics](findings/tests-in-forma.md). The 20 journeys and all money and calendar comparisons pass. `node bench/test-prelude.mjs` verifies located failures and check errors.
 - [ ] **TEST-2. One runner, three targets.** `./forma test FILE…` runs suites on the interpreter. `node scripts/test.mjs FILE…` compiles each file once per backend and runs the same suites on Blood and Effect through one generic host, then reports per target and fails on any disagreement between targets. Selecting by suite or test name is supported. **Accept:** the TEST-1 suites agree on all three targets; a fault planted in one backend's output is reported as a disagreement naming the target and the test; the runner is wired into the gate.
 - [ ] **TEST-3. External references.** `agrees-with NAME EXPR` compares a result with a reference the host supplies by name, as a live function or as a recorded table with a digest. Values cross as JSON. The report states which kind was used. **Accept:** one suite agrees with a JavaScript reference on all three targets; an unregistered name, a stale digest and a value JSON cannot represent each fail with a located message.
 - [ ] **TEST-4. Properties.** `property NAME [x gen …] EXPR` with seeded generators for the built-in data and for user records, and shrinking to a small counterexample. The same seed produces the same cases on every target. **Accept:** three algebraic laws for money and for sets pass at 1,000 draws on all three targets; a planted violation is found and shrunk to a counterexample of stated minimal size; the seed in the report reproduces it.
@@ -371,7 +371,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Tests in Forma | `~(syntax-site)` captures the invocation path, line and byte column. Five smoke checks and seven negative controls passed. | Domain suites and runner |
+| Tests in Forma | 34 fixed checks, ten negative controls and 83,525 independent money and date comparisons | Three-target runner |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

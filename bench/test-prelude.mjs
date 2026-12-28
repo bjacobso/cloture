@@ -18,6 +18,23 @@ function run(source, command="emit-json") {
   return JSON.parse(p.stdout).value;
 }
 try {
+  for (const [name,count] of [["expenses",20],["money-days",9]]) {
+    const source = readFileSync(`examples/tests/${name}.lisp`,"utf8")
+      .replaceAll('"../expenses/', '"../../examples/expenses/');
+    const rows = run(source);
+    assert.equal(rows.length,count);
+    assert.deepEqual(rows.filter(r=>!r.passed),[]);
+    if (name==="expenses") {
+      const changed = run(source.replace("actual.decision",'"rejected"'));
+      assert.equal(changed[0].name,"team lunch");
+      assert.equal(changed[0].passed,false);
+      assert.equal(changed[0].actual,"rejected||");
+      assert.equal(changed[0].expected,"approved||");
+    } else {
+      const changed = run(source.replace(":weekday 4",":weekday 5").replace("1,234.50","1234.50"));
+      assert.deepEqual(changed.filter(r=>!r.passed).map(r=>r.name),["calendar","amount"]);
+    }
+  }
   const checks = run(original);
   assert.equal(checks.length,5);
   assert.ok(checks.every(r=>r.passed));
@@ -35,5 +52,5 @@ try {
     assert.equal(rows[0].passed,false);
     assert.equal(rows[0].actual,"0");
   }
-  console.log("Five expectations, wrong value and offset, type and syntax errors, and three empty groups passed");
+  console.log("34 checks passed; caught three domain faults, wrong value and offset, type and syntax errors, and three empty groups");
 } finally { rmSync(dir,{recursive:true,force:true}); }

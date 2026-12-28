@@ -6,6 +6,7 @@
   {:person person :category category :cents cents :day day :receipt receipt})
 (define batch [prior lines raw]
   {:today 100 :prior prior :lines lines :raw raw})
+(signature outcome (-> String (Vector String) String {:decision String :reasons (Vector String) :approver String}))
 (define outcome [decision reasons approver]
   {:decision decision :reasons reasons :approver approver})
 (define claim [title prior item expected]

@@ -2,6 +2,17 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-1c · Domain suites
+
+`node bench/test-prelude.mjs` passed 34 checks including 20 journeys
+and detected ten negative controls. `node examples/expenses/run.mjs`
+preserved the report. After `node scripts/build-native.mjs`, `python3
+bench/money-days.py` passed 73,414 dates, 10,000 seeded amounts and
+111 boundary and invalid cases. Python supplies the independent values
+to [Forma expectations](examples/tests/money-days.lisp).
+`node bench/blood-library.mjs --parity` passed ten host tests and
+matched all 83,525 observations in compiled Blood.
+
 ## 2026-12-28 · TEST-1b · Pure testing prelude
 
 `node bench/test-prelude.mjs` verified five successful expectations,
