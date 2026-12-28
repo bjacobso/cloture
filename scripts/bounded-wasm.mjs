@@ -9,6 +9,21 @@ export function boundMemory(input, output, {stateless = false} = {}) {
     encoding:"utf8", maxBuffer:64*1024*1024,
   });
   if (stateless) {
+    // The pinned linker places the descending stack below static data.
+    // A wrapped subtraction must stop before the new frame is accessed.
+    const stack = /^ \(global (\$\S+) \(mut i32\) \(i32.const 1048576\)\)$/m.exec(wat);
+    assert.ok(stack, "unexpected stateless Wasm stack layout");
+    const setStack = `(global.set ${stack[1]}\n`;
+    assert.ok(wat.includes(setStack));
+    wat = wat.replaceAll(setStack, "(call $checkedStack\n");
+    assert.ok(!wat.includes(`(global.set ${stack[1]}`), "unrecognized stack assignment");
+    wat = wat.replace(/\)\s*$/, () => ` (global $stackFault (export "forma_stack_fault") (mut i32) (i32.const 0))
+ (func $checkedStack (param $sp i32)
+  (if (i32.gt_u (local.get $sp) (i32.const 1048576))
+   (then (global.set $stackFault (i32.const 1)) (unreachable)))
+  (global.set ${stack[1]} (local.get $sp))
+ )
+)`);
     // Fail at build time if the linker's minimum changes under the adapter.
     const memory = /^ \(memory \$0 18\)$/m;
     assert.ok(memory.test(wat),`unexpected linker minimum: ${wat.match(/^ \(memory .*$/m)?.[0]}`);

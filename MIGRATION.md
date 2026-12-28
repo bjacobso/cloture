@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-2a · Stateless Wasm stack recovery
+
+The bounded build guards assignments to the pinned linker's descending
+stack pointer. `node scripts/build-wasm.mjs` includes a 40-pair sequence
+and a following small call. The guarded checker and runner reported
+`Physical Wasm stack limit exhausted`, then returned `Int` and `42`.
+All 270 Wasm fixtures and `node bench/budgets.mjs` passed with the
+guard. The [adapter](EMBEDDING.md) resets after a trap; the freestanding
+artifacts and persistent sessions do not use this transformation.
+
 ## 2026-12-28 · MIN-2 · Sequencing as a macro
 
 `node bench/do-library.mjs` matched six native and Wasm examples using

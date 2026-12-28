@@ -42,7 +42,7 @@ for (const [target, entry] of [["forma", "forma_eval"], ["forma-api", "forma_api
   const bytes = readFileSync(output);
   assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(bytes))
     .map(x => `${x.module}.${x.name}:${x.kind}`).sort(), ["env.forma_grow_v1:function", "env.memory:memory"]);
-  assert.deepEqual(exportsOf(bytes).sort(), keep.sort());
+  assert.deepEqual(exportsOf(bytes).sort(), [...keep,"forma_stack_fault"].sort());
   const evaluate = await load(bytes);
   assert.equal(evaluate("(if false absent 42)"), "42");
   if (entry === "forma_eval") {
@@ -52,6 +52,14 @@ for (const [target, entry] of [["forma", "forma_eval"], ["forma-api", "forma_api
     assert.throws(() => run("(if false absent 42)"), /unbound symbol/);
     const check = await load(bytes, "check");
     assert.equal(check("(+ 1 2)"), "Int");
+    // Flat surface syntax lowers to nested continuations. Never accept a
+    // raw trap or a damaged allocator on the next call.
+    const pairs = Array.from({length:40},(_,i)=>`x${i} (succeed 1)`).join(" ");
+    for (const [invoke,expected] of [[check,"Int"],[run,"42"]]) {
+      try { assert.equal(invoke(`(run-effect (do! [${pairs}] (succeed 42)))`),expected); }
+      catch (error) { assert.equal(error.message,"Physical Wasm stack limit exhausted"); }
+      assert.equal(invoke("(+ 40 2)"),expected);
+    }
   }
   console.log(output, bytes.length, "raw", gzipSync(bytes, {level:9}).length, "gzip bytes");
 }

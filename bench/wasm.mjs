@@ -1,6 +1,7 @@
 const pageSize = 65536;
 const initial = 18; // linker minimum verified in scripts/bounded-wasm.mjs
 const exhausted = Symbol("Wasm growth denied");
+const stackExhausted = Symbol("Wasm stack exhausted");
 
 export async function load(bytes, operation = "eval", {physicalMemoryBytes = 128 * 1024 * 1024} = {}) {
   if (!Number.isSafeInteger(physicalMemoryBytes) || physicalMemoryBytes < initial * pageSize ||
@@ -36,12 +37,14 @@ export async function load(bytes, operation = "eval", {physicalMemoryBytes = 128
       throw new TypeError("physicalMemoryBytes can only be set at instance creation");
     try { return invoke(source, options); }
     catch (error) {
-      if (error !== exhausted) throw error;
+      if (error !== exhausted && error !== stackExhausted && !(error instanceof WebAssembly.RuntimeError)) throw error;
       // Never call the interrupted allocator again. Clear its arena and
       // recreate globals and function bindings without a second linear heap.
       invoke = null;
       new Uint8Array(memory.buffer).fill(0);
       invoke = initialize();
+      if (error === stackExhausted) throw new Error("Physical Wasm stack limit exhausted");
+      if (error !== exhausted) throw error;
       throw new Error("Physical memory limit exhausted");
     }
   }
@@ -115,7 +118,8 @@ function bind(e, operation) {
       if (n < 0) throw new Error(value);
       return value;
     } catch (error) {
-      interrupted = error === exhausted;
+      interrupted = error === exhausted || error instanceof WebAssembly.RuntimeError;
+      if (interrupted && e.forma_stack_fault?.value) throw stackExhausted;
       throw error;
     } finally {
       if (!interrupted) e.blood_free(ptr, input.length || 1);

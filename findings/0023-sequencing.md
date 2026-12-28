@@ -34,3 +34,5 @@ currently expressible version; exposing bind directly could change the
 cost. The 12 candidate lines in `effects.blood:89–100` stay in Blood,
 with zero shipping prelude changes. A separate 40-binding probe trapped
 in the stateless Wasm checker; it is excluded from the timing comparison.
+MIN-2a added a stack guard to the bounded modules. The probe now reports
+the physical stack limit and the same adapter accepts another call.

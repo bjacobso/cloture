@@ -68,6 +68,15 @@ Use `null`, booleans, strings, numbers, signed 64-bit `bigint`, arrays and plain
 
 Each session owns private Wasm linear memory. Binaryen Asyncify suspends its Blood loop between calls. Rebuild the persistent module and deploy it with the matching adapter: the build uses Binaryen's `wasm-dis` and `wasm-as` to route growth through the host. The existing `forma.wasm` and `forma-api.wasm` remain stateless.
 
+The bounded **stateless** artifacts also guard the linker's 1 MiB linear
+stack. `bench/wasm.mjs` reports `Physical Wasm stack limit exhausted`
+when a descending frame would cross its lower bound. It clears linear
+memory and recreates the instance before the next call. Other Wasm
+traps are rethrown after reset. A host using the raw bounded artifacts
+can read the exported `forma_stack_fault` flag after a trap and must
+discard the interrupted instance. This physical limit is independent of
+the source depth budget: lowering a flat sequence creates nested calls.
+
 #### Limiting session memory
 
 Set `physicalMemoryBytes` at creation only. The default is 128 MiB. The adapter accepts integer byte counts from 9 MiB to 4 GiB and rounds down to whole 64 KiB pages. The engine enforces that maximum across requests, including retained definitions, the 8 MiB linear stack, the 256 KiB Asyncify buffer and two 1 MiB exchange buffers. Creation fails if these do not fit; allow at least 12 MiB for small scripts. Read `session.physicalMemoryBytes` for the effective ceiling and `session.linearMemoryBytes` for current linear memory capacity. Capacity can stay high after recovery and reads as zero after disposal.
