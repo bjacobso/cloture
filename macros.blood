@@ -45,7 +45,8 @@ priv fn register_macro(mut session: forma.Session, id: u64, mut walk: forma.Walk
 }
 
 priv fn fill_template(mut nodes: Vec<forma.Node>, id: u64, level: u64, slots: Map<str, u64>,
-                      rest: str, tail: Vec<u64>, site: str, mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+                      rest: str, tail: Vec<u64>, source: u64, mut phase: forma.SyntaxPhase, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint, forma.PhaseCheck } fails { forma.Problem } {
+    let site = nodes[source].at.clone()
     forma.visit(mut walk, site)?
     forma.syntax_space(mut walk, nodes[id])?
     let n = nodes[id].clone()
@@ -59,12 +60,12 @@ priv fn fill_template(mut nodes: Vec<forma.Node>, id: u64, level: u64, slots: Ma
                 if nodes[n.children[1]].children.len() != 1 {
                     fail forma.problem_at(nodes[n.children[1]].at, "syntax-site expects no arguments", .General)
                 }
-                return computed_literal(mut nodes, .Text(site.clone()), site, 0, mut walk)?
+                return computed_literal(mut nodes, .Text(site.clone()), source, 0, mut walk)?
             }
             if forma.form_head(nodes, n.children[1]) == "compute" {
                 let parts = nodes[n.children[1]].children.clone()
                 if parts.len() != 2 { fail forma.problem_at(site, "compute expects one expression", .General) }
-                return compute_template(mut nodes, parts[1], slots, site, mut phase, mut walk)?
+                return compute_template(mut nodes, parts[1], slots, source, mut phase, mut walk)?
             }
             if slots.lookup(nodes[n.children[1]].text) is .Some(arg) { return arg }
         }
@@ -86,10 +87,10 @@ priv fn fill_template(mut nodes: Vec<forma.Node>, id: u64, level: u64, slots: Ma
                 children.push(arg)
             }
         } else {
-            children.push(fill_template(mut nodes, child, inner, slots, rest, tail, site, mut phase, mut walk)?)
+            children.push(fill_template(mut nodes, child, inner, slots, rest, tail, source, mut phase, mut walk)?)
         }
     }
-    let output = forma.node(mut nodes, n.text, site, children)
+    let output = forma.node(mut nodes, n.text, source, children)
     nodes[output].origin = walk.origin
     nodes[output].authored = if n.authored == 0 { id + 1 } else { n.authored }
     output
@@ -123,7 +124,7 @@ priv fn expand_syntax(mut nodes: Vec<forma.Node>, macros: Map<str, forma.Macro>,
         children.push(value)
     }
     if !changed { return id }
-    let output = forma.node(mut nodes, n.text, n.at, children)
+    let output = forma.node(mut nodes, n.text, id, children)
     nodes[output].origin = n.origin
     nodes[output].authored = n.authored
     output
@@ -169,7 +170,7 @@ priv fn expand_call(mut nodes: Vec<forma.Node>, macros: Map<str, forma.Macro>, o
     // Resolve template-local binders before inserting arguments, so an
     // introduced let or lambda cannot capture a caller's identifier.
     let template = forma.resolve_expr(mut nodes, m.template, Map.new(), mut walk)?
-    let code = fill_template(mut nodes, template, 1, args, m.rest, tail, n.at, mut phase, mut walk)?
+    let code = fill_template(mut nodes, template, 1, args, m.rest, tail, id, mut phase, mut walk)?
     let lowered = lower(mut nodes, code, mut walk)?
     expand_syntax(mut nodes, macros, lowered, depth + 1, top, mut phase, mut walk)?
 }

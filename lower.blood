@@ -2,8 +2,14 @@ namespace forma
 
 // Build generated nodes after the original source. Keep each generated
 // operation at the location of the syntax that requested it.
-pub fn node(mut nodes: Vec<Node>, text: str, at: str, move children: Vec<u64>) -> u64 {
-    located_node(mut nodes, text, position(at), at, children)
+pub fn node(mut nodes: Vec<Node>, text: str, source: u64, move children: Vec<u64>) -> u64 {
+    let site = nodes[source].site
+    let at = nodes[source].at.clone()
+    located_node(mut nodes, text, site, at, children)
+}
+
+priv fn host_node(mut nodes: Vec<Node>, text: str, label: str, move children: Vec<u64>) -> u64 {
+    located_node(mut nodes, text, Position { path_bytes: label.len() }, label, children)
 }
 
 priv fn located_node(mut nodes: Vec<Node>, text: str, site: Position, at: str, move children: Vec<u64>) -> u64 {
@@ -14,15 +20,15 @@ priv fn located_node(mut nodes: Vec<Node>, text: str, site: Position, at: str, m
 
 namespace forma.expander
 
-priv fn temporary(mut nodes: Vec<forma.Node>, at: str, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+priv fn temporary(mut nodes: Vec<forma.Node>, source: u64, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
     let serial = nodes.len()
     while true {
         let candidate = "__forma_$serial"
         let found = for n in nodes {
-            forma.visit(mut walk, at)?
+            forma.visit(mut walk, nodes[source].at)?
             if n.text == candidate { break true }
         } else { false }
-        if !found { return forma.node(mut nodes, candidate, at, []) }
+        if !found { return forma.node(mut nodes, candidate, source, []) }
         serial += 1
     }
     nodes.len()
@@ -39,26 +45,25 @@ priv fn unpack(mut nodes: Vec<forma.Node>, pattern_id: u64, input: u64,
         pairs.push(input)
         return
     }
-    let temp = temporary(mut nodes, pat.at, mut walk)?
+    let temp = temporary(mut nodes, pattern_id, mut walk)?
     pairs.push(temp)
     pairs.push(input)
     if record && pat.children.len() % 2 != 0 { fail forma.problem_at(pat.at, "incomplete binding", .General) }
     let i: u64 = 0
     while i < pat.children.len() {
         let target = if record { pat.children[i + 1] } else { pat.children[i] }
-        let at = nodes[target].at.clone()
-        let op = forma.node(mut nodes, if record { "get" } else { "nth" }, at, [])
-        let index = if record { pat.children[i] } else { forma.node(mut nodes, "$i", at, []) }
+        let op = forma.node(mut nodes, if record { "get" } else { "nth" }, target, [])
+        let index = if record { pat.children[i] } else { forma.node(mut nodes, "$i", target, []) }
         if record && !nodes[index].text.starts_with(":") {
-            fail forma.problem_at(at, "expected keyword in record pattern", .General)
+            fail forma.problem_at(nodes[target].at, "expected keyword in record pattern", .General)
         }
-        let access = forma.node(mut nodes, "(", at, [op, temp, index])
+        let access = forma.node(mut nodes, "(", target, [op, temp, index])
         unpack(mut nodes, target, access, mut pairs, mut walk)?
         i += if record { 2 } else { 1 }
     }
 }
 
-priv fn wrap_let(mut nodes: Vec<forma.Node>, at: str, move pairs: Vec<u64>, body: u64) -> u64 {
+priv fn wrap_let(mut nodes: Vec<forma.Node>, at: u64, move pairs: Vec<u64>, body: u64) -> u64 {
     let op = forma.node(mut nodes, "let", at, [])
     let bindings = forma.node(mut nodes, "[", at, pairs)
     forma.node(mut nodes, "(", at, [op, bindings, body])
@@ -86,17 +91,17 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
     if head == ":" && xs.len() == 3 && (nodes[xs[1]].text == "(" || nodes[xs[1]].text == "[" ||
         nodes[xs[1]].text == "{" || forma.number(nodes[xs[1]].text) || nodes[xs[1]].text.starts_with("\"") ||
         nodes[xs[1]].text == "true" || nodes[xs[1]].text == "false" || nodes[xs[1]].text == "nil") {
-        let op = forma.node(mut nodes, "F#ascribe", at, [])
+        let op = forma.node(mut nodes, "F#ascribe", id, [])
         let value = lower(mut nodes, xs[1], mut walk)?
-        return forma.node(mut nodes, "(", at, [op, value, xs[2]])
+        return forma.node(mut nodes, "(", id, [op, value, xs[2]])
     }
     if head == "error" {
         if xs.len() != 3 { fail forma.problem_at(at, "error expects name and payload", .General) }
-        let op = forma.node(mut nodes, "type", at, [])
-        let tagged = forma.node(mut nodes, "Tagged", at, [])
-        let constructor = forma.node(mut nodes, "(", at, [xs[1], xs[2]])
-        let body = forma.node(mut nodes, "(", at, [tagged, constructor])
-        return forma.node(mut nodes, "(", at, [op, xs[1], body])
+        let op = forma.node(mut nodes, "type", id, [])
+        let tagged = forma.node(mut nodes, "Tagged", id, [])
+        let constructor = forma.node(mut nodes, "(", id, [xs[1], xs[2]])
+        let body = forma.node(mut nodes, "(", id, [tagged, constructor])
+        return forma.node(mut nodes, "(", id, [op, xs[1], body])
     }
     if head == "service" { return id }
     if head == "effect" {
@@ -105,7 +110,7 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
         walk.direct = true
         let body = lower(mut nodes, xs[1], mut walk)?
         walk.direct = outer
-        return direct_body(mut nodes, body, at, mut walk)?
+        return direct_body(mut nodes, body, id, mut walk)?
     }
     if head == "await" {
         if !walk.direct { fail forma.problem_at(at, "await requires an enclosing effect body", .General) }
@@ -128,22 +133,22 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
         let i = xs.len() - 2
         while i > 1 {
             i -= 2
-            let op = forma.node(mut nodes, "if", at, [])
+            let op = forma.node(mut nodes, "if", id, [])
             let condition = lower(mut nodes, xs[i], mut walk)?
             let value = lower(mut nodes, xs[i + 1], mut walk)?
-            result = forma.node(mut nodes, "(", at, [op, condition, value, result])
+            result = forma.node(mut nodes, "(", id, [op, condition, value, result])
         }
         return result
     }
     if head == "do" {
-        if xs.len() == 1 { return forma.node(mut nodes, "nil", at, []) }
+        if xs.len() == 1 { return forma.node(mut nodes, "nil", id, []) }
         let pairs: Vec<u64> = []
         for i in 1..xs.len() - 1 {
-            pairs.push(temporary(mut nodes, at, mut walk)?)
+            pairs.push(temporary(mut nodes, id, mut walk)?)
             pairs.push(lower(mut nodes, xs[i], mut walk)?)
         }
         let body = lower(mut nodes, xs[xs.len() - 1], mut walk)?
-        return wrap_let(mut nodes, at, pairs, body)
+        return wrap_let(mut nodes, id, pairs, body)
     }
     if head == "let" && xs.len() == 3 && nodes[xs[1]].text == "[" {
         let bindings = nodes[xs[1]].children.clone()
@@ -156,10 +161,11 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
             i += 2
         }
         let body = lower(mut nodes, xs[2], mut walk)?
-        return wrap_let(mut nodes, at, pairs, body)
+        return wrap_let(mut nodes, id, pairs, body)
     }
     if (head == "fn" && xs.len() == 3) || ((head == "define" || head == "define-for-syntax") && xs.len() == 4) {
-        let params = nodes[xs[xs.len() - 2]].clone()
+        let params_id = xs[xs.len() - 2]
+        let params = nodes[params_id].clone()
         if params.text != "[" { fail forma.problem_at(params.at, "expected parameter vector", .General) }
         let args: Vec<u64> = []
         let pairs: Vec<u64> = []
@@ -167,7 +173,7 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
             forma.visit(mut walk, at)?
             let param = nodes[p].clone()
             if param.text == "[" || param.text == "{" {
-                let temp = temporary(mut nodes, param.at, mut walk)?
+                let temp = temporary(mut nodes, p, mut walk)?
                 args.push(temp)
                 unpack(mut nodes, p, temp, mut pairs, mut walk)?
             } else { args.push(p) }
@@ -176,11 +182,11 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
         walk.direct = false
         let body = lower(mut nodes, xs[xs.len() - 1], mut walk)?
         walk.direct = outer
-        if pairs.len() > 0 { body = wrap_let(mut nodes, params.at, pairs, body) }
-        let op = forma.node(mut nodes, "fn", at, [])
-        let vector = forma.node(mut nodes, "[", params.at, args)
-        let lambda = forma.node(mut nodes, "(", at, [op, vector, body])
-        if head != "fn" { return forma.node(mut nodes, "(", at, [xs[0], xs[1], lambda]) }
+        if pairs.len() > 0 { body = wrap_let(mut nodes, params_id, pairs, body) }
+        let op = forma.node(mut nodes, "fn", id, [])
+        let vector = forma.node(mut nodes, "[", params_id, args)
+        let lambda = forma.node(mut nodes, "(", id, [op, vector, body])
+        if head != "fn" { return forma.node(mut nodes, "(", id, [xs[0], xs[1], lambda]) }
         return lambda
     }
     let children: Vec<u64> = []
@@ -190,6 +196,6 @@ priv fn lower_node(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) ->
         if value != child { changed = true }
         children.push(value)
     }
-    if changed { return forma.node(mut nodes, n.text, at, children) }
+    if changed { return forma.node(mut nodes, n.text, id, children) }
     id
 }

@@ -213,7 +213,7 @@ priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, checked: 
     put(mut w, mut budget, "emit-core", ",\"children\":${std.json.encode(n.children)},\"optional\":${std.json.encode(n.optional)},\"at\":")?
     json_string(mut w, mut budget, n.at)?
     put(mut w, mut budget, "emit-core", ",\"authored\":")?
-    json_string(mut w, mut budget, authored_at(nodes, id))?
+    json_string(mut w, mut budget, display_site(authored_site(nodes, id)))?
     put(mut w, mut budget, "emit-core", ",\"frames\":[")?
     if n.origin > 0 {
         let parent = n.origin - 1
@@ -222,7 +222,7 @@ priv fn core_node(mut w: Writer, mut budget: Budget, nodes: Vec<Node>, checked: 
         for i in 0..frames.len() {
             let .Some(frame) = nodes[frames[i]].frame else { fail problem_at(n.at, "missing expansion frame", .General) }
             if i > 0 { put(mut w, mut budget, "emit-core", ",")? }
-            put(mut w, mut budget, "emit-core", std.json.encode(frame.get()))?
+            put(mut w, mut budget, "emit-core", std.json.encode(display_frame(frame.view())))?
         }
     }
     put(mut w, mut budget, "emit-core", "],\"type\":")?

@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-4 · Generated origins
+
+Generated nodes copy coordinates from source IDs. Expansion frames
+retain typed locations across editor compaction. The regression test
+distinguishes an opaque `provider:3:7` label from source coordinates.
+`node bench/core-export.mjs` validated 148 successful graphs and
+`node bench/expansion.mjs ../forma-lang` exercised trace output.
+Legacy diagnostic APIs receiving only text still parse printed sites.
+
 ## 2026-12-28 · HOST-3 · SQLite contacts executable
 
 `node scripts/build-contacts.mjs` packages the Wasm engine, host and

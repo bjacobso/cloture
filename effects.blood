@@ -61,30 +61,30 @@ priv fn lower_action(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) 
         let spec = nodes[xs[1]].children.clone()
         let _ = forma.name(nodes[spec[0]])?
         forma.scratch(mut walk.temporary, 8, 96, at, walk.phase)?
-        let op = forma.node(mut nodes, "F#scope", at, [])
+        let op = forma.node(mut nodes, "F#scope", id, [])
         let acquire = lower(mut nodes, spec[1], mut walk)?
         let parts: Vec<u64> = [op, acquire]
         for child in [xs[2], spec[2]] {
-            let site = nodes[child].at.clone()
+            let site = child
             let f = forma.node(mut nodes, "fn", site, [])
             let params = forma.node(mut nodes, "[", site, [spec[0]])
             let body = lower(mut nodes, child, mut walk)?
             parts.push(forma.node(mut nodes, "(", site, [f, params, body]))
         }
-        return forma.node(mut nodes, "(", at, parts)
+        return forma.node(mut nodes, "(", id, parts)
     }
     if forma.form_head(nodes, id) == "catch" {
         if xs.len() != 4 || nodes[xs[2]].text != "(" || nodes[xs[2]].children.len() != 2 {
             fail forma.problem_at(at, "expected (catch action (Error binding) handler)", .General)
         }
         let pat = nodes[xs[2]].children.clone()
-        let op = forma.node(mut nodes, "F#catch", at, [])
-        let f = forma.node(mut nodes, "fn", at, [])
-        let params = forma.node(mut nodes, "[", at, [pat[1]])
+        let op = forma.node(mut nodes, "F#catch", id, [])
+        let f = forma.node(mut nodes, "fn", id, [])
+        let params = forma.node(mut nodes, "[", id, [pat[1]])
         let action = lower(mut nodes, xs[1], mut walk)?
         let body = lower(mut nodes, xs[3], mut walk)?
-        let handler = forma.node(mut nodes, "(", at, [f, params, body])
-        return forma.node(mut nodes, "(", at, [op, action, handler, pat[0]])
+        let handler = forma.node(mut nodes, "(", id, [f, params, body])
+        return forma.node(mut nodes, "(", id, [op, action, handler, pat[0]])
     }
     if xs.len() != 3 || nodes[xs[1]].text != "[" || nodes[xs[1]].children.len() % 2 != 0 {
         fail forma.problem_at(at, "expected do! bindings and body", .General)
@@ -95,12 +95,12 @@ priv fn lower_action(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) 
     while i > 0 {
         i -= 2
         let action = lower(mut nodes, pairs[i + 1], mut walk)?
-        body = bind_action(mut nodes, at, action, pairs[i], body)
+        body = bind_action(mut nodes, id, action, pairs[i], body)
     }
     body
 }
 
-priv fn bind_action(mut nodes: Vec<forma.Node>, at: str, action: u64, param: u64, body: u64) -> u64 {
+priv fn bind_action(mut nodes: Vec<forma.Node>, at: u64, action: u64, param: u64, body: u64) -> u64 {
     let op = forma.node(mut nodes, "F#bind", at, [])
     let f = forma.node(mut nodes, "fn", at, [])
     let params = forma.node(mut nodes, "[", at, [param])

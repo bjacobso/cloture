@@ -35,33 +35,33 @@ pub fn stage_syntax(mut nodes: Vec<Node>, id: u64, level: u64, mut walk: Walk) -
     let parts: Vec<u64> = []
     if level > 0 {
         scratch(mut walk.temporary, 2, 72, n.at, walk.phase)?
-        parts.push(node(mut nodes, "F#build", n.at, []))
-        parts.push(node(mut nodes, n.text, n.at, []))
+        parts.push(node(mut nodes, "F#build", id, []))
+        parts.push(node(mut nodes, n.text, id, []))
     } else if head == "syntax-error" {
         if n.children.len() != 3 || !nodes[n.children[2]].text.starts_with("\"") {
             fail problem_at(n.at, "syntax-error expects syntax and a message literal", .General)
         }
-        let op = node(mut nodes, "F#syntax-error", n.at, [])
+        let op = node(mut nodes, "F#syntax-error", id, [])
         let arg = stage_syntax(mut nodes, n.children[1], 0, mut walk)?
-        return node(mut nodes, "(", n.at, [op, arg, n.children[2]])
+        return node(mut nodes, "(", id, [op, arg, n.children[2]])
     } else if head == "syntax-kind" || head == "syntax-children" || head == "syntax-token" {
         if n.children.len() != 2 { fail problem_at(n.at, "expected one syntax argument", .General) }
-        let op = node(mut nodes, "F#$head", n.at, [])
+        let op = node(mut nodes, "F#$head", id, [])
         let arg = stage_syntax(mut nodes, n.children[1], 0, mut walk)?
-        return node(mut nodes, "(", n.at, [op, arg])
+        return node(mut nodes, "(", id, [op, arg])
     } else if n.children.len() == 0 { return id }
     for child in n.children {
         if inner == 1 && form_head(nodes, child) == "unquote-splicing" {
             let splice = nodes[child].clone()
             let _ = quote_level(splice, "unquote-splicing", inner)?
             syntax_space(mut walk, splice)?
-            let op = node(mut nodes, "F#splice", splice.at, [])
+            let op = node(mut nodes, "F#splice", child, [])
             let expr = forma.expander.lower(mut nodes, splice.children[1], mut walk)?
             let arg = stage_syntax(mut nodes, expr, 0, mut walk)?
-            parts.push(node(mut nodes, "(", splice.at, [op, arg]))
+            parts.push(node(mut nodes, "(", child, [op, arg]))
         } else { parts.push(stage_syntax(mut nodes, child, inner, mut walk)?) }
     }
-    node(mut nodes, if level > 0 { "(" } else { n.text.clone() }, n.at, parts)
+    node(mut nodes, if level > 0 { "(" } else { n.text.clone() }, id, parts)
 }
 
 @derive(Copy)

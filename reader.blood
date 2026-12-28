@@ -5,7 +5,7 @@ namespace forma
 pub struct Node {
     core: Core
     site: Position
-    frame: Option<Box<ExpansionFrame>> = .None
+    frame: Option<Box<ExpansionOrigin>> = .None
     text: str
     at: str
     children: Vec<u64> = []

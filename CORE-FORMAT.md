@@ -123,3 +123,13 @@ document to `evaluateCore`. The model uses JS recursion and targets the
 portable fixture subset. It does not model resource budgets, floating
 point, `handle`, or runtime schema, reference, entry or syntax operations.
 The default gate samples ten generated programs; `--full` runs all 10,000.
+## Origin representation
+
+The syntax arena carries a path length, line and byte column alongside
+each display label. Lowering, lexical resolution and template expansion
+copy the coordinates from a source node ID. Expansion frames own the
+definition, invocation and argument locations so they survive editor
+compaction. `emit-core` renders these locations at the format boundary;
+the existing `at`, `authored` and frame strings remain compatible.
+Imported library graph labels are opaque to the emitter. Host diagnostics
+that receive only a printed label still use the compatibility adapter.

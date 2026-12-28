@@ -365,7 +365,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **HOST-2b. Concurrent MCP cancellation.** [Stdio test](bench/mcp-cancel.py) cancelled live tools with numeric and text IDs and retried on the same connection.
 - [x] **HOST-2c. Compiled data contracts.** [Nullable contracts](bench/linked-data.mjs) passed 18 HTTP/RPC/MCP cases. Escaping local failure payloads must also be host data.
 - [x] **HOST-3.** [SQLite contacts](HOSTS.md#sqlite-contacts-executable) packages the Wasm session into one Node 24 executable script. Verified grants, create, pair rollback, restart, read-back and two migration versions.
-- [ ] **HOST-4.** Remove the remaining generated sites that use printed positions; carry structured origins instead.
+- [x] **HOST-4.** [Structured origins](CORE-FORMAT.md#origin-representation) pass source IDs through generation and store typed macro locations. The wire format still renders strings.
 - [ ] **HOST-5.** Independent implementation comparison for the lending rules and journeys.
 - [ ] **HOST-6.** Stretch: Forma-controlled layout and styling, desktop interaction and resource lifetime verification.
 
@@ -395,7 +395,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | [Nine experiments](findings/core-size.md), 21 expression variants and 33 primitives. [Lean](findings/0022-core-safety.md) checked integer vector lookup | No lower bound. General safety proof needs a recursive heap invariant |
+| Core size | [Nine experiments](findings/core-size.md), 21 expression variants and 33 primitives. [Lean](findings/0022-core-safety.md) checked integer vector lookup. [Structured origins](CORE-FORMAT.md#origin-representation) preserved 148 exported fixture graphs. | No lower bound. General safety proof needs a recursive heap invariant |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; [two locals inspected on both engines](EMBEDDING.md#pause-a-pure-call) | Full check every 30 edits; one breakpoint per pure call; isolated native debugging unavailable |
@@ -511,6 +511,7 @@ node bench/first-contact.mjs
 node bench/compare.mjs ../forma-lang
 node bench/check.mjs ../forma-lang
 node bench/expansion.mjs ../forma-lang
+node bench/core-export.mjs
 node bench/session-sharing.mjs
 node bench/sessions.mjs
 python3 bench/native.py

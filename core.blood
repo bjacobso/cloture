@@ -145,10 +145,10 @@ test "action and syntax dispatch survive operator token changes" {
     let inner = nodes[root].children[1]
     let token = nodes[inner].children[0]
     nodes[token].text = "fail"
-    let input = node(mut nodes, "F#input", "dispatch", [])
-    let tree = node(mut nodes, "(", "dispatch", [input, inner])
-    let kind = node(mut nodes, "F#syntax-kind", "dispatch", [])
-    let query = node(mut nodes, "(", "dispatch", [kind, tree])
+    let input = host_node(mut nodes, "F#input", "dispatch", [])
+    let tree = node(mut nodes, "(", input, [input, inner])
+    let kind = node(mut nodes, "F#syntax-kind", input, [])
+    let query = node(mut nodes, "(", input, [kind, tree])
     nodes[kind].text = "F#syntax-token"
     provide { LocalCheckpoint } {
         let cancel = Atomic.new<bool>(false)

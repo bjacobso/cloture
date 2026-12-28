@@ -79,7 +79,7 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
     let xs = n.children
     if xs.len() == 0 {
         if scope.lookup(n.text) is .Some(key) {
-            if key != n.text { return node(mut nodes, key, n.at, []) }
+            if key != n.text { return node(mut nodes, key, id, []) }
             return id
         }
         if n.text.contains(".") && !n.text.starts_with("\"") && !n.text.starts_with(":") {
@@ -87,10 +87,10 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
                 if n.text.byte(i) == '.' && i + 1 < n.text.len() {
                     let prefix = n.text[0..i].clone()
                     if scope.lookup(prefix) is .Some(binding) && binding.starts_with("L#") {
-                        let get = node(mut nodes, "get", n.at, [])
-                        let local = node(mut nodes, binding, n.at, [])
-                        let field = node(mut nodes, ":${n.text[i + 1..n.text.len()]}", n.at, [])
-                        return node(mut nodes, "(", n.at, [get, local, field])
+                        let get = node(mut nodes, "get", id, [])
+                        let local = node(mut nodes, binding, id, [])
+                        let field = node(mut nodes, ":${n.text[i + 1..n.text.len()]}", id, [])
+                        return node(mut nodes, "(", id, [get, local, field])
                     }
                     break
                 }
@@ -119,7 +119,7 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
             }
             let unique = "L#${p}/$key"
             let site = nodes[p].at.clone()
-            bindings.push(node(mut nodes, unique, site, []))
+            bindings.push(node(mut nodes, unique, p, []))
             if head == "let" {
                 if i + 1 >= old.children.len() { fail problem_at(site, "missing binding value", .General) }
                 i += 1
@@ -128,9 +128,9 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
             inner.insert(key, unique)
             i += 1
         }
-        let args = node(mut nodes, "[", old.at, bindings)
+        let args = node(mut nodes, "[", xs[1], bindings)
         let body = resolve_expr(mut nodes, xs[2], inner, mut walk)?
-        return node(mut nodes, "(", n.at, [xs[0], args, body])
+        return node(mut nodes, "(", id, [xs[0], args, body])
     }
     if head == "match" && xs.len() >= 4 && xs.len() % 2 == 0 {
         let parts: Vec<u64> = [xs[0], resolve_expr(mut nodes, xs[1], scope, mut walk)?]
@@ -147,16 +147,15 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
                     let p = pat.children[j]
                     let key = name(nodes[p])?
                     let unique = "L#${p}/$key"
-                    let site = nodes[p].at.clone()
-                    rebuilt.push(node(mut nodes, unique, site, []))
+                    rebuilt.push(node(mut nodes, unique, p, []))
                     inner.insert(key, unique)
                 }
-                parts.push(node(mut nodes, "(", pat.at, rebuilt))
+                parts.push(node(mut nodes, "(", xs[i], rebuilt))
             } else { parts.push(resolve_expr(mut nodes, xs[i], scope, mut walk)?) }
             parts.push(resolve_expr(mut nodes, xs[i + 1], inner, mut walk)?)
             i += 2
         }
-        return node(mut nodes, "(", n.at, parts)
+        return node(mut nodes, "(", id, parts)
     }
     let parts: Vec<u64> = []
     let changed = false
@@ -166,7 +165,7 @@ priv fn resolve_node(mut nodes: Vec<Node>, id: u64, scope: Map<str, str>, mut wa
         if resolved_id != child { changed = true }
     }
     if !changed { return id }
-    node(mut nodes, n.text, n.at, parts)
+    node(mut nodes, n.text, id, parts)
 }
 
 priv service ModuleSource {

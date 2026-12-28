@@ -8,10 +8,34 @@ pub struct ExpansionFrame {
     arguments: Vec<str>
 }
 
-priv fn authored_at(nodes: Vec<Node>, id: u64) -> str {
+// Frame locations outlive their source arena when the editor compacts
+// syntax. Keep owned paths and coordinates until the wire boundary.
+priv struct ExpansionOrigin {
+    name: str
+    definition: Location
+    invocation: Location
+    arguments: Vec<Location>
+}
+
+priv fn display_site(loc: Location) -> str {
+    match loc {
+        .Source(path, line, column) => "$path:$line:$column",
+        .Host(label) => label.clone()
+    }
+}
+
+priv fn display_frame(origin: ExpansionOrigin) -> ExpansionFrame {
+    let arguments: Vec<str> = []
+    for loc in origin.arguments { arguments.push(display_site(loc)) }
+    ExpansionFrame { name: origin.name.clone(), definition: display_site(origin.definition),
+                     invocation: display_site(origin.invocation), arguments }
+}
+
+priv fn authored_site(nodes: Vec<Node>, id: u64) -> Location {
     let source = nodes[id].authored
-    if source == 0 { return nodes[id].at.clone() }
-    nodes[source - 1].at.clone()
+    let n = nodes[if source == 0 { id } else { source - 1 }]
+    if n.site.line == 0 { return .Host(n.at.clone()) }
+    .Source(n.at[0..n.site.path_bytes].clone(), n.site.line, n.site.column)
 }
 
 // Each call owns a single frame. Its children are the preceding frames
@@ -19,19 +43,19 @@ priv fn authored_at(nodes: Vec<Node>, id: u64) -> str {
 // Shared prefixes occur once, even when the factory also produced the call.
 pub fn expansion_frame(mut nodes: Vec<Node>, id: u64, definition: u64, mut walk: Walk) -> u64 needs { Checkpoint } fails { Problem } {
     let n = nodes[id].clone()
-    let arguments: Vec<str> = []
+    let arguments: Vec<Location> = []
     scratch(mut walk.temporary, n.children.len(), 32, n.at, "expansion arguments")?
     for i in 1..n.children.len() {
         visit(mut walk, n.at)?
-        arguments.push(authored_at(nodes, n.children[i]))
+        arguments.push(authored_site(nodes, n.children[i]))
     }
     let label = form_head(nodes, id)
     if label.starts_with("M#") {
         let parts = std.text.splitn(label, "/", 2)
         if parts.len() == 2 { label = parts[1].clone() }
     }
-    let frame = ExpansionFrame { name: label, definition: authored_at(nodes, definition),
-                                 invocation: authored_at(nodes, id), arguments }
+    let frame = ExpansionOrigin { name: label, definition: authored_site(nodes, definition),
+                                  invocation: authored_site(nodes, id), arguments }
     let ancestors: Vec<u64> = []
     let seen: Set<u64> = Set.new()
     for link in [nodes[definition].origin, n.origin] {
@@ -44,9 +68,9 @@ pub fn expansion_frame(mut nodes: Vec<Node>, id: u64, definition: u64, mut walk:
         }
         if seen.insert(parent) { ancestors.push(parent) }
     }
-    let text = std.json.encode(frame)
+    let text = std.json.encode(display_frame(frame))
     scratch(mut walk.temporary, text.len() + 96, 1, n.at, "expansion frame")?
-    let index = node(mut nodes, "F#trace", n.at, ancestors)
+    let index = node(mut nodes, "F#trace", id, ancestors)
     nodes[index].frame = .Some(Box.new(frame))
     index + 1
 }
@@ -76,9 +100,10 @@ pub fn traced_problem(nodes: Vec<Node>, link: u64, e: Problem) -> Problem {
     chain.push(link - 1)
     for id in chain {
         let .Some(value) = nodes[id].frame else { continue }
-        diagnostic.frames.push(value.get())
+        let rendered = display_frame(value.view())
         result.message.push("\n  expanded ")
-        result.message.push(std.json.encode(value.get()))
+        result.message.push(std.json.encode(rendered))
+        diagnostic.frames.push(rendered)
     }
     result.diagnostic = .Some(Box.new(diagnostic))
     result
@@ -110,10 +135,20 @@ priv fn expansion_report(nodes: Vec<Node>, mut budget: Budget) -> str fails { Pr
     for n in nodes {
         let .Some(frame) = n.frame else { continue }
         if out.text.len() > 1 { put(mut out, mut budget, "trace", ",")? }
-        put(mut out, mut budget, "trace", std.json.encode(frame.get()))?
+        put(mut out, mut budget, "trace", std.json.encode(display_frame(frame.view())))?
     }
     put(mut out, mut budget, "trace", "]")?
     out.text
+}
+
+test "generated nodes retain structured coordinates and opaque host labels" {
+    let nodes: Vec<Node> = []
+    let root = host_node(mut nodes, "x", "provider:3:7", [])
+    let child = node(mut nodes, "y", root, [])
+    assert authored_site(nodes, child) == .Host("provider:3:7")
+    let source = located_node(mut nodes, "x", Position { path_bytes: 4, line: 9, column: 6 }, "π:7:9:6", [])
+    let derived = node(mut nodes, "y", source, [])
+    assert authored_site(nodes, derived) == .Source("π:7", 9, 6)
 }
 
 test "source paths cannot impersonate a budget failure" {

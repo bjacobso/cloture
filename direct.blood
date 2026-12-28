@@ -5,13 +5,13 @@ namespace forma.expander
 @derive(Copy)
 priv struct Direct { id: u64, action: bool = false }
 
-priv fn direct_name(mut nodes: Vec<forma.Node>, at: str) -> u64 {
+priv fn direct_name(mut nodes: Vec<forma.Node>, at: u64) -> u64 {
     // The reader reserves F# and lexical resolution runs after lowering.
     let key = "F#await${nodes.len()}"
     forma.node(mut nodes, key, at, [])
 }
 
-priv fn direct_result(mut nodes: Vec<forma.Node>, value: Direct, at: str) -> u64 {
+priv fn direct_result(mut nodes: Vec<forma.Node>, value: Direct, at: u64) -> u64 {
     if value.action { return value.id }
     let op = forma.node(mut nodes, "succeed", at, [])
     forma.node(mut nodes, "(", at, [op, value.id])
@@ -25,9 +25,9 @@ priv fn direct_depth(nodes: Vec<forma.Node>, id: u64, depth: u64, mut walk: form
     for child in nodes[id].children { direct_depth(nodes, child, depth + 1, mut walk)? }
 }
 
-priv fn direct_body(mut nodes: Vec<forma.Node>, id: u64, at: str, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
+priv fn direct_body(mut nodes: Vec<forma.Node>, id: u64, at: u64, mut walk: forma.Walk) -> u64 needs { forma.Checkpoint } fails { forma.Problem } {
     direct_depth(nodes, id, 0, mut walk)?
-    forma.scratch(mut walk.temporary, 11, 96, at, walk.phase)?
+    forma.scratch(mut walk.temporary, 11, 96, nodes[at].at, walk.phase)?
     let value = direct_expr(mut nodes, id, mut walk)?
     // Delay even pure work before the first await until the action runs.
     let body = direct_result(mut nodes, value, at)
@@ -54,13 +54,13 @@ priv fn direct_expr(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) -
         let pairs = nodes[xs[1]].children.clone()
         forma.scratch(mut walk.temporary, pairs.len() / 2, 480, at, walk.phase)?
         let tail = direct_expr(mut nodes, xs[2], mut walk)?
-        let body = direct_result(mut nodes, tail, at)
+        let body = direct_result(mut nodes, tail, id)
         let changed = tail.action
         let i = pairs.len()
         while i > 0 {
             i -= 2
             let value = direct_expr(mut nodes, pairs[i + 1], mut walk)?
-            let site = nodes[pairs[i + 1]].at.clone()
+            let site = pairs[i + 1]
             if value.action {
                 changed = true
                 body = bind_action(mut nodes, site, value.id, pairs[i], body)
@@ -77,19 +77,18 @@ priv fn direct_expr(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) -
         if matching && (xs.len() < 4 || xs.len() % 2 != 0) { fail forma.problem_at(at, "expected pattern and body pairs", .General) }
         let subject = direct_expr(mut nodes, xs[1], mut walk)?
         forma.scratch(mut walk.temporary, xs.len() + 4, 192, at, walk.phase)?
-        let arg = if subject.action { direct_name(mut nodes, at) } else { subject.id }
+        let arg = if subject.action { direct_name(mut nodes, id) } else { subject.id }
         let parts: Vec<u64> = [xs[0], arg]
         let changed = subject.action
         for i in 2..xs.len() {
             if matching && i % 2 == 0 { parts.push(xs[i]); continue }
             let arm = direct_expr(mut nodes, xs[i], mut walk)?
             if arm.action { changed = true }
-            let site = nodes[xs[i]].at.clone()
-            parts.push(direct_result(mut nodes, arm, site))
+            parts.push(direct_result(mut nodes, arm, xs[i]))
         }
         if !changed { return plain }
-        let body = forma.node(mut nodes, "(", at, parts)
-        if subject.action { body = bind_action(mut nodes, at, subject.id, arg, body) }
+        let body = forma.node(mut nodes, "(", id, parts)
+        if subject.action { body = bind_action(mut nodes, id, subject.id, arg, body) }
         return Direct { id: body, action: true }
     }
     // Sequence strict operands once, left to right. A pure computation
@@ -108,26 +107,25 @@ priv fn direct_expr(mut nodes: Vec<forma.Node>, id: u64, mut walk: forma.Walk) -
     let parts: Vec<u64> = []
     for i in 0..xs.len() {
         if values[i].action || (i < last && nodes[xs[i]].children.len() > 0) {
-            let site = nodes[xs[i]].at.clone()
-            forma.scratch(mut walk.temporary, 6, 96, site, walk.phase)?
-            parts.push(direct_name(mut nodes, site))
+            forma.scratch(mut walk.temporary, 6, 96, nodes[xs[i]].at, walk.phase)?
+            parts.push(direct_name(mut nodes, xs[i]))
         } else { parts.push(xs[i]) }
     }
     let body = if head == "await" {
         // The bind checks the operand at the await site, including a
         // tail-position await whose operand is not an action.
-        let result = direct_name(mut nodes, at)
-        let done = direct_result(mut nodes, Direct { id: result }, at)
-        bind_action(mut nodes, at, parts[1], result, done)
+        let result = direct_name(mut nodes, id)
+        let done = direct_result(mut nodes, Direct { id: result }, id)
+        bind_action(mut nodes, id, parts[1], result, done)
     } else {
-        let expr = forma.node(mut nodes, n.text, at, parts.clone())
-        direct_result(mut nodes, Direct { id: expr }, at)
+        let expr = forma.node(mut nodes, n.text, id, parts.clone())
+        direct_result(mut nodes, Direct { id: expr }, id)
     }
     let i = last
     while i > 0 {
         i -= 1
         if parts[i] == xs[i] { continue }
-        let site = nodes[xs[i]].at.clone()
+        let site = xs[i]
         if values[i].action { body = bind_action(mut nodes, site, values[i].id, parts[i], body) }
         else { body = wrap_let(mut nodes, site, [parts[i], values[i].id], body) }
     }

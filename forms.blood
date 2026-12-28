@@ -22,7 +22,7 @@ priv fn reference_type(mut nodes: Vec<forma.Node>, id: u64, slots: Map<str, u64>
     if n.children.len() == 0 { return id }
     let parts: Vec<u64> = []
     for child in n.children { parts.push(reference_type(mut nodes, child, slots, args, mut walk)?) }
-    forma.node(mut nodes, n.text, n.at, parts)
+    forma.node(mut nodes, n.text, id, parts)
 }
 
 priv fn register_form(mut session: forma.Session, id: u64, mut program: Vec<u64>, mut walk: forma.Walk) needs { forma.Checkpoint } fails { forma.Problem } {
@@ -54,7 +54,7 @@ priv fn register_form(mut session: forma.Session, id: u64, mut program: Vec<u64>
     let references: Map<u64, u64> = Map.new()
     let type_slots: Map<str, u64> = Map.new()
     let params: Vec<u64> = []
-    let signature_parts: Vec<u64> = [forma.node(mut session.nodes, "->", at, [])]
+    let signature_parts: Vec<u64> = [forma.node(mut session.nodes, "->", id, [])]
     for j in 1..header.len() {
         forma.visit(mut walk, at)?
         forma.scratch(mut walk.temporary, 1, 48, at, walk.phase)?
@@ -66,7 +66,7 @@ priv fn register_form(mut session: forma.Session, id: u64, mut program: Vec<u64>
             if parts.len() != 2 { fail forma.problem_at(at, "Ref expects one type", .General) }
             references.insert(j - 1, parts[1])
             roles.push("Ref")
-            signature_parts.push(forma.node(mut session.nodes, "Symbol", at, []))
+            signature_parts.push(forma.node(mut session.nodes, "Symbol", id, []))
         } else {
             let role = session.nodes[t].text.clone()
             if role == "Type" { type_slots.insert(slot, j) }
@@ -76,15 +76,15 @@ priv fn register_form(mut session: forma.Session, id: u64, mut program: Vec<u64>
     }
     signature_parts.push(xs[5])
     let helper = "F#form$id"
-    let symbol = forma.node(mut session.nodes, helper, at, [])
-    let colon = forma.node(mut session.nodes, ":", at, [])
-    let spec = forma.node(mut session.nodes, "(", at, signature_parts)
-    program.push(forma.node(mut session.nodes, "(", at, [colon, symbol, spec]))
-    let vector = forma.node(mut session.nodes, "[", at, params)
-    let lambda = forma.node(mut session.nodes, "fn", at, [])
-    let function = forma.node(mut session.nodes, "(", at, [lambda, vector, xs[6]])
-    let define = forma.node(mut session.nodes, "define", at, [])
-    program.push(forma.node(mut session.nodes, "(", at, [define, symbol, function]))
+    let symbol = forma.node(mut session.nodes, helper, id, [])
+    let colon = forma.node(mut session.nodes, ":", id, [])
+    let spec = forma.node(mut session.nodes, "(", id, signature_parts)
+    program.push(forma.node(mut session.nodes, "(", id, [colon, symbol, spec]))
+    let vector = forma.node(mut session.nodes, "[", id, params)
+    let lambda = forma.node(mut session.nodes, "fn", id, [])
+    let function = forma.node(mut session.nodes, "(", id, [lambda, vector, xs[6]])
+    let define = forma.node(mut session.nodes, "define", id, [])
+    program.push(forma.node(mut session.nodes, "(", id, [define, symbol, function]))
     let expression = forma.form_head(session.nodes, id) == "macro"
     let builder = Form { helper, roles, references, type_slots, expression }
     if !expression { let _ = session.forms.insert(key.clone()) }
@@ -104,28 +104,27 @@ priv fn build_declaration(mut nodes: Vec<forma.Node>, id: u64, form: Form, mut w
     if n.children.len() != form.roles.len() + 1 {
         fail forma.problem_at(n.at, "expected ${form.roles.len()} form arguments", .General)
     }
-    let call: Vec<u64> = [forma.node(mut nodes, form.helper, n.at, [])]
+    let call: Vec<u64> = [forma.node(mut nodes, form.helper, id, [])]
     for i in 0..form.roles.len() {
         forma.visit(mut walk, n.at)?
         let arg = n.children[i + 1]
-        let site = nodes[arg].at.clone()
         let role = form.roles[i]
         if form.references.lookup(i) is .Some(t) {
             let _ = forma.name(nodes[arg])?
             let expected = reference_type(mut nodes, t, form.type_slots, n.children, mut walk)?
-            let op = forma.node(mut nodes, "F#ref", site, [])
-            call.push(forma.node(mut nodes, "(", site, [op, arg, expected]))
+            let op = forma.node(mut nodes, "F#ref", arg, [])
+            call.push(forma.node(mut nodes, "(", arg, [op, arg, expected]))
         } else if role == "Symbol" || role == "Type" || role == "EntryRef" {
             if role != "Type" { let _ = forma.name(nodes[arg])? }
             let tag = if role == "Type" { "F#type" } else if role == "EntryRef" { "F#entry" } else { "F#symbol" }
-            let op = forma.node(mut nodes, tag, site, [])
-            call.push(forma.node(mut nodes, "(", site, [op, arg]))
+            let op = forma.node(mut nodes, tag, arg, [])
+            call.push(forma.node(mut nodes, "(", arg, [op, arg]))
         } else { call.push(arg) }
     }
-    let body = forma.node(mut nodes, "(", n.at, call)
+    let body = forma.node(mut nodes, "(", id, call)
     if form.expression || form.roles.len() == 0 || form.roles[0] != "Symbol" { return body }
-    let define = forma.node(mut nodes, "define", n.at, [])
-    forma.node(mut nodes, "(", n.at, [define, n.children[1], body])
+    let define = forma.node(mut nodes, "define", id, [])
+    forma.node(mut nodes, "(", id, [define, n.children[1], body])
 }
 
 namespace forma
@@ -174,7 +173,7 @@ priv fn expand_group(mut session: forma.Session, roots: Vec<u64>, mut program: V
             let body = lower(mut session.nodes, decl.children[6], mut walk)?
             let parts = decl.children.clone()
             parts[6] = expand_syntax(mut session.nodes, session.macros, body, 0, false, mut session.phase, mut walk)?
-            let output = forma.node(mut session.nodes, "(", decl.at, parts)
+            let output = forma.node(mut session.nodes, "(", root_id, parts)
             session.nodes[output].origin = decl.origin
             session.nodes[output].authored = decl.authored
             output

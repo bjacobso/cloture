@@ -43,7 +43,7 @@ priv fn emit_library(input: str) -> str fails { Problem } {
         }
         if depth > 128 { fail problem_at(row.at, "library graph too deep", .General) }
         depths.push(depth)
-        let id = node(mut nodes, row.text, row.at, row.children.clone())
+        let id = host_node(mut nodes, row.text, row.at, row.children.clone())
         if core_tag(nodes[id].core) != row.tag { fail problem_at(row.at, "core tag mismatch", .General) }
         let count = row.children.len()
         if (row.tag == "Record" && count % 2 != 0) ||

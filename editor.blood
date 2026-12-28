@@ -28,7 +28,7 @@ priv fn editor_node(source: Vec<Node>, id: u64, mut nodes: Vec<Node>, mut ids: M
         children.push(editor_node(source, child, mut nodes, mut ids, mut budget)?)
     }
     let origin = if n.origin == 0 { 0 } else { editor_node(source, n.origin - 1, mut nodes, mut ids, mut budget)? + 1 }
-    let index = node(mut nodes, n.text, n.at, children)
+    let index = located_node(mut nodes, n.text, n.site, n.at, children)
     nodes[index].origin = origin
     nodes[index].frame = n.frame.clone()
     ids.insert(id, index)
