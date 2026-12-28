@@ -199,6 +199,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 | Needed by | Capability | Supplied as | Blood lines | Forma lines | Note |
 | --- | --- | --- | ---: | ---: | --- |
+| APP-8 | Load modules, import a file and persist a desktop model | Desktop host options and session tokens | 49 net | 0 | Reused heading, field and toggle. No new widget or language primitive. |
 | DATA-1b | Canonicalize wide objects | Stable partitioning in `json.lisp` | 0 | 26 net | Insertion sorting 256 shuffled keys exhausted 384 MiB. Limit partition depth and keep small objects on the insertion path. |
 | DATA-1b | Assemble escaped fragments without repeated prefix copies | `text-concat` | 24 | 1 | Quoting 28,820 scalars with `reduce` and `str` exhausted 384 MiB. A 128-scalar chunk accumulator also exhausted it because each iteration charges for the complete record. |
 | APP-7 | Delimited records with located errors | `delimited.lisp` | 0 | 61 | One physical line per record, one-based scalar columns |
@@ -254,11 +255,11 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **LIVE-13. Canvas layout.** [Blood UI scrolling](experiments/web/README.md) verified with 19 tasks at 390 and 780 CSS pixels. Minimum sampled contrast in those views: 16.12:1.
 
-- [ ] **APP-8. The review desk.** A model-view-update application over the shared UI library: import a batch, list the queue with decision and reasons, search by text, filter by status and category, select a line, approve or reject with a note, and show totals by category and by approver. **Accept:** the same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process; the UI library gains only widgets a second application could use, each listed in the gap ledger.
+- [x] **APP-8. The review desk.** The same [Forma source](examples/expenses/review.lisp) runs on both Blood UI hosts. Both scripts cover import, decisions and reasons, search, filters, selection, approval and rejection with notes, totals by category and approver, and resume. No new widget.
 
   - [x] APP-8a. [Shared review model](examples/expenses/review.lisp) and event replay on the imported batch.
   - [x] APP-8b. Browser file import and [scripted Blood UI review](experiments/web/verify-review.mjs), including reload.
-  - [ ] APP-8c. Load the same project on desktop, script the interactions and restore after process exit.
+  - [x] APP-8c. [Native review](experiments/blood-ui/README.md#review-desk) restored both notes and choices after process exit.
 
 - [ ] **APP-9. Edit a rule while the desk is open. Finding.** With a batch loaded, lower one category's limit in the running session. Report which definitions were reused, which lines changed decision and why, and undo. **Accept:** the edit rechecks the policy and its dependents without a full rebuild, shown by counters; the changed lines match a clean reload of the edited source; a policy edit that does not check leaves the queue untouched; the note says what a declaration edit costs compared with a function edit.
 
@@ -378,7 +379,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
-| Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); Chrome reviewed 32 imported records with eight errors and restored both choices | Desktop review interactions |
+| Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); desktop and Chrome reviewed 32 records with eight errors and restored both choices | Live policy edits |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |

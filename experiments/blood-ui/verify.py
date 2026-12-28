@@ -16,7 +16,7 @@ def capture(name, app, *actions):
     result = subprocess.run(
         [root / "build/forma-ui", ui / "ui.lisp", app, *actions,
          "--dump", "--headless-render", png, "--frames", "3"],
-        capture_output=True, text=True, timeout=20,
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
     )
     log = result.stderr + result.stdout
     assert result.returncode == 0, log
@@ -54,7 +54,7 @@ watched.write_text(tasks.read_text())
 with subprocess.Popen(
     [root / "build/forma-ui", ui / "ui.lisp", watched, *search, "--watch", "--dump",
      "--headless-render", out / "watch.png", "--frames", "60"],
-    stderr=subprocess.PIPE, text=True,
+    stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
 ) as proc:
     try:
         assert "0 / 1 complete" in proc.stderr.readline()
@@ -65,3 +65,26 @@ with subprocess.Popen(
         if proc.poll() is None:
             proc.kill()
 print("Blood UI: eight native snapshots, input, file watching, rollback and reset passed")
+
+desk = root / "examples/expenses/review.lisp"
+state = out / "review.json"
+state.unlink(missing_ok=True)
+review = capture("review", desk, "--import", desk.with_name("sample.txt"), "--dump",
+                 "--tap", "search", "--type", "sam", "--tap", "status",
+                 "--tap", "category", "--dump", "--tap", "category", "--dump",
+                 "--tap", "line-2", "--dump", "--tap", "note", "--type", "Receipt checked",
+                 "--tap", "approve", "--tap", "summary", "--dump", "--tap", "back",
+                 "--tap", "search", *(["--key", "backspace"] * 3), "--tap", "category",
+                 "--tap", "status", "--tap", "status", "--tap", "line-3", "--dump",
+                 "--tap", "note", "--type", "No receipt", "--tap", "reject", "--save", state)
+for expected in ["Expenses: 32 · errors: 8", "Expenses: 0 · errors: 8", "Search expenses|sam|",
+                 "Category: travel", "Policy: review · lee", "travel: 52.10", "reviewer: 52.10",
+                 "reason|receipt-required", "Status: rejected"]:
+    assert expected in review, (expected, review)
+resumed = capture("resumed", desk, "--resume", state, "--tap", "line-3", "--dump",
+                  "--scroll", "down", "--tap", "back", "--scroll", "top",
+                  "--tap", "status", "--tap", "status", "--tap", "search", "--type", "sam",
+                  "--tap", "line-2")
+assert "note|Review note (required)|No receipt|" in resumed and "Reject||true" in resumed, resumed
+assert "note|Review note (required)|Receipt checked|" in resumed and "Approve||true" in resumed, resumed
+print("Desktop review: import, search, filters, reasons, decisions, totals and fresh process resume passed")

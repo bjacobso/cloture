@@ -38,13 +38,13 @@ priv fn widgets(script: Script, model: Data) -> Vec<Widget> fails { Problem } {
     rows
 }
 
-struct Libraries { ui: str, text: str }
+struct Libraries { ui: str, text: str, modules: Map<str, str> }
 
 priv fn mount(prelude: Libraries, path: str, source: str, previous: Option<Data>) -> Desktop fails { Problem } {
     let script = new_script()
     let parts = std.text.split(path, "/")
     let entry = "/experiments/ui/${parts[parts.len() - 1]}"
-    let sources: Map<str, str> = Map.new()
+    let sources = prelude.modules.clone()
     sources.insert("/ui.lisp", prelude.ui.clone())
     sources.insert("/preludes/text.lisp", prelude.text.clone())
     sources.insert(entry.clone(), source.clone())
@@ -140,10 +140,32 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
 priv fn tap(mut scene: ui.Scene<UiMsg>, mut app: Desktop, key: str) -> bool needs { ui.WindowHost } {
     let .Some(r) = scene.rect_of(ui.key("root").child(key)) else { return false }
     let x = r.x + 6.0
+    for row in app.widgets {
+        if row.key == key && row.kind == "field" { x = r.x + r.w - 12.0 }
+    }
     let y = r.y + r.h * 0.5
     scene.input_with(mut app, .Down { x, y }, ui_draw, ui_on)
     scene.input_with(mut app, .Up { x, y }, ui_draw, ui_on)
     true
+}
+
+priv fn desktop_save(model: Data, path: str) needs { std.sys.Fs } fails { Problem } {
+    let wire = WireWriter { capacity: 4194304, temporary: 67108864 }
+    provide { LocalCheckpoint } { write_wire(model, mut wire)? }
+    wire.text.push("]")
+    let written = try std.sys.write_text(path, wire.text)
+    if written is .Err(_) { fail Problem { message: "cannot save $path" } }
+}
+
+priv fn desktop_resume(mut app: Desktop, text: str) fails { Problem } {
+    let .Ok(tokens) = try std.json.decode<Vec<str>>(text) else { fail Problem { message: "invalid saved model" } }
+    let pos = 0u64
+    let value = read_wire(tokens, mut pos, 0)?
+    if pos != tokens.len() { fail Problem { message: "trailing model data" } }
+    let model = call_script(app.script, "ui-accept", [move value])?
+    let rows = widgets(app.script, model)?
+    app.model = model
+    app.widgets = rows
 }
 
 priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
@@ -155,6 +177,7 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source
     let text = ui.OutlineText { advance: 8.5 }
     let i = 2u64
     let watch = false
+    let save = ""
     loop {
         let frame = scene.step_host_with(app, mut sh, ui_draw)
         if !(frame is .Idle) { let _ = sh.present(mut scene, frame, scene.wants_frame()) }
@@ -177,7 +200,18 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source
             if i >= args.len() { return 2 }
             let arg = args[i]
             i += 1
-            if op == "--tap" {
+            if op == "--save" {
+                save = arg.clone()
+            } else if op == "--import" || op == "--resume" {
+                let data: Option<str> = try std.sys.Fs.read_text(arg)
+                let .Some(s) = data else { std.sys.Stdio.eprintln("cannot read $arg"); return 2 }
+                let result = if op == "--import" { try send(mut app, "import", s) } else { try desktop_resume(mut app, s) }
+                if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+                scene.invalidate()
+            } else if op == "--scroll" {
+                let dy: f32 = if arg == "top" { -4096.0 } else { 150.0 }
+                scene.input_with(mut app, .Wheel { x: 100.0, y: 140.0, dy }, ui_draw, ui_on)
+            } else if op == "--tap" {
                 if !tap(mut scene, mut app, arg) { std.sys.Stdio.eprintln("no target $arg"); return 1 }
             } else if op == "--type" {
                 scene.input_with(mut app, .Commit { text: arg.clone() }, ui_draw, ui_on)
@@ -212,6 +246,10 @@ priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source
             }
         }
     }
+    if !save.is_empty() {
+        let result = try desktop_save(app.model, save)
+        if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+    }
     0
 }
 
@@ -224,7 +262,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let dir = std.path.parent(args[0]) ?? "."
     let file = std.path.normalize(std.path.join(dir, "../../preludes/text.lisp"))
     let library: Option<str> = try std.sys.Fs.read_text(file)
-    let prelude = Libraries { ui: widgets, text: library ?? "" }
+    let modules: Map<str, str> = Map.new()
+    let manifest: Option<str> = try std.sys.Fs.read_text("${args[1]}.modules")
+    if manifest is .Some(list) {
+        for name in std.text.split(list, "\n") {
+            if name.is_empty() { continue }
+            if name.starts_with("/") || name.contains("..") || !name.ends_with(".lisp") { return 2 }
+            let item: Option<str> = try std.sys.Fs.read_text(std.path.normalize(std.path.join(dir, "../../$name")))
+            let .Some(body) = item else { std.sys.Stdio.eprintln("cannot read $name"); return 2 }
+            modules.insert("/$name", body.clone())
+        }
+    }
+    let prelude = Libraries { ui: widgets, text: library ?? "", modules }
     let .Some(source) = a else { std.sys.Stdio.eprintln("cannot read ${args[1]}"); return 2 }
     let loaded = try mount(prelude, args[1], source, .None)
     if loaded is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }

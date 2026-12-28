@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-8c · Native review
+
+`sh experiments/blood-ui/build.sh` and `python3 experiments/blood-ui/verify.py`
+passed on macOS. Both Blood UI hosts drove the same Forma source. Native
+scene input exercised the filters, notes, reasons, decisions and totals.
+A second process reopened the model and verified both notes and decisions.
+The lamp rejected the saved model at `ui-accept`. Desktop persistence
+requires the local project and saves on normal exit. File selection is a
+launch argument. No new widget was required.
+
 ## 2026-12-28 · APP-8b · Browser review
 
 `node experiments/web/verify-review.mjs` imported the sample via a browser

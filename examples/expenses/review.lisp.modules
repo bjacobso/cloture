@@ -1,0 +1,10 @@
+examples/expenses/import.lisp
+examples/expenses/decide.lisp
+examples/expenses/policy.lisp
+preludes/delimited.lisp
+preludes/days.lisp
+preludes/money.lisp
+preludes/dict.lisp
+preludes/set.lisp
+preludes/org.lisp
+preludes/expenses.lisp

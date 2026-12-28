@@ -20,6 +20,27 @@ Restart to discard state or change the prelude. For scripted transitions,
 `--reload path` preserves the model and `--reset path` runs the new initializer
 without carrying state forward. There is no automatic migration.
 
+## Review desk
+
+```sh
+build/forma-ui experiments/ui/ui.lisp examples/expenses/review.lisp \
+  --import examples/expenses/sample.txt --save build/desk.json
+build/forma-ui experiments/ui/ui.lisp examples/expenses/review.lisp \
+  --resume build/desk.json --save build/desk.json
+```
+
+Choose a file at launch. Closing the window normally with `--save`
+atomically writes the model as session tokens. Resume checks the model
+and renders it against the supplied local source. Keep that source and
+its libraries alongside the saved data: this desktop file contains
+neither code nor revision history. Use trusted files only. A `.modules`
+sidecar next to the application lists additional trusted `.lisp` paths
+from the repository root, one per line.
+
+`python3 experiments/blood-ui/verify.py` drives the native scene offscreen
+and opens the saved review in another process to check both notes and
+decisions.
+
 ## How it works
 
 The build stages a separate entry point and manifest in `build/blood-ui`.
