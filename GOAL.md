@@ -326,6 +326,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-28 (MIN-5, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-6, derived explicitly) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-7, experimental elaboration) | 14,707 | 1,594 | 21 | 33 |
+| 2026-12-28 (MIN-8, retained) | 14,707 | 1,594 | 21 | 33 |
 
 - [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
   - [x] **MIN-2a. Stateless Wasm checking.** Guard descending linear stack frames. The 40-pair `do!` reports the physical stack limit in checked modes and a following call succeeds.
@@ -334,7 +335,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **MIN-5. `Optional` and `Nullable`.** [Explicit tagged values](findings/0026-optional.md) matched six consumers. Retain contextual conversion for T3 and use explicit constructors when erasure agreement matters.
 - [x] **MIN-6. `form` and `macro` typed slots.** [Derived declaration](findings/0027-forms.md) passed seven reauthored cases. The extra expansion frame precludes transparent replacement.
 - [x] **MIN-7. Typeclasses as elaboration.** [Explicit dictionaries](findings/0028-dictionaries.md) matched all six accepted T5–T6 fixtures. Five failed before translation. Manual dictionary choice can distinguish two vector instances.
-- [ ] **MIN-8. Handlers.** State what `handle` needs from the core given that clauses resume exactly once. Compare with Koka, Effekt and Unison abilities and say what single resumption gives up and buys.
+- [x] **MIN-8. Handlers.** [Implicit resumption](findings/0029-handlers.md): success continues once, typed failure skips the continuation. Replacing requests with calls loses request accounting.
 - [ ] **MIN-9. Reauthor an elaborator.** Move one piece of reusable elaboration or tooling, such as JSON Schema projection in `emit-json`, into Forma while the Blood compiler still builds alone and the empty-prelude path still works.
 - [ ] **MIN-10. Synthesis.** Write `findings/core-size.md`: what moved, what could not, and the smallest core the evidence supports. Revise the thesis sentence at the top of this file to match.
 
@@ -390,7 +391,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | 21 expression variants and 33 primitives; retained [vector equality](findings/0003-vector-library.md), [sequencing](findings/0023-sequencing.md), [resource cleanup](findings/0024-resources.md) and [direct style](findings/0025-direct.md). [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
+| Core size | 21 expression variants and 33 primitives; retained [vector equality](findings/0003-vector-library.md), [sequencing](findings/0023-sequencing.md), [resource cleanup](findings/0024-resources.md), [direct style](findings/0025-direct.md) and [handler frames](findings/0029-handlers.md). [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; finite comparisons for lending and expenses | Full check every 30 edits; wider project changes |

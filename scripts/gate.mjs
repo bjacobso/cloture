@@ -107,5 +107,6 @@ if (full) {
   stage("explicit absence",node,"bench/optional-library.mjs");
   stage("derived forms",node,"bench/form-library.mjs");
   stage("explicit dictionaries",node,"bench/dictionaries.mjs");
+  stage("handler resumption",node,"bench/handlers.mjs");
   stage("evaluator negative control", node, "bench/fuzz.mjs", "--plant", "--count", "100");
 }

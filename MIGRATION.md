@@ -2,6 +2,12 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-8 · Implicit resumption
+
+`node bench/handlers.mjs` verified outward forwarding, two charged
+requests, implicit continuation on success and skipping on failure.
+The [comparison](findings/0029-handlers.md) retains scoped dispatch.
+
 ## 2026-12-28 · MIN-7 · Dictionary passing
 
 `node bench/dictionaries.mjs` translated all six successful T5 and T6
