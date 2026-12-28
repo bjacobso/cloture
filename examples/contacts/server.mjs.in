@@ -1,0 +1,78 @@
+import {createServer} from "node:http";
+import {DatabaseSync} from "node:sqlite";
+import {timingSafeEqual} from "node:crypto";
+
+const {CONTACTS_TOKEN:token}=process.env;
+const [path,port="0"]=process.argv.slice(2);
+if(!path || !/^[a-zA-Z0-9._~-]{16,256}$/.test(token??"") || !/^\d{1,5}$/.test(port) || +port>65535)
+  throw Error("Set CONTACTS_TOKEN and supply DATABASE [PORT]");
+const expected=Buffer.from(`Bearer ${token}`);
+const db=new DatabaseSync(path);
+const migrations=[
+  "CREATE TABLE contacts(id INTEGER PRIMARY KEY, name TEXT NOT NULL) STRICT",
+  "CREATE UNIQUE INDEX contact_name ON contacts(name)"
+];
+db.exec("BEGIN IMMEDIATE");
+try {
+  const version=db.prepare("PRAGMA user_version").get().user_version;
+  if(version<0 || version>migrations.length) throw Error("Unsupported contacts schema");
+  for(let i=version;i<migrations.length;i++) {
+    db.exec(migrations[i]);
+    db.exec(`PRAGMA user_version=${i+1}`);
+  }
+  db.exec("COMMIT");
+} finally {
+  if(db.isTransaction) db.exec("ROLLBACK");
+}
+const services=new Map([...prepareSqlService(db,app.find),...prepareSqlMutation(db,app.create)]);
+const session=await createSession(Buffer.from(app.wasm,"base64"));
+session.load("contacts",app.source);
+let busy=false;
+const server=createServer({requestTimeout:10000,headersTimeout:10000},async (req,res)=>{
+  const send=(status,data)=>{
+    res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});
+    res.end(JSON.stringify(data));
+  };
+  const auth=Buffer.from(req.headers.authorization??"");
+  if(auth.length!==expected.length || !timingSafeEqual(auth,expected)) return send(403,{error:"denied"});
+  const lookup=req.method==="GET" && /^\/contacts\/([1-9]\d*)$/.exec(req.url);
+  const write=req.method==="POST" && req.url==="/contacts";
+  if(!lookup && !write) return send(404,{error:"route"});
+  let args,name;
+  if(write) {
+    if(req.headers["content-type"]?.split(";")[0]!=="application/json") return send(415,{error:"media type"});
+    try {
+      const body=[];
+      let size=0;
+      for await(const chunk of req.iterator({destroyOnReturn:false})) {
+        size+=chunk.length;
+        if(size>8192) { req.resume(); return send(413,{error:"too large"}); }
+        body.push(chunk);
+      }
+      const data=JSON.parse(new TextDecoder("utf8",{fatal:true}).decode(Buffer.concat(body)));
+      args=Array.isArray(data)?data:[data];
+      if(![1,2].includes(args.length) || !args.every(row=>row && Object.keys(row).length===2 &&
+        Number.isSafeInteger(row.id) && row.id>0 && typeof row.name==="string" &&
+        row.name.trim() && row.name.length<=128 && !row.name.includes("\0") && row.name.isWellFormed()))
+        return send(400,{error:"invalid contacts"});
+      name=args.length===1?"create-contact":"create-pair";
+    } catch { return send(400,{error:"invalid body"}); }
+  } else {
+    const id=Number(lookup[1]);
+    if(!Number.isSafeInteger(id)) return send(400,{error:"invalid id"});
+    args=[{id}];
+    name="find-contact";
+  }
+  if(busy) return send(503,{error:"busy"});
+  busy=true;
+  try {
+    const grants=["Sql.Transaction",write?"Sql.Create":"Sql.Find"];
+    const result=await invokeSqlTransaction(db,session,name,args,{grants,services});
+    if(result.error) return send(409,{error:"transaction failed"});
+    if(!result.value.length) return send(404,{error:"missing"});
+    send(write?201:200,result.value);
+  } catch { send(500,{error:"unavailable"}); }
+  finally { busy=false; }
+});
+server.listen(+port,"127.0.0.1",()=>console.log(`http://127.0.0.1:${server.address().port}`));
+process.once("SIGTERM",()=>server.close(()=>{session.dispose();db.close();}));

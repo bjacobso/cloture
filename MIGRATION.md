@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-3 · SQLite contacts executable
+
+`node scripts/build-contacts.mjs` packages the Wasm engine, host and
+checked queries into one executable Node 24 script. `node bench/contacts.mjs`
+verified denial, creation, two-write rollback, restart and read-back in
+a clean directory. Version 1 upgraded to 2 after a duplicate-name
+migration failure preserved version 1. Future schemas were refused.
+`node bench/sql-transactions.mjs` passed. The server is loopback-only
+and permits one active invocation.
+
 ## 2026-12-28 · HOST-2c · Compiled host contracts
 
 `node bench/linked-data.mjs` passed 18 HTTP, RPC and MCP observations

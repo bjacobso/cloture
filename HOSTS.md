@@ -244,6 +244,35 @@ console.log(response.status, await response.json());
 
 Methods follow entry names and positional argument order. Repeated entries get numeric suffixes. The client accepts a Fetch-compatible function as its second constructor argument and returns the raw `Response`. JSON bodies use safe JavaScript integers; use a lossless decoder for large integer responses. The spec describes domain responses. Host authentication, infrastructure failures and socket serving remain deployment concerns. Generation accepts up to 256 routes and rejects conflicting names for the same templated path. `node bench/openapi.mjs` compares both declaration paths and sends requests to a compiled host through an in-memory transport.
 
+### SQLite contacts executable
+
+After building the CLI and session Wasm, run `node scripts/build-contacts.mjs`.
+Copy `build/contacts.mjs` to a directory with Node 24 on `PATH`. This
+executable script embeds the Wasm engine, Forma source, checked SQL
+artifacts and host libraries. Supply a private database path and set
+`CONTACTS_TOKEN` to a random 16–256 character URL-safe bearer token.
+
+```sh
+./contacts.mjs contacts.sqlite 8091
+# In another terminal with the same token:
+curl -H "Authorization: Bearer $CONTACTS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"id":1,"name":"Ada"}' http://127.0.0.1:8091/contacts
+curl -H "Authorization: Bearer $CONTACTS_TOKEN" http://127.0.0.1:8091/contacts/1
+```
+
+The loopback host grants `Sql.Transaction` and just `Sql.Create` or
+`Sql.Find` for the route. POST accepts one row or an array of one or
+two rows. Both inserts in a pair run in one Forma invocation. A duplicate
+ID or name rolls back the transaction. `PRAGMA user_version` tracks the
+table (1) and unique name index (2). Startup applies pending migrations
+under `BEGIN IMMEDIATE` and refuses future versions. Back up the database
+before upgrading. Resolve existing duplicate names before applying v2.
+
+`node bench/contacts.mjs` copies only the executable, restarts it and
+checks rollback and upgrade behavior. This example uses experimental
+`node:sqlite`, one active invocation, safe integer IDs and an 8 KiB
+request limit. It has no TLS or per-user policy.
+
 ### Serving the compiled app over HTTP
 
 The [socket host](http/server.mjs) uses Node 24's HTTP/1 parser and dispatches each authorized request to a fresh compiled Blood process. The [example](examples/serve-http.mjs) binds only to `127.0.0.1` and prints its origin. Build the CLI and persistent Wasm module first. From the repository root, choose unused output paths:

@@ -67,6 +67,8 @@ if (full) {
   stage("worker allocation profile","python3","bench/allocations.py");
   stage("concurrent MCP cancellation","python3","bench/mcp-cancel.py");
   stage("compiled nullable contracts",node,"bench/linked-data.mjs");
+  stage("package contacts",node,"scripts/build-contacts.mjs");
+  stage("SQLite HTTP restart",node,"bench/contacts.mjs");
   stage("suspended local bindings",node,"bench/debug.mjs");
   stage("host data profile",node,"conformance/host-data.mjs");
   stage("revision profile",node,"conformance/revisions.mjs");

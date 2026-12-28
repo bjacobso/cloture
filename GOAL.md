@@ -364,7 +364,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **HOST-2a. Native cancellation.** `Session.cancel()` interrupts active calls and loads in both worker modes. Rollback, retry and independent peers passed.
 - [x] **HOST-2b. Concurrent MCP cancellation.** [Stdio test](bench/mcp-cancel.py) cancelled live tools with numeric and text IDs and retried on the same connection.
 - [x] **HOST-2c. Compiled data contracts.** [Nullable contracts](bench/linked-data.mjs) passed 18 HTTP/RPC/MCP cases. Escaping local failure payloads must also be host data.
-- [ ] **HOST-3.** Deliver one database-backed HTTP executable with versioned migrations, host-issued grants and rollback on failure. Verify create, restart and read-back.
+- [x] **HOST-3.** [SQLite contacts](HOSTS.md#sqlite-contacts-executable) packages the Wasm session into one Node 24 executable script. Verified grants, create, pair rollback, restart, read-back and two migration versions.
 - [ ] **HOST-4.** Remove the remaining generated sites that use printed positions; carry structured origins instead.
 - [ ] **HOST-5.** Independent implementation comparison for the lending rules and journeys.
 - [ ] **HOST-6.** Stretch: Forma-controlled layout and styling, desktop interaction and resource lifetime verification.
@@ -408,7 +408,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
-| Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [18 nullable cases](bench/linked-data.mjs); [OpenAPI grouping in Forma](findings/0030-response-groups.md); [host data](conformance/host-data.mjs), [replay](conformance/authority.mjs) and [MCP cancellation](bench/mcp-cancel.py) | Native persistent database integration, concurrent workers and deployment checks |
+| App delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [18 nullable cases](bench/linked-data.mjs); [OpenAPI grouping in Forma](findings/0030-response-groups.md); [host data](conformance/host-data.mjs), [replay](conformance/authority.mjs), [MCP cancellation](bench/mcp-cancel.py) and [SQLite restart](bench/contacts.mjs) | SQLite requires Node 24. Native database integration, concurrent workers and deployment checks remain open. |
 
 ## Completed
 
@@ -518,6 +518,8 @@ python3 bench/native.py NativeSessions.test_cancel_in_flight
 python3 bench/mcp-cancel.py
 node bench/http.mjs
 node bench/linked-data.mjs
+node scripts/build-contacts.mjs
+node bench/contacts.mjs
 node bench/parity.mjs ../forma-lang --wasm
 ./forma emit-json examples/lending.lisp
 node bench/aot-domain.mjs
