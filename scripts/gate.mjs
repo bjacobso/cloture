@@ -40,6 +40,7 @@ stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("unchecked profile",node,"conformance/run.mjs","--unchecked");
 stage("project profile",node,"conformance/projects.mjs");
+stage("artifact round trips",node,"bench/end-to-end.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
 stage("Forma test CLI",node,"bench/test-cli.mjs");
 stage("Forma reference checks",node,"bench/test-references.mjs");
@@ -61,6 +62,7 @@ if (full) {
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
   stage("suspended local bindings",node,"bench/debug.mjs");
+  stage("host data profile",node,"conformance/host-data.mjs");
   stage("generator blind spots", "python3", "bench/fault-fixtures.py");
   stage("web", node, "experiments/web/verify.mjs");
   stage("desktop scene", "sh", "experiments/blood-ui/build.sh");

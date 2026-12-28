@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-3 · Host data and checked artifacts
+
+`node conformance/host-data.mjs` matched ten native and Wasm calls and
+checked schema IR, normalization and three non-data rejections.
+`node bench/end-to-end.mjs` covered exact signed integers, malformed
+envelopes, schema validation and optional properties. An optional
+artifact property can be absent. Direct host calls cannot supply an
+`Optional` tag and do not insert one on omission.
+
 ## 2026-12-28 · SPEC-2 · Value modules
 
 `node conformance/projects.mjs` compared 15 source bundles across

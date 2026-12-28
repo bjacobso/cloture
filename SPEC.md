@@ -115,6 +115,58 @@ macros, malformed bundles and module initialization effects are extensions.
 answers. `node conformance/projects.mjs` compares the native CLI, Wasm
 session and isolated Python adapter. An adapter command may replace Python.
 
+### Host data profile · `forma-data/v1`
+
+**Direct calls.** Validate each argument against its instantiated
+parameter type before entering the function. Report a mismatch with the
+function and one-based argument number. A `Nullable` slot accepts null
+or its declared scalar (`Int`, `Bool`, `String`), including within a
+vector. Zero, false and empty text remain present. Every required key
+must exist even when nullable. Direct host values have no `Some` or
+`None` tag. T3 insertion applies to checked source literals only: calls
+to a function requiring `{:n (Optional Int)}` reject `{}`, `{"n":null}`
+and `{"n":0}`. A host can call a Forma wrapper that constructs the tags.
+
+**Artifacts.** Emit the final checked value as UTF-8 JSON with exactly
+two envelope members, `{"format":"forma-data/v1","value":...}`. Project
+`nil` to null, booleans and numbers to their JSON counterparts, and
+vectors to arrays in order. Sort record labels by UTF-8 bytes and drop
+their initial colon for object keys. Keywords used as values retain
+the colon. Symbols and quoted syntax project to text. Captured checked
+types project to schemas. Reject closures, actions and tagged values.
+Import restores JSON data; a string alone cannot restore a symbol,
+keyword, syntax tree or type identity.
+
+Reject malformed or trailing JSON, unmatched UTF-16 surrogate escapes,
+empty or duplicate decoded keys, unknown versions and missing or extra
+envelope members. Integer tokens must fit signed 64 bits. Fraction or
+exponent tokens must decode to finite binary64. Compare round trips by
+data, preserving integer precision, without requiring input whitespace,
+escape spelling or member order. Failure emits no partial artifact.
+
+**Schema subset.** Supply a separate envelope containing a schema to
+validate an artifact. Validate the entire schema before testing data,
+including absent fields and item schemas of empty arrays. Only the
+following members are allowed:
+
+| Type | Schema |
+| --- | --- |
+| `Int`, `Float`, `Bool`, `String`, `Unit` | `type` is `integer`, `number`, `boolean`, `string`, `null` respectively. `number` also accepts integers. |
+| `Nullable T` | `type` is `[kind,"null"]` for integer, boolean or string. |
+| `Vector T` | `type:"array"` and `items` set to the element schema. |
+| Closed record | `type:"object"`, `properties`, `required` and `additionalProperties:false`. Require each non-optional property. Project an optional field using its inner schema. |
+| String restriction | `type:"string"` with either a string `const` or a nonempty `enum` of distinct strings. |
+
+`required` lists distinct declared keys. Emit them in sorted label order.
+An optional property may be absent. If present it must satisfy its inner
+schema, so only a nullable inner type permits null for a scalar property.
+For example, `{:rank (Nullable Int) :label (Optional String)}` admits
+`{"rank":null}` and rejects `{}` and `{"rank":1,"label":null}`.
+
+Run `node bench/end-to-end.mjs` for CLI artifacts and, after building
+both session engines, `node conformance/host-data.mjs` for direct calls
+and checked IR projection.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations
