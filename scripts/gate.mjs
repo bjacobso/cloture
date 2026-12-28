@@ -66,6 +66,7 @@ if (full) {
   stage("native sessions", "python3", "bench/native.py");
   stage("worker allocation profile","python3","bench/allocations.py");
   stage("concurrent MCP cancellation","python3","bench/mcp-cancel.py");
+  stage("compiled nullable contracts",node,"bench/linked-data.mjs");
   stage("suspended local bindings",node,"bench/debug.mjs");
   stage("host data profile",node,"conformance/host-data.mjs");
   stage("revision profile",node,"conformance/revisions.mjs");

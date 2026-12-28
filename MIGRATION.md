@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-2c · Compiled host contracts
+
+`node bench/linked-data.mjs` passed 18 HTTP, RPC and MCP observations
+including nulls in vectors, zero, false, missing fields and type errors.
+Compilation rejected an optional local failure payload before emitting
+code. Float and tagged values remain outside the compiled host boundary.
+
 ## 2026-12-28 · HOST-2b · Concurrent MCP cancellation
 
 `python3 bench/mcp-cancel.py` ran a cooperative provider while the

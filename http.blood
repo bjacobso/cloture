@@ -57,6 +57,10 @@ priv fn http_scalar(t: Ty, raw: str) -> Data fails { Problem } {
 // here so malformed requests never enter a provider or the effect runner.
 priv fn decode_json_data(t: Ty, value: std.json.Cursor, depth: u64) -> Data fails { Problem, std.json.Bad } {
     if depth > 128 { fail Problem { message: "JSON data too deep" } }
+    if t is .Nullable(_) {
+        if value.kind()? is .Null { value.as_null()?; return .Unit }
+        return decode_json_data(t.child(0), value, depth)?
+    }
     if t.tag() == "String" { return .Text(value.as_str()?) }
     if t.tag() == "Int" { return .Int(value.as_i64()?) }
     if t.tag() == "Bool" { return .Bool(value.as_bool()?) }

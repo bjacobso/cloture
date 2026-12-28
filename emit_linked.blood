@@ -11,6 +11,10 @@ priv fn linked_type(t: Ty) -> str {
 
 priv fn linked_data(t: Ty, at: str) fails { Problem } {
     if t.tag() == "Unit" || t.tag() == "Bool" || t.tag() == "Int" || t.tag() == "String" || t.tag().starts_with(":") { return }
+    if t is .Nullable(_) {
+        let kind = t.child(0).tag()
+        if kind == "Int" || kind == "Bool" || kind == "String" { return }
+    }
     if t is .Vector(_) { linked_data(t.child(0), at)?; return }
     if t is .Record(_) {
         for field in t.parts() {
@@ -38,6 +42,15 @@ priv fn emit_entry(globals: Target, checker: Checker, spec: AppEntry, manifest: 
     forma.checker.closed_entry(output, entry)?
     for i in 0..count { linked_data(t.child(i), entry)? }
     linked_data(output.child(0), entry)?
+    // A local fail may escape without traversing a service or an RPC
+    // binding. Validate its payload at the same boundary as success.
+    for error in output.child(1).parts() {
+        let .Some(ctor) = checker.solver.constructors.lookup(error.tag()) else {
+            fail Problem { message: "$entry: unknown error ${error.tag()}" }
+        }
+        if ctor.body.arity() != 2 { fail Problem { message: "$entry: expected one error payload" } }
+        linked_data(ctor.body.child(0), entry)?
+    }
     let contracts = ""
     let required: Set<str> = Set.new()
     for requirement in output.child(2).parts() {

@@ -86,7 +86,19 @@ The first call reads a score and saves the incremented value. The second receive
 
 Each call validates its arguments and requires all grants in the checked signature before executing the function. The dispatcher checks permission again on each request. Extra grants confer no additional access. Local `provide` handlers take precedence, and nested `run-effect` calls remain isolated. Live replies and replay entries must match the operation's success type or a declared failure and its payload. Protocol errors bypass Lisp `catch`.
 
-This build mode accepts fixed-arity functions returning a closed `Effect`. Entry arguments, results, operation data and failure payloads support `Unit`, `Int`, `Bool`, `String`, keywords, vectors and closed records. Use pure Blood callbacks; external I/O callbacks and physical heap isolation remain open. Compiled RPC calls accept a cancellation flag. Run `node bench/linked.mjs` to compare the compiled and interpreted paths, including their journals and eight budget limits.
+This build mode accepts fixed-arity functions returning a closed `Effect`.
+Entry arguments, results, operation data and failure payloads support
+`Unit`, `Int`, `Bool`, `String`, keywords, vectors, closed records and
+`Nullable` over `Int`, `Bool` or `String`. JSON bodies, RPC and MCP
+preserve explicit nulls. Required keys cannot be omitted. URL parameters
+remain non-null scalars. `Optional` tags, floats and functions are outside
+this data boundary. The compiler checks escaping local failures even
+without RPC or MCP bindings.
+
+Use pure Blood callbacks; external I/O callbacks and physical heap isolation
+remain open. Compiled RPC calls accept a cancellation flag. Run
+`node bench/linked.mjs` to compare journals and eight budget limits, and
+`node bench/linked-data.mjs` for nullable contracts across three transports.
 
 ### Compiling multiple entry points
 
