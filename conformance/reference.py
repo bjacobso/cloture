@@ -17,6 +17,7 @@ class Node:
     children: tuple = ()
     written: tuple = ()
     trace: tuple = ()
+    template_free: bool = False
 
     @property
     def head(self):
@@ -172,10 +173,20 @@ class Expander:
             depth -= 1
         elif n.head == "quasiquote":
             depth += 1
+        name, dot, path = n.token.partition(".")
         gen = replace(n, at=site.at, written=n.origin, trace=site.trace,
-                      token=renames.get(n.token, n.token))
+                      token=renames.get(name, name) + dot + path,
+                      template_free=name not in renames and depth == 1)
         def recur(x):
             return self.quote(x, site, env, depth, helper, renames)
+        if n.head == "fn" and depth == 1:
+            renames = renames.copy()
+            _, params, body = n.children
+            for key in params.children:
+                if key.token != "&":
+                    self.serial += 1
+                    renames[key.token] = f"@local{self.serial}"
+            return call(site, "fn", recur(params), recur(body))
         if n.head == "let" and depth == 1:
             renames = renames.copy()
             pairs = n.children[1].children
@@ -775,6 +786,8 @@ def infer(n, env, expected=None):
     if s == "{":
         return ("row", tuple((k.token[1:], infer(v, env)) for k, v in zip(xs[::2], xs[1::2])), "closed")
     if s != "(":
+        if n.template_free:
+            env = expander.global_types
         if s in env:
             return lookup(env, n, s)
         name, *path = s.split(".")
@@ -878,6 +891,7 @@ def annotation(n, names=None):
 
 def check(program):
     env, pending, declared = primitives(), {}, set()
+    expander.global_types = env
     t = "Unit"
     for name, sig in constructors.items():
         # Keep constructor arrows for pattern inference. The built-in
@@ -1095,6 +1109,8 @@ def evaluate(n, env):
     if s == "{":
         return {k.token[1:]: evaluate(v, env) for k, v in zip(xs[::2], xs[1::2])}
     if s != "(":
+        if n.template_free:
+            env = expander.global_values
         if s in env:
             return env[s]
         name, *path = s.split(".")
@@ -1216,6 +1232,7 @@ def observe(source, trace=False):
         program = expander.program(read(source))
         t = typename(check(program), {})
         env = {k: (lambda args, site, name=k: Tagged(name, args)) for k in constructors}
+        expander.global_values = env
         for name, constructor in env.items():
             constructor.constructor_name = name
         env["None"] = Tagged("None", [])

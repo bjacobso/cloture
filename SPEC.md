@@ -259,6 +259,16 @@ Mode
 
 A template macro ``(macro (name slots ...) `template)`` substitutes `~slot` with the caller's syntax. A final `name ...` collects zero or more remaining arguments, which `~@name` splices into a containing form; this differs from the `& rest` spelling of function parameters in B1. A template call with too few fixed arguments, or extra arguments without a rest parameter, produces `check/macro-arity` at the opening parenthesis of the call. For a generated call the primary location is the generating invocation; L7 retains the call as written. At top level `(declarations item ...)` expands one or more items in source order, including generated definitions and nested groups. A substituted argument retains its original location for diagnostics. Check all expanded items before evaluation.
 
+For L2 templates and L5 constructed syntax, resolve literal `let` and
+`fn` binders and their bound occurrences before inserting caller syntax.
+An argument keeps its lexical bindings; an unbound argument stays
+unbound even under an introduced binder of the same spelling. A free
+expression name written in the template uses the surrounding global or
+primitive binding, ignoring caller locals. If none exists it is unbound
+at the invocation. This does not freeze a snapshot of global values or
+privatize names of emitted top-level declarations. A macro generated in
+`declarations` applies these rules at its own expansion depth (L6).
+
 ### L3 · Computed literals
 
 In a template `~(compute expression)` evaluates the template author's pure primitive calls and `if` during expansion. Fixed macro slots referenced in the expression must contain literal data: integers, strings, keywords, booleans, `nil`, vectors or records of these values. An authored call in a slot produces `check/literal-required` at that argument. Validate all branches before evaluating the selected one. Application globals, effect operations and service calls are unavailable. A forbidden operation produces `check/forbidden-computation` at the operation's enclosing call. Insert the result as literal data at the invocation location; never parse returned strings as source.

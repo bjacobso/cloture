@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · CORE-6 · Template scope
+
+Eight [scope probes](findings/0021-hygiene.md) distinguished spliced
+arguments from introduced locals, free globals and primitives, including
+macros generated in declaration groups. Python now renames introduced
+lambda parameters and resolves free template references globally.
+`node bench/independent.mjs` passed 270 relocated fixtures, including
+the five cases Python previously got wrong.
+
 ## 2026-12-28 · CORE-5 · Structural descent of instances
 
 `node bench/instance-descent.mjs` resolved 150 generated calls through

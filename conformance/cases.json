@@ -1,6 +1,14 @@
 {
   "version": "forma/2-draft.1",
   "cases": [
+    {"id":"L2.local-scope","source":"(macro (m x) `(let [tmp 1] (+ tmp ~x)))\n(let [tmp 41] (m tmp))","expect":{"type":"Int","value":"42"}},
+    {"id":"L2.lambda-scope","source":"(macro (m x) `((fn [tmp] (+ tmp ~x)) 1))\n(m tmp)","expect":{"phase":"check","code":"unbound","at":[2,4]}},
+    {"id":"L2.global-scope","source":"(define base 40) (macro (m x) `(+ base ~x))\n(let [base 1] (m 2))","expect":{"type":"Int","value":"42"}},
+    {"id":"L2.no-caller-base","source":"(macro (m x) `(+ base ~x))\n(let [base 40] (m 2))","expect":{"phase":"check","code":"unbound","at":[2,16]}},
+    {"id":"L2.primitive-scope","source":"(macro (m x) `(first ~x))\n(let [first (fn [v] 99)] (m [42]))","expect":{"type":"Int","value":"42"}},
+    {"id":"L2.primitive-mismatch","source":"(macro (m x) `(first ~x))\n(let [first (fn [v] 99)] (m 42))","expect":{"phase":"check","code":"mismatch","at":[2,29]}},
+    {"id":"L6.generated-scope","source":"(macro (make) `(declarations (macro (m x) `(let [tmp 1] (+ tmp ~x)))))\n(make) (let [tmp 41] (m tmp))","expect":{"type":"Int","value":"42"}},
+    {"id":"L6.generated-unbound","source":"(macro (make) `(declarations (macro (m x) `(let [tmp 1] (+ tmp ~x)))))\n(make) (m tmp)","expect":{"phase":"check","code":"unbound","at":[2,11]}},
     {"id":"T10.mutual-descent","source":"(typeclass (C a) (signature c (-> a Int))) (typeclass (D a) (signature d (-> a Int))) (instance (C Int) (define c [i] i)) (instance (D Int) (define d [i] i))\n(instance (C (Vector a)) :where [(D a)] (define c [xs] (d (first xs))))\n(instance (D (Vector a)) :where [(C a)] (define d [xs] (c (first xs))))\n(c [[[42]]])","expect":{"type":"Int","value":"42"}},
     {"id":"T11.mutual-rebuild","source":"(typeclass (C a) (signature c (-> a Int))) (typeclass (D a) (signature d (-> a Int)))\n(instance (C (Vector a)) :where [(D (Vector a))] (define c [xs] 1))\n(instance (D (Vector a)) :where [(C (Vector a))] (define d [xs] 1))","expect":{"phase":"check","code":"invalid-prerequisite","at":[2,37]}},
     {"id":"L5.site","source":"(macro (here) `~(syntax-site))\n(= (here) (here))","expect":{"type":"Bool","value":"false"}},
