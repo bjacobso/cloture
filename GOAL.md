@@ -322,11 +322,12 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-25 (DATA-2, CRC-32) | 14,566 | 1,449 | 21 | 33 |
 | 2026-12-28 (MIN-2, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-3, retained) | 14,707 | 1,594 | 21 | 33 |
+| 2026-12-28 (MIN-4, retained) | 14,707 | 1,594 | 21 | 33 |
 
 - [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
   - [x] **MIN-2a. Stateless Wasm checking.** Guard descending linear stack frames. The 40-pair `do!` reports the physical stack limit in checked modes and a following call succeeds.
 - [x] **MIN-3. `with-resource`.** [Specialized catch and sequencing](findings/0024-resources.md) preserved E2 release order and typed precedence but skipped cleanup on a runtime diagnostic. Keep the scope operation.
-- [ ] **MIN-4. `effect` and `await`.** Move the direct-style lowering in `direct.blood` into an expansion function using L5 syntax operations. This tests whether the macro system can express a real program transformation.
+- [x] **MIN-4. `effect` and `await`.** [L5 transformation](findings/0025-direct.md) matched nine examples. The stock spelling lowers before macro expansion and rebuilt calls lose the authored operation site.
 - [ ] **MIN-5. `Optional` and `Nullable`.** Define `Optional` as an ordinary tagged type. The omitted-field rule in T3 is type-directed; decide with evidence from EV-2 whether it stays in the checker, becomes an explicit form, or goes.
 - [ ] **MIN-6. `form` and `macro` typed slots.** Express L1 `form` in terms of L2 `macro` plus a binding, or the reverse. One of them should be derived.
 - [ ] **MIN-7. Typeclasses as elaboration.** Elaborate T5–T6 dispatch to explicit dictionaries in the core. Compare with the current dispatch on the outer constructor: what programs does each accept, and what does each cost?
@@ -386,7 +387,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | 21 expression variants and 33 primitives; retained [vector equality](findings/0003-vector-library.md), [sequencing](findings/0023-sequencing.md) and [resource cleanup](findings/0024-resources.md). [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
+| Core size | 21 expression variants and 33 primitives; retained [vector equality](findings/0003-vector-library.md), [sequencing](findings/0023-sequencing.md), [resource cleanup](findings/0024-resources.md) and [direct style](findings/0025-direct.md). [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; finite comparisons for lending and expenses | Full check every 30 edits; wider project changes |

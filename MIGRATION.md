@@ -2,6 +2,12 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-4 · Direct-style transformation
+
+`node bench/direct-library.mjs` compared [recursive L5 lowering](findings/0025-direct.md)
+on native and Wasm. Nine cases matched. The macro needed a different
+await spelling and reported a division error at its own invocation.
+
 ## 2026-12-28 · MIN-3 · Resource cleanup
 
 `node bench/resource-library.mjs` matched success, reverse release
