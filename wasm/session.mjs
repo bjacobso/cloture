@@ -71,7 +71,8 @@ function encode(value, tokens, depth = 0) {
 function decode(text) {
   const tokens = JSON.parse(text);
   let i = 0;
-  function next() {
+  function next(depth=0) {
+    if(depth>128) throw new RangeError("Host data depth limit");
     const token = tokens[i++];
     const payload = token.slice(1);
     switch (token[0]) {
@@ -82,14 +83,52 @@ function decode(text) {
       case ":": return new Keyword(token);
       case "i": return Number.isSafeInteger(Number(payload)) ? Number(payload) : BigInt(payload);
       case "d": return Number.isInteger(Number(payload)) ? new Float(Number(payload)) : Number(payload);
-      case "v": return Array.from({length:Number(payload)}, next);
-      case "r": return Object.fromEntries(Array.from({length:Number(payload)}, () => [tokens[i++].slice(1), next()]));
+      case "v": case "r": {
+        const length=Number(payload);
+        if(!Number.isSafeInteger(length)||length<0||length>tokens.length-i) throw new Error("Invalid Forma data length");
+        if(token[0]==="v") return Array.from({length},()=>next(depth+1));
+        return Object.fromEntries(Array.from({length},()=>[tokens[i++].slice(1),next(depth+1)]));
+      }
       default: throw new Error("Invalid Forma data");
     }
   }
   const result = next();
   if (i !== tokens.length) throw new Error("Trailing Forma data");
   return result;
+}
+
+// Workspaces use the same typed data tokens as calls. Keep this separate
+// from host JSON conversion: a whole Float and a wide Int need their tags.
+export function packModel(model) {
+  const tokens=[];
+  function visit(v,path,depth) {
+    if(depth>128) throw Error(`${path}: model depth limit`);
+    if(Array.isArray(v)) {
+      tokens.push(`v${v.length}`);
+      for(let i=0;i<v.length;i++) visit(v[i],`${path}[${i}]`,depth+1);
+    } else if(v!==null&&typeof v==="object"&&[Object.prototype,null].includes(Object.getPrototypeOf(v))) {
+      const keys=Object.keys(v);
+      tokens.push(`r${keys.length}`);
+      for(const k of keys) {
+        if(!k) throw Error(`${path}: empty field name`);
+        tokens.push(":"+k);
+        visit(v[k],`${path}.${k}`,depth+1);
+      }
+    } else {
+      try { encode(v,tokens,depth); }
+      catch(e) { throw Error(`${path}: ${e.message}`); }
+    }
+  }
+  visit(model,"model",0);
+  return tokens;
+}
+
+export function unpackModel(tokens) {
+  if(!Array.isArray(tokens)||!tokens.every(t=>typeof t==="string")) throw Error("Invalid model tokens");
+  const text=JSON.stringify(tokens);
+  const value=decode(text);
+  if(JSON.stringify(packModel(value))!==text) throw Error("Noncanonical workspace model");
+  return value;
 }
 
 function limits({steps=1_000_000, requests=10_000, depth=128, memoryBytes=64*capacity,

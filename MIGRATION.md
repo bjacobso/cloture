@@ -2,6 +2,18 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · LIVE-11 · Checked model workspaces
+
+`node experiments/web/model-snapshots.mjs` restored lending and review
+models in a different process, replayed subsequent events and rejected
+malformed data, grants, type and dependency changes without replacing
+the live session. `model.nested[0].resource` was named for both a
+function and an opaque host object. V3 uses typed session tokens and
+the checked initializer. V1 and V2 remain readable; migration edges
+remain specific to tasks. The [profile](experiments/web/README.md#checked-data-models)
+requires fresh service approval. The legacy snapshots, web and Chrome
+checks, Wasm sessions and 11 native session tests passed.
+
 ## 2026-12-28 · TEST-5 · Replacing JavaScript verdicts
 
 `node bench/faults.mjs --suites` ran 20 mutations and the clean control

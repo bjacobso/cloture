@@ -1,3 +1,5 @@
+import {packModel,unpackModel} from "./session.mjs";
+
 const contract = `
 (define ui-accept [m] (if true m (init)))
 (signature ui-check (-> Event View))
@@ -82,45 +84,59 @@ function view(session, model) {
 
 // Keep source revisions and one session with the active module graph.
 export class Workspace {
-  constructor(openSession, prelude, name, sequence="", textLibrary="") {
+  constructor(openSession, prelude, name, sequence="", textLibrary="", modules=[]) {
     Object.assign(this, {openSession, prelude, name, revisions:[], transitions:[], index:-1, log:[]});
     this.sequence = sequence;
     this.textLibrary = textLibrary;
     this.availableText = textLibrary;
+    this.modules = structuredClone(modules);
   }
   get source() { return this.revisions[this.index]; }
 
+  project(source,library=this.textLibrary) {
+    const bundle=uiProject(this.name,source,this.prelude,this.sequence,library);
+    bundle.files.push(...this.modules);
+    return bundle;
+  }
+
   dependencies(library=this.textLibrary) {
-    return digest(JSON.stringify(uiProject(this.name, "", this.prelude, this.sequence, library)));
+    return digest(JSON.stringify(this.project("",library)));
   }
 
   async snapshot() {
     const {name, index, model} = this;
     const revisions = [...this.revisions];
-    const extended = this.transitions.some(Boolean) || Object.hasOwn(model,"showDone");
-    checkModel(name, model, extended);
-    const history = extended ? {transitions:structuredClone(this.transitions)} : {};
-    const payload = JSON.stringify({name, revisions, index, model, ...history, dependencies:await this.dependencies()});
+    const tokens=packModel(model);
+    const modelType=this.session.inspect("workspace","(init)");
+    this.session.call("ui-accept",[model]);
+    const extended = this.transitions.some(Boolean) || (name==="tasks"&&typeof model?.showDone==="boolean");
+    const legacy = extended || (name==="light"&&modelType==="Bool") || (name==="tasks"&&taskTypes.has(modelType));
+    if(legacy) checkModel(name,model,extended);
+    const history = extended ? {transitions:structuredClone(this.transitions)} : legacy ? {} : {modelType};
+    const payload = JSON.stringify({name, revisions, index, model:legacy?model:tokens, ...history, dependencies:await this.dependencies()});
     if (utf8.encode(payload).length > 4 * 1024 * 1024) throw new Error("Workspace too large");
-    return JSON.stringify({format:extended ? "forma-workspace/v2" : "forma-workspace/v1", payload, sha256:await digest(payload)});
+    return JSON.stringify({format:extended ? "forma-workspace/v2" : legacy ? "forma-workspace/v1" : "forma-workspace/v3", payload, sha256:await digest(payload)});
   }
 
   async restore(saved, {upgrade} = {}) {
     if (typeof saved !== "string" || saved.length > 8 * 1024 * 1024) throw new Error("Invalid workspace");
     const envelope = JSON.parse(saved);
     const extended = envelope?.format === "forma-workspace/v2";
-    if (!fields(envelope, ["format","payload","sha256"]) || (!extended && envelope.format !== "forma-workspace/v1") ||
+    const generic = envelope?.format === "forma-workspace/v3";
+    if (!fields(envelope, ["format","payload","sha256"]) || (!generic && !extended && envelope.format !== "forma-workspace/v1") ||
         typeof envelope.payload !== "string" || utf8.encode(envelope.payload).length > 4 * 1024 * 1024 ||
         await digest(envelope.payload) !== envelope.sha256) throw new Error("Invalid workspace");
     const data = JSON.parse(envelope.payload);
     const keys = ["name","revisions","index","model","dependencies"];
     if (extended) keys.push("transitions");
+    if (generic) keys.push("modelType");
     if (!fields(data, keys) ||
         data.name !== this.name ||
         !Array.isArray(data.revisions) || data.revisions.length > 30 ||
         !data.revisions.every(s => typeof s === "string") || !Number.isInteger(data.index) ||
         data.index < 0 || data.index >= data.revisions.length) throw new Error("Incompatible workspace");
-    checkModel(this.name, data.model, extended);
+    if(generic) data.model=unpackModel(data.model);
+    else checkModel(this.name, data.model, extended);
     if (extended) {
       if (this.name !== "tasks" || !Array.isArray(data.transitions) ||
           data.transitions.length !== data.revisions.length || data.transitions[0] !== null)
@@ -133,7 +149,7 @@ export class Workspace {
         checkModel(this.name,edge.after,true);
       }
     }
-    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.availableText);
+    const staged = new Workspace(this.openSession, this.prelude, this.name, this.sequence, this.availableText,this.modules);
     if (data.dependencies !== await staged.dependencies()) {
       // Replay earlier snapshots with their exact dependency set.
       if (this.name !== "tasks" || data.dependencies !== await staged.dependencies(""))
@@ -145,6 +161,8 @@ export class Workspace {
     staged.model = data.model;
     try {
       await staged.apply(data.revisions[data.index], {index:data.index, retain:true});
+      if(generic&&staged.session.inspect("workspace","(init)")!==data.modelType)
+        throw Error("Incompatible workspace model type");
       if (upgrade !== undefined) await staged.apply(upgrade,{migrate:true});
     } catch (error) {
       staged.session?.dispose();
@@ -156,7 +174,7 @@ export class Workspace {
   }
 
   load(session, source) {
-    session.project(uiProject(this.name, source, this.prelude, this.sequence, this.textLibrary));
+    session.project(this.project(source));
   }
 
   async apply(source, {reset=false, index, retain=false, migrate=false} = {}) {
@@ -164,7 +182,7 @@ export class Workspace {
     try {
       const outline = candidate.outline(`${this.name}.lisp`, source);
       let model, rows;
-      const bundle = uiProject(this.name,source,this.prelude,this.sequence,this.textLibrary);
+      const bundle = this.project(source);
       const previous = this.model;
       const edge = index === undefined || retain ? null : this.transitions[Math.max(index,this.index)];
       if (migrate) {

@@ -115,7 +115,7 @@ and history. Start a fresh task list to use string titles.
 Only the selected revision is checked immediately;
 undo and redo check other revisions on demand.
 
-Models are limited to a lamp Boolean or the task list’s query, selection
+The v1 profile covers a lamp Boolean or the task list’s query, selection
 and task data. No host session, grants, handles or services are serialized.
 Never embed secrets in source or model text. The checksum detects accidental
 corruption; only open trusted snapshots. Run `node experiments/web/snapshots.mjs`
@@ -151,3 +151,32 @@ Ordinary source edits continue to carry the current model across revisions.
 Each entry is null or a pair of `before` and `after` models for the move
 from the previous source. The first entry is always null. The same size,
 history and trust limits apply. Unchanged v1 profiles still save as v1.
+
+### Checked data models
+
+`forma-workspace/v3` uses the same envelope, revision limits, dependency
+digest and trust rules. Its payload adds `modelType`, the checked result
+of inspecting `(init)`, and stores `model` as the session's typed data
+tokens. This preserves 64-bit integers, whole-valued floats and keywords.
+The boundary accepts Forma session data: scalar values, vectors and
+records. Functions and opaque host objects are rejected with the field
+path. An application whose initializer itself returns non-data cannot
+cross the session boundary in the first place.
+
+Supply extra trusted modules as the sixth `Workspace` constructor
+argument, an array of `{path, source}` entries. Their content and order
+participate in the dependency digest. Restore decodes canonical tokens,
+rechecks the active source, passes the model through the checked
+`ui-accept` contract and verifies the initializer type in a fresh session
+before swapping sessions. Generic snapshots have no migration edges.
+Changing the model type requires a fresh model or an explicit migration.
+
+Restore starts without grants. Before invoking a service again the host
+must present the checked service requirements to the user, obtain fresh
+approval, then register local providers and supply only the approved
+grants to that invocation. Denial leaves the service unavailable. The
+demo itself uses pure updates and never requests service access.
+
+`node experiments/web/model-snapshots.mjs` saves the lending and review
+models in a child process, restores both, checks the next event and
+verifies rejection and rollback.
