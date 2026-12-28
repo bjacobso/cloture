@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-3 · Resource cleanup
+
+`node bench/resource-library.mjs` matched success, reverse release
+order and body-first typed failures on native and Wasm. The release
+type error moved and a runtime diagnostic bypassed the library close.
+Keep [the scope operation](findings/0024-resources.md).
+
 ## 2026-12-28 · MIN-2a · Stateless Wasm stack recovery
 
 The bounded build guards assignments to the pinned linker's descending
