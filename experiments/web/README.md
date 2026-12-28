@@ -158,6 +158,16 @@ Each entry is null or a pair of `before` and `after` models for the move
 from the previous source. The first entry is always null. The same size,
 history and trust limits apply. Unchanged v1 profiles still save as v1.
 
+### Review desk
+
+Select **Review desk**, download the sample and select it under **Replace
+batch**. Import replaces the current queue and its notes. The browser reads
+the file locally. Save the workspace before replacing a batch you want to
+keep. Resume from the same browser profile and origin. Each application
+has one local save slot. `node experiments/web/verify-review.mjs` exercises
+the [review workflow](../../examples/expenses/README.md#review-a-batch)
+in Chrome with the Blood UI scene enabled.
+
 ### Checked data models
 
 `forma-workspace/v3` uses the same envelope, revision limits, dependency

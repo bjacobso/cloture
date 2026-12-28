@@ -60,6 +60,7 @@ if (full) {
   stage("desktop input", "python3", "experiments/blood-ui/verify.py");
   stage("web scene", node, "experiments/web/build-scene.mjs");
   stage("canvas", node, "experiments/web/verify-canvas.mjs","--serve");
+  stage("review canvas",node,"experiments/web/verify-review.mjs");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("checked model snapshots",node,"experiments/web/model-snapshots.mjs");
   stage("review desk model",node,"examples/expenses/review.mjs");

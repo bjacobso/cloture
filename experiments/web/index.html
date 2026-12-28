@@ -25,6 +25,8 @@
   h1 {font-size:clamp(21px,5vw,27px); letter-spacing:-.85px; margin:0 0 10px}
   label {padding:11px 6px; border-radius:8px;cursor:pointer}
   input {accent-color:#147661;font:inherit}
+  #batch label {flex-wrap:wrap;min-width:0}
+  #import {max-width:100%}
   input[type=checkbox] {width:20px; height:20px; margin:0 5px 0 0}
   input:checked + span {color:#62766e}
   input[type=search] {width:100%; border:1px solid #ccd9d1; background:#fafbf9; border-radius:10px; padding:11px 14px; margin-bottom:8px}
@@ -74,9 +76,14 @@
     <nav aria-label="Examples">
       <button data-app="tasks" disabled>Task list</button>
       <button data-app="light" disabled>Reading lamp</button>
+      <button data-app="review" disabled>Review desk</button>
       <button id="canvas" aria-pressed="false" title="Toggle the Blood UI preview" disabled>Blood UI</button>
     </nav>
     <div id="renderer-note" class="note" role="status" hidden>Using HTML controls. Build the Blood UI scene and reload to enable the canvas.</div>
+    <div class="bar" id="batch" hidden>
+      <label>Replace batch <input id="import" type="file" accept=".txt,.csv"></label>
+      <a href="sample.txt" download>Download sample</a>
+    </div>
     <div id="preview">
       <div id="surface" data-height="320" tabindex="-1" hidden>
         <span id="heading" class="blood-ui-sr-only" aria-live="polite"></span>

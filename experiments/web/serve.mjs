@@ -1,10 +1,15 @@
 // Serve only the demo assets, even when started from the repository root.
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
+import {reviewFiles} from "./review-files.mjs";
 
 const routes = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.mjs", ["app.mjs", "text/javascript"]],
+  ["/review-files.mjs", ["review-files.mjs","text/javascript"]],
+  ["/review.lisp", ["../../examples/expenses/review.lisp","text/plain; charset=utf-8"]],
+  ["/sample.txt", ["../../examples/expenses/sample.txt","text/plain; charset=utf-8"]],
+  ...reviewFiles.map(path=>[`/${path}`,[`../../${path}`,"text/plain; charset=utf-8"]]),
   ["/live.mjs", ["live.mjs", "text/javascript"]],
   ["/canvas.mjs", ["canvas.mjs", "text/javascript"]],
   ["/scene/surface.wasm", ["../../build/scene/surface.wasm", "application/wasm"]],

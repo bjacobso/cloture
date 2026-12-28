@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-8b · Browser review
+
+`node experiments/web/verify-review.mjs` imported the sample via a browser
+file input, searched and filtered the queue, checked a policy reason,
+approved and rejected with notes, checked both totals and restored the
+model after page navigation. The desk uses existing Blood UI widgets.
+The browser stores one snapshot per application and origin. The task
+and lamp canvas regressions also passed.
+
 ## 2026-12-28 · APP-8a · Shared review model
 
 `node examples/expenses/review.mjs` exercised 32 submissions, eight

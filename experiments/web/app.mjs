@@ -1,5 +1,6 @@
 import {Workspace} from "./live.mjs";
 import {createSession} from "./session.mjs";
+import {reviewFiles} from "./review-files.mjs";
 
 const panel = document.querySelector("section");
 const byId = id => document.getElementById(id);
@@ -114,7 +115,8 @@ function select(name) {
   if (current) Object.assign(apps.get(current), {draft:source.value, expression:expr.value});
   current = name;
   for (const button of buttons) button.setAttribute("aria-pressed", button.dataset.app === name);
-  const link = document.querySelector("a");
+  byId("batch").hidden = name !== "review";
+  const link = document.querySelector("footer a");
   link.href = `${name}.lisp`;
   link.textContent = `Original ${name}.lisp ↗`;
   const app = apps.get(name);
@@ -180,7 +182,34 @@ try {
     await app.apply(text);
     apps.set(name, app);
   }
-  for (const button of buttons) button.onclick = () => select(button.dataset.app);
+  for (const button of buttons) button.onclick = async () => {
+    const name=button.dataset.app;
+    if(!apps.has(name)) {
+      button.disabled=true;
+      try {
+        const files=await Promise.all(reviewFiles.map(async path=>({path:`/${path}`,source:await asset(path)})));
+        const app=new Workspace(()=>createSession(module),prelude,name,"","",files);
+        await app.apply(await asset("review.lisp"));
+        apps.set(name,app);
+      } catch(e) { error.textContent=e.message; return; }
+      finally { button.disabled=false; }
+    }
+    select(name);
+  };
+  byId("import").onchange=async ({target})=>{
+    const file=target.files[0];
+    target.value="";
+    if(!file||current!=="review") return;
+    const app=apps.get(current);
+    if(app.busy) return;
+    app.busy=true;
+    try {
+      error.textContent="";
+      app.update({target:"import",value:await file.text()});
+      render();
+    } catch(e) { error.textContent=e.message; }
+    finally { app.busy=false; }
+  };
   renderer.onclick = async () => {
     if (scene) { closeScene(); render(); return; }
     renderer.disabled = true;

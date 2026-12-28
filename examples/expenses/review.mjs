@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {Workspace} from "../../experiments/web/live.mjs";
+import {reviewFiles as files} from "../../experiments/web/review-files.mjs";
 import {createSession} from "../../wasm/session.mjs";
 
 const read=path=>readFileSync(path,"utf8");
 const module=await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
-const files=["import","decide","policy"].map(n=>`examples/expenses/${n}.lisp`)
-  .concat(["delimited","days","money","text","dict","set","org","expenses"].map(n=>`preludes/${n}.lisp`));
 const open=()=>new Workspace(()=>createSession(module),read("experiments/ui/ui.lisp"),"review","","",
   files.map(path=>({path:`/${path}`,source:read(path)})));
 const app=open(), restored=open();
