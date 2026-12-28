@@ -2,6 +2,19 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-9 · Live policy edit
+
+`node examples/expenses/edit-rule.mjs` compared a running desk with
+a fresh load, rejected an invalid edit, and verified undo. Lowering the
+meal limit to 1,500 cents changed ten decisions. `:changes` reported
+22 reused definitions, six rechecked and 106 retained linked forms.
+An edit to the declaration rebuilt 14 modules. See [the measured
+comparison](findings/0017-live-policy.md). Reuse is limited to plain
+modules after the last expansion boundary. A separate imported macro
+regression in `node bench/sessions.mjs` exercises expansion, invalid
+arguments, rollback and a macro definition change. Chrome, native
+desktop, web and 11 native session checks passed.
+
 ## 2026-12-28 · APP-8c · Native review
 
 `sh experiments/blood-ui/build.sh` and `python3 experiments/blood-ui/verify.py`

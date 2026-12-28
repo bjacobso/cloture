@@ -38,6 +38,25 @@ try {
   await open();
   await page.setInputFiles("#import","examples/expenses/sample.txt");
   await heading("Expenses: 32 · errors: 8");
+  const source=await page.inputValue("#source");
+  const batch=await model();
+  const change=async limit=>{
+    await page.fill("#source",source.replace("[configured] configured",`[configured] ${limit}`));
+    await page.click("#apply");
+    await page.waitForFunction(()=>!document.querySelector("#apply").disabled);
+  };
+  await change("1500");
+  await page.getByRole("switch",{name:/ana meal 18.00 · rejected/}).first().waitFor();
+  await page.fill("#expr",":changes");
+  await page.click("#eval");
+  await page.waitForFunction(()=>document.querySelector("#log").textContent.includes("rechecked 6"));
+  await change('"bad"');
+  await page.waitForSelector("[role=alert]:not(:empty)");
+  assert.deepEqual(await model(),batch);
+  await page.click("#discard");
+  await page.click("#undo");
+  await page.getByRole("switch",{name:/ana meal 18.00 · approved/}).first().waitFor();
+  assert.deepEqual(await model(),batch);
   await type("Search expenses","sam");
   assert.equal((await model()).query,"sam");
   await press(/^Status:/);

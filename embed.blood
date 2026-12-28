@@ -67,7 +67,38 @@ priv fn prepare_project(mut pending: Script, project: Project, mut budget: Budge
         pending.linked.modules = graph.modules
         pending.linked.roots = graph.roots.clone()
     }
-    expand_program(mut pending.session, graph.roots, mut budget)?
+    let program = expand_program(mut pending.session, graph.roots, mut budget)?
+    if graph.track_modules {
+        // An unchanged imported prefix can contain macros and eager
+        // expressions. The remaining plain modules have one expanded root
+        // per linked root, but expansion may assign fresh arena identities.
+        let end = pending.linked.roots.len()
+        let start = end
+        while start > 0 {
+            let id = pending.linked.roots[start - 1]
+            let head = form_head(pending.session.nodes, id)
+            if head != "define" && !signature_head(head) && head != "type" { break }
+            start -= 1
+        }
+        let cut = end
+        for unit in pending.linked.modules {
+            if unit.start >= start { cut = unit.start; break }
+        }
+        pending.linked.frozen = end
+        if end - cut <= program.len() {
+            let aligned = for i in cut..end {
+                let expanded = program[program.len() - (end - i)]
+                let original = pending.linked.roots[i]
+                if pending.session.nodes[original].at != pending.session.nodes[expanded].at ||
+                   form_head(pending.session.nodes, original) != form_head(pending.session.nodes, expanded) {
+                    break false
+                }
+                pending.linked.roots[i] = expanded
+            } else { true }
+            if aligned { pending.linked.frozen = cut }
+        }
+    }
+    program
 }
 
 pub fn check_project(script: Script, project: Project) -> str fails { Problem } {

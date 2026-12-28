@@ -49,7 +49,11 @@
       (select-line m key))))))))))))
 
 ; Policy recommendations are recomputed from the retained input on each view.
-(define current-policy [] policy)
+; Edit this function to try a different meal limit in cents.
+(define meal-limit [configured] configured)
+(define desk-rule [rule]
+  (if (= rule.name "meal") (assoc rule :limit (meal-limit rule.limit)) rule))
+(define current-policy [] (assoc policy :categories (map desk-rule (get policy :categories))))
 (define describe-line [today]
   (fn [r]
     (let [e r.expense rules (current-policy)

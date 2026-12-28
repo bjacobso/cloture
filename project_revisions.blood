@@ -7,6 +7,9 @@ priv struct ProjectIndex {
     project: Option<Project> = .None
     modules: Vec<LinkedModule> = []
     roots: Vec<u64> = []
+    // Only whole modules following the last expansion/declaration boundary
+    // can be rechecked against the final macro environment.
+    frozen: u64 = 0
     revision: u64 = 0
 }
 
@@ -48,12 +51,6 @@ priv fn project_delta(mut candidate: Script, project: Project, mut budget: Budge
         }
     }
     if path.is_empty() { summary = "unchanged project"; return "" }
-    for id in candidate.linked.roots {
-        let head = form_head(candidate.session.nodes, id)
-        if head != "define" && !signature_head(head) && head != "type" {
-            return "unsupported declaration or expression: $head"
-        }
-    }
     let .Some(before) = old.sources.lookup(path) else { return "missing source" }
     let .Some(after) = project.sources.lookup(path) else { return "removed source" }
     let changed: Option<LinkedModule> = .None
@@ -64,6 +61,7 @@ priv fn project_delta(mut candidate: Script, project: Project, mut budget: Budge
         }
     }
     let .Some(unit) = changed else { return "unused source changed" }
+    if unit.start < candidate.linked.frozen { return "edit crosses macro or declaration boundary" }
     let reason = relink_bodies(mut candidate, unit, before, after, mut budget)?
     if !reason.is_empty() { return reason }
     candidate.linked.project = .Some(project.clone())
@@ -113,9 +111,15 @@ priv fn relink_bodies(mut script: Script, unit: LinkedModule, before: str, after
                 return "binding or initializer changed"
             }
             let old_body = former[2]
-            let linked = resolve_expr(mut script.session.nodes, id, unit.scope, mut walk)?
+            let raw = resolve_expr(mut script.session.nodes, id, unit.scope, mut walk)?
             budget.lower_steps = walk.remaining
             budget.temporary_bytes = walk.temporary
+            let expanded = expand_program(mut script.session, [raw], mut budget)?
+            if expanded.len() != 1 { return "expansion changed module structure" }
+            let linked = expanded[0]
+            if form_head(script.session.nodes, linked) != "define" ||
+               script.session.nodes[linked].children.len() != 3 { return "expansion changed definition" }
+            walk.temporary = budget.temporary_bytes
             let previous: Map<str,bool> = Map.new()
             let next: Map<str,bool> = Map.new()
             globals_in(script.session.nodes, old_body, mut previous)
@@ -136,7 +140,8 @@ priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut s
     let definitions: Vec<u64> = []
     let annotations: Vec<Option<u64>> = []
     let signature: Option<u64> = .None
-    for id in script.linked.roots {
+    for index in script.linked.frozen..script.linked.roots.len() {
+        let id = script.linked.roots[index]
         let head = form_head(script.session.nodes, id)
         if signature_head(head) { signature = .Some(id); continue }
         if head == "type" { continue }
@@ -174,5 +179,6 @@ priv fn recheck_project(mut script: Script, path: str, mut budget: Budget, mut s
     let checked = forma.checker.check_interruptible(mut script.checker, mut script.session.nodes, work, mut budget)?
     let _ = execute_checked(mut script.session, checked.steps, mut budget, Atomic.new<bool>(false))?
     summary = "edited $path; reused ${definitions.len() - names.len()}, rechecked ${names.len()}: ${std.json.encode(names)}"
+    if script.linked.frozen > 0 { summary.push("; retained prefix of ${script.linked.frozen} linked forms") }
     ""
 }

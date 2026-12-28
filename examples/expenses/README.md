@@ -16,6 +16,12 @@ approvals are grouped under `auto`, manual approvals under `reviewer`.
 The configured manager is the policy's proposed approver. The demo has
 no authenticated reviewer identity or shared storage.
 
+With the sample loaded, change `(define meal-limit [configured] configured)`
+to `(define meal-limit [configured] 1500)` in the browser editor. Apply
+the change, evaluate `:changes` and use Undo to return to the original
+rule. This override applies to this desk. The [live policy experiment](../../findings/0017-live-policy.md)
+compares the result with editing the shared declaration.
+
 Ana files meals and travel. Her manager Sam reports to Lee, the director.
 A reviewer needs every reason a line failed and the next person who can
 approve it. Each case in `journeys.lisp` starts fresh. Run from the repo root:

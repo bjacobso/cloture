@@ -72,6 +72,17 @@ try {
   transaction.reviseProject(bundle(macro));
   assert.match(transaction.reviseProject(bundle(macro.replace("1","2"))), /rebuilt graph.*macro/);
   assert.equal(transaction.call("f",[5]),7);
+  const imported=(n,step=1)=>({format:"forma-source/v1",entry:"/app",preludes:[],files:[
+    {path:"/lib",source:`(export inc) (macro (inc x) \`(+ ~x ${step}))`},
+    {path:"/app",source:`(import "./lib" [inc]) (define f [x] (inc (+ x ${n}))) (define g [x] (f x))`}
+  ]});
+  transaction.reviseProject(imported(2));
+  assert.match(transaction.reviseProject(imported(3)),/reused graph.*rechecked 2/);
+  assert.equal(transaction.call("g",[5]),9);
+  assert.throws(()=>transaction.reviseProject(imported("true")),FormaError);
+  assert.equal(transaction.call("g",[5]),9);
+  assert.match(transaction.reviseProject(imported(3,2)),/rebuilt graph.*macro/);
+  assert.equal(transaction.call("g",[5]),10);
 } finally { transaction.dispose(); }
 
 // Exhaust deletion subsets, including deleting every definition, keeping a
