@@ -41,6 +41,7 @@ stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("unchecked profile",node,"conformance/run.mjs","--unchecked");
 stage("project profile",node,"conformance/projects.mjs");
 stage("artifact round trips",node,"bench/end-to-end.mjs");
+stage("authority profile",node,"conformance/authority.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
 stage("Forma test CLI",node,"bench/test-cli.mjs");
 stage("Forma reference checks",node,"bench/test-references.mjs");

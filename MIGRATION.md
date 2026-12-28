@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-4 · Invocation authority
+
+`node conformance/authority.mjs` verified denial before callbacks,
+including an untaken branch, then recorded and replayed success and
+typed failure without provider calls. Changed source positions replayed
+with updated sites. Wrong arguments, operations, labels, payloads and
+event counts failed. Aborting the body ran masked cleanup and the next
+call succeeded. The Python offline binding remains outside the live
+provider profile.
+
 ## 2026-12-28 · SPEC-3 · Host data and checked artifacts
 
 `node conformance/host-data.mjs` matched ten native and Wasm calls and

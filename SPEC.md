@@ -167,6 +167,56 @@ Run `node bench/end-to-end.mjs` for CLI artifacts and, after building
 both session engines, `node conformance/host-data.mjs` for direct calls
 and checked IR projection.
 
+### Authority, cancellation and replay profile
+
+**Authorization.** Start each invocation with explicit grants, initially
+empty. Specialize the checked entry on the supplied data. Require a closed
+effect contract and an exact grant for every remaining operation, including
+operations on untaken branches and release paths. Reject a missing grant
+before invoking any provider. A registered provider alone confers no
+authority. Extra grants do not add operations to the contract. Recheck
+authorization on every call, including replay.
+
+**Recording.** Validate each argument and reply against that operation's
+signature. A declared error carries its validated payload; an undeclared
+label or invalid payload is a host diagnostic outside `catch`. In dispatch
+order append one event per validated external reply:
+
+```json
+{"operation":"Files.read","site":"files:10:25","arguments":[7],"error":"","response":41}
+```
+
+`site` is the current request's file, line and byte column. The empty
+error string denotes success. Otherwise `response` is the payload.
+An outcome has `value`, `error` and `events`; on an uncaught declared
+failure, `value` is its payload. A rejected invocation returns no partial
+journal. Completed external work is not rolled back. Preserve host data
+kinds and integer precision when saving a journal.
+
+**Replay.** Execute the program again with no live provider calls.
+Consume one event per external request. Require matching operation,
+arity and structurally equal arguments in order. Validate the saved
+reply under the current contract. Reject an exhausted or unused suffix,
+wrong operation, different argument, or ill-typed reply. The recorded
+site is provenance: moving source alone permits replay and the new
+journal carries the current site. Replay consumes request budget and
+does not authenticate saved responses.
+
+**Cancellation.** A pre-cancelled invocation dispatches nothing.
+Cooperative hosts check cancellation during execution and around live
+requests. A provider must yield or return for the call to unwind.
+Cancellation bypasses typed recovery. Mask cancellation while acquiring
+and releasing a resource. Failed acquisition owns nothing. After a
+successful acquisition, attempt release once even when cancellation
+interrupts the body. Unwind nested resources inside out before making the
+session available again. Resource limits still apply during cleanup.
+
+`node conformance/authority.mjs` exercises the async Wasm host, including
+changed sites, rejected journals, cancellation and subsequent reuse.
+`blood test` exercises native dispatch and `node bench/linked.mjs`
+compares interpreted and compiled hosts. The Python offline session
+does not offer live providers or in-flight cancellation.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations

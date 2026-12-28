@@ -353,7 +353,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **SPEC-1. Unchecked evaluation profile.** [Unchecked v1](SPEC.md#unchecked-profile--forma-uncheckedv1) passed 148 erasure observations and 20 dynamic cases on native, Wasm and Python.
 - [x] **SPEC-2. Multi-file projects.** [Project v1](SPEC.md#project-profile--forma-projectv1) matched 15 bundles on native, Wasm and independent Python, including private names, aliases, cycles, missing files and shared dependencies.
 - [x] **SPEC-3. Host data.** [Host data profile](SPEC.md#host-data-profile--forma-datav1): ten direct calls on native and Wasm, checked IR and schema round trips, malformed envelopes and rejected non-data values.
-- [ ] **SPEC-4. Authority, cancellation and replay.** Profile for host grants, denied operations, cooperative cancellation and journal replay.
+- [x] **SPEC-4. Authority, cancellation and replay.** [Authority profile](SPEC.md#authority-cancellation-and-replay-profile) checks preflight, offline replay, changed sites, typed failures, malformed journals and masked cleanup.
 - [ ] **SPEC-5. Revisions and workspaces.** Specify `revise`, `probe`, the reuse report and the workspace snapshot format as a profile another implementation could pass.
 - [ ] **SPEC-6. Boundaries.** Fixtures for Unicode spans in locations, polymorphic recursion and row constraints. Specify type-variable normalization and the shape of a diagnostic beyond phase, code and position.
 - [ ] **SPEC-7. Freeze an edition.** Only after EV-8 and SPEC-1 to SPEC-6: review every recorded discrepancy, document extension boundaries and version breaking changes explicitly.
@@ -406,7 +406,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
-| Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [OpenAPI grouping in Forma](findings/0030-response-groups.md); [host data](conformance/host-data.mjs) | Native persistent database integration, concurrent workers and deployment checks |
+| Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [OpenAPI grouping in Forma](findings/0030-response-groups.md); [host data](conformance/host-data.mjs) and [replay](conformance/authority.mjs) | Native persistent database integration, concurrent workers and deployment checks |
 
 ## Completed
 
@@ -499,6 +499,7 @@ node conformance/run.mjs --unchecked
 node conformance/projects.mjs
 node bench/end-to-end.mjs
 node conformance/host-data.mjs
+node conformance/authority.mjs
 node bench/independent.mjs
 node bench/first-contact.mjs
 node bench/compare.mjs ../forma-lang
