@@ -5,10 +5,11 @@ import {pathToFileURL} from "node:url";
 import {library} from "../backends/blood/library.mjs";
 import {generate} from "../backends/effect/generate.ts";
 import {check} from "../backends/effect/verify.mjs";
+import {resolveReference} from "./test-references.mjs";
 
 const compiler=process.env.BLOOD??"blood";
 const blood=compiler.includes("/")?resolve(compiler):compiler;
-const fields=["suite","name","site","passed","expected","actual"];
+const fields=["suite","name","site","passed","expected","actual","reference"];
 function run(cmd,args,opts={}) {
   return execFileSync(cmd,args,{encoding:"utf8",maxBuffer:32<<20,timeout:300000,
     env:{...process.env,FORMA_OUTPUT_BYTES:"16777216",GIT_TERMINAL_PROMPT:"0"},
@@ -44,9 +45,14 @@ function compare(target,expected,actual,file) {
 }
 export async function test(args,transform=source=>source) {
   const files=[], selectors={};
+  let registry={};
+  const used=new Map();
   for(let i=0;i<args.length;i++) {
     const arg=args[i];
-    if(arg==="--suite"||arg==="--test") {
+    if(arg==="--references") {
+      if(++i===args.length) throw Error("--references requires a module");
+      registry=(await import(pathToFileURL(resolve(args[i])))).default;
+    } else if(arg==="--suite"||arg==="--test") {
       if(++i===args.length) throw Error(`${arg} requires a name`);
       selectors[arg==="--suite"?"suite":"name"]=args[i];
     } else if(arg.startsWith("--")) throw Error(`unknown test option ${arg}`);
@@ -89,10 +95,13 @@ if attempt${i} is .Ok(r) { std.sys.Stdio.write_out(std.json.encode(r))?; std.sys
       const effect=(await import(pathToFileURL(modules[i]))).result;
       compare("Blood",reference,validate(decode(JSON.parse(outputs[i])),`Blood ${file}`),file);
       compare("Effect",reference,validate(effect,`Effect ${file}`),file);
-      selected.push(...reference.filter(r=>Object.entries(selectors).every(([k,v])=>r[k]===v)));
+      // All three requests agree byte for byte. Call a live reference only once.
+      const resolved=reference.map(row=>resolveReference(row,registry,used));
+      selected.push(...resolved.filter(r=>Object.entries(selectors).every(([k,v])=>r[k]===v)));
     }
     if(!selected.length) throw Error("no matching expectations");
     const failures=selected.filter(r=>!r.passed);
+    for(const [key,kind] of used) console.log(`Reference ${key}: ${kind}`);
     for(const target of ["Interpreter","Blood","Effect"])
       console.log(`${target}: ${selected.length} checked, ${failures.length} failed`);
     if(failures.length) throw Error(failures.map(r=>`${r.site}: FAIL ${r.suite} / ${r.name}: expected ${JSON.stringify(r.expected)}, actual ${JSON.stringify(r.actual)}`).join("\n"));

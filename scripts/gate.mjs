@@ -38,7 +38,9 @@ stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
 stage("Forma test CLI",node,"bench/test-cli.mjs");
+stage("Forma reference checks",node,"bench/test-references.mjs");
 if (full) {
+  stage("Forma live reference",node,"scripts/test.mjs","--references","examples/references/live.mjs","examples/references/squares.lisp");
   stage("Forma suites",node,"scripts/test.mjs","examples/tests/smoke.lisp","examples/tests/money-days.lisp","examples/tests/expenses.lisp");
   stage("Forma backend fault",node,"bench/test-targets.mjs");
   stage("isolated Python", node, "bench/independent.mjs");

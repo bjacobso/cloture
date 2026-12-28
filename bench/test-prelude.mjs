@@ -40,10 +40,10 @@ try {
   assert.ok(checks.every(r=>r.passed));
   const failed = run(original.replace("=> 3","=> 4")).filter(r=>!r.passed);
   assert.deepEqual(failed,[{suite:"arithmetic",name:"sum",site:`${file}:3:15`,
-    expected:"4",actual:"3",passed:false}]);
+    expected:"4",actual:"3",passed:false,reference:""}]);
   const wrong = run(original.replace('digit" 2','digit" 3')).filter(r=>!r.passed);
   assert.deepEqual(wrong,[{suite:"arithmetic",name:"located error",site:`${file}:7:5`,
-    expected:"bad digit at 3",actual:"bad digit at 2",passed:false}]);
+    expected:"bad digit at 3",actual:"bad digit at 2",passed:false,reference:""}]);
   assert.equal(run(original.replace("+ 1 2","+ 1 true"),"check"),`${file}:3:28: expected Int, got Bool`);
   assert.equal(run(original.replace("=>","!="),"check"),`${file}:3:31: syntax error: expected =>`);
   for (const body of ["",'(test "empty")','(cases "empty" [] (fn [n] (expect (+ n 1) => 1)))']) {

@@ -28,7 +28,7 @@ compares a nonempty `error` string and `next` offset returned by a parser.
 It does not intercept evaluator faults. Empty suites, tests and tables
 return a failed result at the enclosing invocation.
 
-The result is a vector of `{suite, name, site, passed, expected, actual}`
+The result is a vector of `{suite, name, site, passed, expected, actual, reference}`
 records. The journey adapter reuses typed comparison and failure counting
 while preserving its existing report format, including raw values.
 
@@ -62,6 +62,17 @@ The runner compares ordered rows, including locations and both displays.
 It applies exact name filters to verdicts after checking agreement. A
 fault control changes the generated Effect addition in `sum` to subtraction.
 
+## External references
+
+`agrees-with` accepts an expression returning `{input, output}` as JSON
+texts. It returns a pending failed check with the reference name, input
+in `expected` and output in `actual`. Ordinary checks have an empty
+reference name. After agreement the Node host replaces the input with
+the reference answer and computes the verdict by structural equality.
+The [examples](../examples/references/) use the same suite with a live
+function and a recorded table. The digest detects stale rows; the module
+itself must be trusted. This boundary uses JavaScript JSON numbers.
+
 ```sh
 node scripts/gate.mjs
 node bench/independent.mjs
@@ -74,4 +85,7 @@ node bench/blood-library.mjs --parity
 node bench/test-cli.mjs
 node scripts/test.mjs examples/tests/*.lisp
 node bench/test-targets.mjs
+node bench/test-references.mjs
+node scripts/test.mjs --references examples/references/live.mjs examples/references/squares.lisp
+node scripts/test.mjs --references examples/references/recorded.mjs examples/references/squares.lisp
 ```

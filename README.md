@@ -224,6 +224,23 @@ TypeScript using the [backend dependencies](#compile-checked-libraries).
 It compares every result with the interpreter before applying the same
 selectors. A disagreement fails even if the selected tests pass.
 
+### External reference checks
+
+```sh
+node scripts/test.mjs --references examples/references/live.mjs examples/references/squares.lisp
+node scripts/test.mjs --references examples/references/recorded.mjs examples/references/squares.lisp
+```
+
+`(agrees-with "square" {:input (str "" n) :output (str "" (square n))})`
+returns a request with two JSON texts. Use `json-print` for structured
+JSON. The runner checks all three targets produced the same request,
+then resolves it once. Only load trusted reference modules: the default
+export maps names to synchronous JavaScript functions or `{rows, sha256}`
+tables. Rows are `[input, answer]` pairs. The digest covers the UTF-8
+bytes of `JSON.stringify(rows)` in order. Each input must match exactly
+one row. Use strings for integers outside JavaScript's safe range.
+`./forma test` alone fails on unresolved requests.
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.

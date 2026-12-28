@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-3 · External references
+
+The [square suite](examples/references/squares.lisp) passed three
+checks on all three targets with both `live.mjs` and `recorded.mjs`.
+The runner compares requests before invoking a trusted host module once
+per case. `node bench/test-references.mjs` caught a wrong result and
+located an unregistered name, stale digest and two lossy JSON replies
+at `examples/references/squares.lisp:6:7`. The interpreter CLI alone
+rejects unresolved requests. [Reproduction and JSON limits](README.md#external-reference-checks).
+
 ## 2026-12-28 · TEST-2b · Compiled suite agreement
 
 `node scripts/test.mjs examples/tests/*.lisp` matched all 34 results

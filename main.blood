@@ -185,6 +185,7 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
 
 @derive(std.Json)
 priv struct TestResult {
+    reference: str
     suite: str
     name: str
     site: str
@@ -240,6 +241,10 @@ priv fn run_tests(args: Vec<str>, limits: Budget) -> u8 needs { std.sys.Fs, std.
         if attempt is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
         if attempt is .Ok(rows) {
             for row in rows {
+                if !row.reference.is_empty() {
+                    std.sys.Stdio.eprintln("${row.site}: unregistered reference ${row.reference}; use scripts/test.mjs --references MODULE")
+                    return 1
+                }
                 if suite is .Some(s) && s != row.suite { continue }
                 if name is .Some(n) && n != row.name { continue }
                 total += 1

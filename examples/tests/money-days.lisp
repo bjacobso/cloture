@@ -14,7 +14,7 @@
 
 (type DateCase {:n Int :text String :parsed Answer :weekday Int})
 (type AmountCase {:n Int :text String :parsed Answer})
-(type Observation {:site String :passed Bool :expected String :actual String})
+(type Observation {:site String :passed Bool :expected String :actual String :reference String})
 (signature check-day (-> DateCase Observation))
 (define check-day [row]
   (let [s (format-day row.n)]
