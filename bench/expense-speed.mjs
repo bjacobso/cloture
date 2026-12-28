@@ -17,7 +17,7 @@ const doc=JSON.parse(execFileSync("./forma",["emit-core","examples/expenses/engi
 const source=library(doc,{},false,{jsonRows:true,direct:["assess","evaluate"]});
 const typedBodies=source.slice(source.indexOf("priv fn typed"),source.indexOf("pub fn assess("));
 assert.match(typedBodies,/priv fn typed\d+_\d+\(v\d+: Vec<Row\d+>, v\d+: Row\d+/);
-assert.match(typedBodies,/\.category\b/);
+assert.match(typedBodies,/\.(?:r#)?category\b/);
 assert.doesNotMatch(typedBodies,/invoke_item|Map<|\.Record\(/);
 const [,input,output]=source.match(/pub fn assess\(a0: (Row\d+)\) -> (Row\d+)/);
 const template=read("bench/library-loop.blood.in")

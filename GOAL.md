@@ -271,7 +271,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-11. Ten thousand lines of expenses. Finding.** [Seeded import, decisions and totals](findings/0018-expense-batch.md) matched across hosts. Replacing decimal digit searches raised the default single-call prefix from 60 to 67. All 10,000 ran in 25-record chunks.
 
-- [ ] **APP-12. What it took. Finding.** Write `findings/expense-desk.md`: lines of Forma in the application and in each library, primitives added with their justification, the completed gap ledger, what was awkward to write and what was pleasant, and an answer to RQ5. Update the README with a section on what you can build today, using this program as the example, and add the mission's commands to the gate. **Accept:** a reader can build and run the desk from the README with only the tools it names.
+- [x] **APP-12. What it took. Finding.** [Desk inventory and RQ5](findings/expense-desk.md): 399 application lines plus 582 library lines, one new primitive. [Run the desk](README.md#what-you-can-build-today) on desktop or web. The full gate includes the mission checks.
 
 ## Later
 
@@ -381,7 +381,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
-| Expense desk | 20 journeys passed across five modes; both UIs restored reviews; three service hosts agreed on import and decisions; 10,000 seeded lines including import and totals at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
+| Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
@@ -498,6 +498,15 @@ node experiments/web/verify.mjs
 node experiments/web/snapshots.mjs
 node bench/lending.mjs
 node examples/expenses/run.mjs
+node examples/expenses/review.mjs
+node examples/expenses/edit-rule.mjs
+node examples/expenses/explore.mjs
+node bench/expense-targets.mjs
+node examples/expenses/service.mjs
+node bench/expense-speed.mjs
+node bench/expense-batch.mjs
+python3 bench/money-days.py
+node bench/keyed.mjs
 node bench/text.mjs
 node bench/text-search.mjs
 node bench/text-cost.mjs

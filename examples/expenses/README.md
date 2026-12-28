@@ -60,6 +60,16 @@ adds to spending. A rejection retains all applicable receipt and limit
 reasons. A missing or cyclic reporting chain returns `no-approver`.
 Each journey submits one normalized line or exercises the batch boundary.
 
+## Measure bulk import
+
+After the standard gate, build the [native session](../../EMBEDDING.md#persistent-native-sessions--forma-sessionv1)
+with `node scripts/build-native.mjs`, then run `node bench/expense-batch.mjs`.
+This compares 10,000 seeded submissions on native and Wasm, including
+parsing and totals. It repeats the header every 25 rows and checks
+the [single-call budget boundary](../../findings/0018-expense-batch.md).
+For decisions on already parsed records run `node bench/expense-targets.mjs`
+as described below, then `node bench/expense-speed.mjs`.
+
 ## Submit and import over HTTP
 
 Build the CLI and Wasm session, install the Effect dependencies as below,

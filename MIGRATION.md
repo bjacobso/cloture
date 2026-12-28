@@ -2,6 +2,17 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-12 · Expense desk inventory
+
+The [RQ5 report](findings/expense-desk.md) counts 399 application and
+582 library lines, including checks. The desk needed `text-chars` and
+host support for rendering, persistence and storage. The README's CLI
+commands returned the policy and 20 passing journeys. A headless desktop
+run imported 32 expenses with eight errors and resumed the saved model.
+Chrome verified the policy edit, undo and saved review. The extended
+gate now includes the reference dates and amounts, keyed collection
+and text costs, and compiled decision throughput.
+
 ## 2026-12-28 · APP-11 · Import, decisions and totals
 
 `node bench/expense-batch.mjs` matched 10,000 seed-1 submissions in

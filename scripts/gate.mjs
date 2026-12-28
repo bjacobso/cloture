@@ -78,6 +78,10 @@ if (full) {
   stage("expense libraries",node,"bench/expense-targets.mjs");
   stage("expense service",node,"examples/expenses/service.mjs");
   stage("expense batch profile",node,"bench/expense-batch.mjs");
+  stage("expense decision throughput",node,"bench/expense-speed.mjs");
+  stage("money and date reference", "python3", "bench/money-days.py");
+  stage("keyed collections",node,"bench/keyed.mjs");
+  stage("text costs",node,"bench/text-cost.mjs");
   stage("policy expansion", node, "bench/expense-policy.mjs");
   stage("standalone integer division", node, "bench/aot-quot.mjs");
   stage("text library", node, "bench/text.mjs");

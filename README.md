@@ -146,6 +146,60 @@ recursive calls, so depth and memory budgets limit large documents.
 
 The complete lending program tests three cases: the last available book slot, an equipment limit and an overdue account. `emit-json` exports the rules and test results as `forma-data/v1` so another program can read them.
 
+## What you can build today
+
+The [expense desk](examples/expenses/README.md) checks a team's spending
+policy, imports claims, explains decisions and routes reviews. The same
+[Forma application](examples/expenses/review.lisp) drives Blood UI in a
+macOS window and a browser. You can also [serve the decision function over
+HTTP](examples/expenses/README.md#submit-and-import-over-http).
+
+**Try the policy first.** With Blood 0.0.19 on `PATH`, run from the repo root:
+
+```sh
+blood build
+./forma emit-json examples/expenses/show-policy.lisp
+./forma emit-json examples/expenses/run.lisp
+```
+
+The second report contains 20 journeys and should say `"failed":0`.
+
+**Open the desktop desk.** On macOS with Xcode command line tools and
+network access for Blood packages:
+
+```sh
+BLOOD=blood sh experiments/blood-ui/build.sh
+build/forma-ui experiments/ui/ui.lisp examples/expenses/review.lisp \
+  --import examples/expenses/sample.txt --save build/desk.json
+```
+
+Select Sam's 52.10 travel claim, enter a note and approve it. Open
+**Approved totals** to see the amount under both travel and reviewer.
+Close the window normally. Replace `--import examples/expenses/sample.txt`
+with `--resume build/desk.json` to reopen the saved review.
+
+**Edit a rule in the browser.** Use Git, Node.js 24, Blood 0.0.19,
+`wasm-ld` 21 and Binaryen (`wasm-opt` and `wasm-metadce`) on `PATH`.
+Skip the clone if you already have the pinned checkout.
+
+```sh
+git clone --depth 1 --branch v0.0.19 https://github.com/anomalyco/blood.git build/.blood-src
+node scripts/build-session.mjs
+node experiments/web/build-scene.mjs
+node experiments/web/serve.mjs
+```
+
+Open [the workspace](http://127.0.0.1:48137/) in Chrome, select **Review
+desk**, download the sample and load it under **Replace batch**. You
+should see 32 expenses and eight errors. In `meal-limit` change
+`[configured] configured` to `[configured] 1500` and click **Run**. Ten approvals
+become rejections. Evaluate `:changes` to see what was rechecked, then
+undo. Click **Save workspace** before leaving the page to retain the model.
+
+This is a single-reviewer demonstration. Larger files need chunking;
+the [implementation report](findings/expense-desk.md) covers measured
+limits, library costs and the work each host still does.
+
 ## Embed Forma or build an application
 
 A host can keep a session open, load checked source and call functions with plain data. For programs that need I/O, Forma can describe the required services and possible failures in the function's type. The host supplies permissions and implementations. Recorded service responses can be replayed in tests.
@@ -267,7 +321,7 @@ node scripts/gate.mjs
 
 The gate builds the CLI and Wasm artifacts, runs Blood tests and lint,
 then checks native, Wasm and Python conformance. It stops at the first
-failure. Use `node scripts/gate.mjs --full` to include native and Wasm
+failure. Use `BLOOD=blood node scripts/gate.mjs --full` to include native and Wasm
 sessions, web, snapshots, lending and both backend suites. Install the
 Effect dependencies above first. The full run also needs a C compiler,
 `nm` and `llvm-objcopy` (`objcopy` on Linux). See the
