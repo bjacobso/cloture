@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-2 · Sequencing as a macro
+
+`node bench/do-library.mjs` matched six native and Wasm examples using
+a [template with a unary bind](findings/0023-sequencing.md). Twenty
+bindings exceeded expansion depth in the library. The original lowering
+remains available with an empty prelude. A separate longer input exposed
+a stateless Wasm checker trap, tracked as MIN-2a.
+
 ## 2026-12-28 · CORE-7 · Progress and preservation
 
 `lean +leanprover/lean4:v4.37.1 proofs/Core.lean` checked the D2 lookup

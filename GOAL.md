@@ -320,8 +320,10 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-25 (DATA-2, byte vectors) | 14,498 | 1,449 | 21 | 31 |
 | 2026-12-25 (DATA-2, raw DEFLATE) | 14,550 | 1,449 | 21 | 32 |
 | 2026-12-25 (DATA-2, CRC-32) | 14,566 | 1,449 | 21 | 33 |
+| 2026-12-28 (MIN-2, retained) | 14,707 | 1,594 | 21 | 33 |
 
-- [ ] **MIN-2. `do!`.** Express sequencing as a template macro over one bind operation.
+- [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
+  - [ ] **MIN-2a. Stateless Wasm checking.** A 40-pair `do!` trapped in the Wasm checker. Ensure a value or bounded diagnostic and successful reuse of the instance.
 - [ ] **MIN-3. `with-resource`.** Express acquire, body and release over `catch` and sequencing. The E2 precedence and ordering fixtures decide whether it worked. Cancellation and runtime diagnostics are the likely obstacle.
 - [ ] **MIN-4. `effect` and `await`.** Move the direct-style lowering in `direct.blood` into an expansion function using L5 syntax operations. This tests whether the macro system can express a real program transformation.
 - [ ] **MIN-5. `Optional` and `Nullable`.** Define `Optional` as an ordinary tagged type. The omitted-field rule in T3 is type-directed; decide with evidence from EV-2 whether it stays in the checker, becomes an explicit form, or goes.
@@ -383,7 +385,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
-| Core size | [CORE.md](CORE.md): 21 expression variants and 33 primitives; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed; [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
+| Core size | 21 expression variants and 33 primitives; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality; [MIN-2](findings/0023-sequencing.md) retained sequencing. [Lean](findings/0022-core-safety.md) checked integer vector lookup | General safety proof needs a recursive heap invariant |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; finite comparisons for lending and expenses | Full check every 30 edits; wider project changes |

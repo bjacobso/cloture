@@ -101,5 +101,6 @@ if (full) {
   stage("generated revisions", node, "bench/revise-fuzz.mjs", "--seed", "1", "--count", "20");
   stage("revision checkpoints", node, "bench/revision-memory.mjs", "60");
   stage("vector library comparison", node, "bench/vector-library.mjs");
+  stage("sequencing macro",node,"bench/do-library.mjs");
   stage("evaluator negative control", node, "bench/fuzz.mjs", "--plant", "--count", "100");
 }
