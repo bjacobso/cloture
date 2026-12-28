@@ -53,6 +53,14 @@ priv fn fill_template(mut nodes: Vec<forma.Node>, id: u64, level: u64, slots: Ma
     let inner = forma.quote_level(n, head, level)?
     if head == "unquote" && level == 1 {
         if n.children.len() == 2 {
+            // The invocation belongs to the caller. Insert data directly,
+            // so even quotes in the source name cannot introduce syntax.
+            if forma.form_head(nodes, n.children[1]) == "syntax-site" {
+                if nodes[n.children[1]].children.len() != 1 {
+                    fail forma.problem_at(nodes[n.children[1]].at, "syntax-site expects no arguments", .General)
+                }
+                return computed_literal(mut nodes, .Text(site.clone()), site, 0, mut walk)?
+            }
             if forma.form_head(nodes, n.children[1]) == "compute" {
                 let parts = nodes[n.children[1]].children.clone()
                 if parts.len() != 2 { fail forma.problem_at(site, "compute expects one expression", .General) }
@@ -178,6 +186,14 @@ test "template expansion respects caller scope, splicing and quote" {
     assert load_script(mut s, "q", "'(add-one absent)")? == "(add-one absent)"
     let bad = try load_script(mut s, "bad", "(add-one true)")
     assert bad is .Err(e) && e.message.contains("bad:1:10: expected Int")
+}
+
+test "syntax-site captures the invocation in the caller file" {
+    let s = new_script()
+    let _ = load_script(mut s, "library", "(macro (here) `~(syntax-site))")?
+    assert load_script(mut s, "caller.lisp", "\n  (here)")? == "\"caller.lisp:2:3\""
+    let bad = try load_script(mut s, "bad", "(macro (oops) `~(syntax-site 1)) (oops)")
+    assert bad is .Err(e) && e.message.contains("syntax-site expects no arguments")
 }
 
 test "recursive syntax expansion is bounded" {

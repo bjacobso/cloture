@@ -159,6 +159,10 @@ class Expander:
             x = n.children[1]
             if helper:
                 return data_node(evaluate(x, env), site)
+            if x.head == "syntax-site":
+                if len(x.children) != 1:
+                    raise Rejection(x, "syntax-site-arity")
+                return data_node(f"input:{site.at[0]}:{site.at[1]}", site)
             if x.head == "compute":
                 return self.compute(x.children[1], env, site)
             if x.token not in env:

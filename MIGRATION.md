@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-1a · Authored locations in templates
+
+`~(syntax-site)` inserts the caller's location during template expansion.
+The [rationale](findings/tests-in-forma.md) explains why a test result
+needs this as data. `node scripts/gate.mjs` passed 129 Blood tests,
+zero lint findings and 260 fixtures per target. `node bench/independent.mjs`
+also passed 260 relocated cases.
+
 ## 2026-12-25 · DATA-1b · Nested JSON objects
 
 At `8b7eed9`, wrapping a string in 15 successive `{"k": ...}`

@@ -1,6 +1,9 @@
 {
   "version": "forma/2-draft.1",
   "cases": [
+    {"id":"L5.site","source":"(macro (here) `~(syntax-site))\n(= (here) (here))","expect":{"type":"Bool","value":"false"}},
+    {"id":"L5.site-repeat","source":"(macro (same) `(= ~(syntax-site) ~(syntax-site)))\n(same)","expect":{"type":"Bool","value":"true"}},
+    {"id":"L5.site-arity","source":"(macro (bad) `~(syntax-site 1))\n(bad)","expect":{"phase":"check","code":"syntax-site-arity","at":[1,16]}},
     {"id":"D2.canonical-small","source":"(canonical-number? \"5e-324\")","expect":{"type":"Bool","value":"true"}},
     {"id":"D2.canonical-large","source":"(canonical-number? \"1.7976931348623157e+308\")","expect":{"type":"Bool","value":"true"}},
     {"id":"D2.canonical-boundaries","source":"(map canonical-number? [\"0.000001\" \"0.0000001\" \"1e-7\" \"100000000000000000000\" \"1e+21\" \"1e21\"])","expect":{"type":"(Vector Bool)","value":"[true false true true true false]"}},

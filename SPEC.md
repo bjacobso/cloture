@@ -271,6 +271,13 @@ In a template `~(compute expression)` evaluates the template author's pure primi
 
 ### L5 · Structured expansion
 
+At active template depth, `~(syntax-site)` inserts a literal `String`
+containing the macro invocation's `source:line:column`. The source name
+comes from the host; line and UTF-8 byte column are one-based. Generated
+calls inherit the generating invocation's site. Only the zero-argument
+escape is valid; extra arguments produce `check/syntax-site-arity` at
+the `syntax-site` list. This escape reads no file and adds no runtime call.
+
 In a `compute` expression, `(syntax slot)` passes the syntax of a fixed macro argument to a helper without evaluating it. An unknown slot produces `check/syntax-slot` at the `syntax` form. Ordinary slot references retain the literal-only rule. An expansion function can:
 
 - Inspect `(syntax-kind x)` for `"list"`, `"vector"`, `"record"` or `"atom"`.

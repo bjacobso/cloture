@@ -22,6 +22,7 @@ const diagnostics=[
   [/^unexpected field /,"mismatch"],
   [/^(invalid|nondecreasing) instance prerequisite\b/,"invalid-prerequisite"],
   [/^syntax error: /,"syntax-error"],[/^syntax-token requires/,"syntax-atom"],
+  [/^syntax-site expects no arguments/,"syntax-site-arity"],
   [/^syntax expects a fixed/,"syntax-slot"],[/^unquote outside/,"unquote-outside"],
   [/^splice requires a containing/,"splice-context"],[/^invalid quotation arity/,"quote-arity"],
   [/^existential type escapes/,"existential-escape"],[/^computation failed: .*depth limit/,"computation-depth"],
