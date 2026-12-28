@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · LIVE-12 · Finite comparisons
+
+`node bench/lending.mjs` retained the exact 3/42 report and replayed
+all accounts in a different order. `node examples/expenses/explore.mjs`
+checked the same library on 20 grid inputs (four changes), 32 accepted
+records (ten changes) and no records. The least changed amounts were
+1,501 and 1,700 cents within their respective bounds. This compares
+status only. Reports make no claim outside the supplied inputs.
+
 ## 2026-12-28 · APP-9 · Live policy edit
 
 `node examples/expenses/edit-rule.mjs` compared a running desk with

@@ -14,7 +14,7 @@ assert.deepEqual(value, {
 });
 const bundle = {
   format:"forma-source/v1", entry:`/${source}`, preludes:[],
-  files:[source,"preludes/lending.lisp","preludes/sequence.lisp"].map(path =>
+  files:[source,"preludes/lending.lisp","preludes/sequence.lisp","preludes/explore.lisp"].map(path =>
     ({path:`/${path}`,source:readFileSync(path,"utf8")}))
 };
 const session = await createSession(readFileSync("build/forma-session-v1.wasm"));

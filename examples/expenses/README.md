@@ -1,5 +1,19 @@
 # Expense desk
 
+## Compare rules over finite inputs
+
+`node examples/expenses/explore.mjs` prints JSON reports for an ordered
+grid, the accepted records in `sample.txt`, and an empty input. The
+[exploration library](../../preludes/explore.lisp) compares two functions
+in the supplied order. `grid3` enumerates the Cartesian product of three
+ordered vectors. For files, sort by amount with ties in import order.
+The first difference is minimal only within that order and those bounds.
+
+Lowering the meal limit from 5,000 to 1,500 cents changed 4 of 20 grid
+statuses (first: 1,501 cents) and 10 of 32 sample statuses (first: 1,700
+cents). The comparison ignores changes to reasons alone. The sample
+report includes all accepted input records, so treat it as sensitive.
+
 ## Review a batch
 
 `node examples/expenses/review.mjs` exercises the shared [review

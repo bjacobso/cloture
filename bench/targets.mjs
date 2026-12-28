@@ -66,7 +66,7 @@ async function lending(path){
   try{
     const entry="examples/lending-explore.lisp";
     session.project({format:"forma-source/v1",entry:`/${entry}`,preludes:[],
-      files:[entry,"preludes/lending.lisp","preludes/sequence.lisp"].map(path=>
+      files:[entry,"preludes/lending.lisp","preludes/sequence.lisp","preludes/explore.lisp"].map(path=>
         ({path:`/${path}`,source:readFileSync(path,"utf8")}))});
     for(const overdue of [true,false]) for(const today of [0,1,100]) for(let borrowed=0;borrowed<7;borrowed++){
       const witness=session.call("compare-loan",[{overdue,today,borrowed}]);

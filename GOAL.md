@@ -263,7 +263,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **APP-9. Edit a rule while the desk is open. Finding.** [Lowering the meal limit](findings/0017-live-policy.md) changed ten decisions, reused 22 definitions and rechecked six. Clean reload, invalid edit rollback and undo passed. Editing the imported declaration still rebuilds 14 modules.
 
-- [ ] **LIVE-12. Exploration as a library.** As specified under [Later](#live--live-forma-development). **Accept:** as written there, with the expense policy as the second domain: two policy revisions compared over stated bounds and over the imported sample, changed decisions listed with a minimal case first.
+- [x] **LIVE-12. Exploration as a library.** [Bounded comparisons](examples/expenses/README.md#compare-rules-over-finite-inputs): 4/20 expense grid statuses and 10/32 sample statuses changed. First differences at 1,501 and 1,700 cents respectively.
 
 - [ ] **APP-10. One function, three doors.** Expose `decide` and batch import through the operations library as HTTP, RPC and MCP descriptions and as a standalone HTTP executable. Storage of submitted expenses is a service the host supplies. **Accept:** the same request gives the same response from the interpreter, Node and the executable; a test host replays a recorded journal with no storage present; a request the host has not granted is refused before any work.
 
@@ -332,7 +332,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 ### LIVE · Live Forma development
 
 - [x] **LIVE-11. Workspaces for any data-only model.** `node experiments/web/model-snapshots.mjs` verifies checked initializer contracts, named rejection of functions and handles, rollback and subsequent events. Grants require fresh consent.
-- [ ] **LIVE-12. Exploration as a library.** The lending comparison enumerates 42 hand-listed accounts for one rule. Write a Forma library that takes two revisions of a decision function and a description of finite input bounds, enumerates the inputs, and returns the changed cases with a minimal one first. **Accept:** `examples/lending-explore.lisp` shrinks to a call into the library with the same 3 of 42 result; a second domain uses it unchanged; the report always states its bounds and never claims equivalence beyond them.
+- [x] **LIVE-12. Exploration as a library.** [Ordered finite comparisons](preludes/explore.lisp) shared by lending and expenses. `node bench/lending.mjs` still reports 3/42, with the same minimal witness.
 - [x] **LIVE-13. Canvas layout.** `node experiments/web/verify-canvas.mjs --serve` checked scrolling, width, pixels, roles, names and state at the end of a long list. No physical screen-reader trial.
 - [ ] **LIVE-8. Debugger.** Inspect suspended evaluations and local bindings. **Accept:** stop inside a nested call in the task list, read two locals, resume, and get the same result as an uninterrupted run on native and Wasm.
 
@@ -384,7 +384,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
-| Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
+| Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; finite comparisons for lending and expenses | Full check every 30 edits; wider project changes |
 | Libraries and UI | Twelve sequence checks, 34 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing |
 | Workspace migration | V3 restores lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |

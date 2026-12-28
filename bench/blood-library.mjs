@@ -14,7 +14,7 @@ async function lendingOracle(){
   const entry="examples/lending-explore.lisp";
   try{
     session.project({format:"forma-source/v1",entry:`/${entry}`,preludes:[],
-      files:[entry,"preludes/lending.lisp","preludes/sequence.lisp"].map(path=>
+      files:[entry,"preludes/lending.lisp","preludes/sequence.lisp","preludes/explore.lisp"].map(path=>
         ({path:`/${path}`,source:readFileSync(path,"utf8")}))});
     const expected=[];
     for(const overdue of [false,true]) for(const today of [0,1,100]) for(let borrowed=0;borrowed<7;borrowed++){
