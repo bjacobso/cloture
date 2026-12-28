@@ -7,7 +7,7 @@ import {createSession,Float,Keyword,packModel,unpackModel} from "../../wasm/sess
 
 const read=path=>readFileSync(path,"utf8");
 const module=await WebAssembly.compile(readFileSync("build/forma-session-v1.wasm"));
-const modules=["preludes/lending","examples/expenses/import","examples/expenses/decide",
+const modules=["preludes/lending","examples/expenses/import","examples/expenses/decide","examples/expenses/policy",
   ...["delimited","days","money","text","dict","set","org","expenses"].map(n=>`preludes/${n}`)]
   .map(n=>({path:`/${n}.lisp`,source:read(`${n}.lisp`)}));
 const open=name=>new Workspace(()=>createSession(module),read("experiments/ui/ui.lisp"),name,"","",modules);
@@ -29,7 +29,7 @@ for(const name of ["lending","review"]) {
   const app=open(name);
   try {
     if(process.argv[2]==="save") {
-      await app.apply(read(`experiments/ui/${name}.lisp`));
+      await app.apply(read(name==="review"?"examples/expenses/review.lisp":`experiments/ui/${name}.lisp`));
       app.update(name==="lending"?{target:"borrowed",value:""}:
         {target:"import",value:read("examples/expenses/sample.txt")});
       console.log(JSON.stringify(await app.snapshot()));

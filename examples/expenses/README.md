@@ -1,5 +1,21 @@
 # Expense desk
 
+## Review a batch
+
+`node examples/expenses/review.mjs` exercises the shared [review
+desk](review.lisp) on `sample.txt`. The supplied day defaults to
+2024-10-04. Each line is an independent submission with no prior spend.
+The status and category controls cycle through the available filters.
+Search matches claimant or category using ASCII case folding. Select
+a row to see policy reasons, enter a note and approve or reject. A
+blank note leaves the detail open. Review choices override the displayed
+decision while preserving the input for policy evaluation.
+
+Approved totals cover the whole batch regardless of filters. Automatic
+approvals are grouped under `auto`, manual approvals under `reviewer`.
+The configured manager is the policy's proposed approver. The demo has
+no authenticated reviewer identity or shared storage.
+
 Ana files meals and travel. Her manager Sam reports to Lee, the director.
 A reviewer needs every reason a line failed and the next person who can
 approve it. Each case in `journeys.lisp` starts fresh. Run from the repo root:

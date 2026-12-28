@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-8a · Shared review model
+
+`node examples/expenses/review.mjs` exercised 32 submissions, eight
+import errors, search, status and category filters, detail, required
+notes, approval, rejection, totals and resume. Searching a combined
+label and reason exhausted 64 MiB on the sample. Matching claimant
+and category separately, with a fast path for empty search, fits the
+default allowance. The desk reuses heading, field and toggle widgets.
+`node experiments/web/model-snapshots.mjs` also passed with the new model.
+
 ## 2026-12-28 · LIVE-13 · Scrollable Blood UI
 
 The shared scene uses a Blood UI scroll container. Rebuilt desktop and

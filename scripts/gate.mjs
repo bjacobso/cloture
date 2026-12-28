@@ -62,6 +62,7 @@ if (full) {
   stage("canvas", node, "experiments/web/verify-canvas.mjs","--serve");
   stage("snapshots", node, "experiments/web/snapshots.mjs");
   stage("checked model snapshots",node,"experiments/web/model-snapshots.mjs");
+  stage("review desk model",node,"examples/expenses/review.mjs");
   stage("lending", node, "bench/lending.mjs");
   stage("Blood libraries",node,"bench/blood-library.mjs","--parity");
   stage("Effect TypeScript",node,"backends/effect/verify.mjs");
