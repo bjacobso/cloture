@@ -288,6 +288,44 @@ model. A new edit discards redo and evicts the oldest revision above
 30. Legacy v1 and v2 task and lamp migrations are host extensions.
 Run `node conformance/revisions.mjs` after building both engines.
 
+### Session boundary profile
+
+Use zero-based half-open UTF-8 byte ranges for outline spans. Exclude
+surrounding whitespace and comments. Locations use one-based lines
+and one-based byte columns. Do not normalize combining sequences.
+For `[(café) 失敗]` the unbound name starts in column 10.
+
+Session errors carry a diagnostic object:
+
+```json
+{"message":"α:a:3:10: unbound symbol 失敗","detail":"unbound symbol 失敗","code":"unbound","primary":{"path":"α:a","line":3,"column":10},"frames":[]}
+```
+
+`primary` is null without a source site. `detail` is the explanation;
+`message` includes context for display. The coarse session codes are
+`unbound`, `budget`, `cancelled` and `general`. Keep the checked batch's
+phase and finer rule code when reporting portable observations. Each
+expansion frame has `name`, `definition`, `invocation` and `arguments`
+(an ordered array of sites). Frame sites use `path:line:column`; paths
+may contain colons. Underlining a substituted argument uses its written
+location. A session client can use `primary` without parsing prose.
+
+Reset variable names for each type. Traverse left to right, parameters
+before result, field types before the row tail. Assign each new variable
+identity the next zero-based index across all kinds, printing `a` through
+`z`, then `t26`, `t27`, etc. Reuse its name on subsequent occurrences.
+
+In the [recursive callback example](examples/polymorphic-recursion.lisp),
+check the signed body at arbitrary element type and instantiate its
+scheme freshly at each recursive call, including the row variables.
+`(has Missing e f)` requires at least one callback error row to supply
+`Missing`. The service constraint applies independently to requirement
+rows. Swapping callbacks preserves both obligations. Passing `Store.read`
+twice fails at the recursive call. Omitting a necessary constraint
+fails at `where`. An unsigned recursive assumption equating `a` with
+`(Vector a)` fails the occurs check when closing the definition.
+Run `node conformance/boundaries.mjs` against the Wasm session.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations
@@ -621,7 +659,7 @@ inside printed syntax, e.g. `''x` produces `(quote x)` (9).
 **Printing (10–14).** Print a record literal and its inferred fields in
 source order. Equality ignores this order (10). Name free variables `a`,
 `b`, … in first traversal order, reusing the same name for shared
-variables. Tests requiring more than 26 names are outside this profile
+variables. The session boundary profile extends this past 26 names
 (11). Separate an open row tail with `&`, as in `{:n a & b}` (12).
 Print rest functions as `(Variadic fixed ... element result)`; `element`
 is the element type of the final vector parameter (13). Print primitives

@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-6 · Session boundaries
+
+`node conformance/boundaries.mjs` verified UTF-8 byte spans and columns,
+structured error details, macro frames, type names through `t27`, and
+fresh recursive instantiation with independent error and service rows.
+These are Wasm session fixtures. The independent Python check remains
+270/270 for the portable batch.
+
 ## 2026-12-28 · SPEC-5 · Revisions and workspace v3
 
 `node conformance/revisions.mjs` matched ten edits and probes on
