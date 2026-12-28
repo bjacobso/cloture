@@ -36,7 +36,11 @@ stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance
 stage("core judgments", node, "bench/core-cases.mjs");
 stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
+stage("Forma expectations",node,"bench/test-prelude.mjs");
+stage("Forma test CLI",node,"bench/test-cli.mjs");
 if (full) {
+  stage("Forma suites",node,"scripts/test.mjs","examples/tests/smoke.lisp","examples/tests/money-days.lisp","examples/tests/expenses.lisp");
+  stage("Forma backend fault",node,"bench/test-targets.mjs");
   stage("isolated Python", node, "bench/independent.mjs");
   stage("CLI and Wasm budgets", node, "bench/budgets.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");

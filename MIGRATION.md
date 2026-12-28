@@ -2,6 +2,18 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-2b · Compiled suite agreement
+
+`node scripts/test.mjs examples/tests/*.lisp` matched all 34 results
+on the interpreter, Blood and strict Effect. `node backends/effect/verify.mjs`
+passed 45 goldens. The Effect suite mode specializes imported functions
+from the final expression. The Blood build uses `--opt 0` after the
+default build exceeded five minutes during heavy machine load.
+The standard gate checks the prelude and CLI. The full gate adds both
+compiled targets and `node bench/test-targets.mjs`.
+The planted subtraction was attributed to Effect at `arithmetic / sum`.
+Selecting that test ran two checks per target. The standard gate passed.
+
 ## 2026-12-28 · TEST-2a · Interpreter test command
 
 `./forma test examples/tests/*.lisp` ran 34 expectations across three

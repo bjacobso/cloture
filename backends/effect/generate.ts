@@ -19,7 +19,7 @@ function familyName(s:string,n:Node){
   return imported?`$M${imported[1]}_${identifier(imported[2],n)}`:identifier(s,n);
 }
 
-export function generate(doc:Document,library=false):string{
+export function generate(doc:Document,library:boolean|"suite"=false):string{
   if(doc.format!=="forma-core/v1") throw Error("expected forma-core/v1");
   const nodes=new Map(doc.nodes.map(n=>[n.id,n]));
   function node(id:number){
@@ -322,7 +322,11 @@ export function generate(doc:Document,library=false):string{
     return variant.name;
   }
   if(library){
+    const suite=library==="suite";
+    const last=doc.steps.at(-1);
+    if(suite&&last?.kind!=="Expression") throw Error("missing suite expression");
     for(const step of doc.steps){
+      if(suite&&step===last) continue;
       const n=node(step.id);
       if(step.kind==="Define") definitions.set(children(n)[1].id,n);
       else if(step.kind==="Expression"&&n.tag==="Lookup"&&n.binding!==undefined&&definitions.has(n.binding)) continue;
@@ -331,13 +335,16 @@ export function generate(doc:Document,library=false):string{
     }
     for(const [id,def] of definitions){
       const [,key,value]=children(def);
-      if(exported.has(key.text)||value.tag!=="Lambda")
+      if((!suite&&exported.has(key.text))||value.tag!=="Lambda")
         aliases.set(key.text,use(id,ty(def),def));
     }
+    // Discover concrete instances used by the suite before emitting their bodies.
+    const result=suite&&last?expr(node(last.id)):undefined;
     for(const id of definitions.keys()){
       for(const entry of instances.get(id)?.values()??[]) code.push(entry.body);
     }
-    if(![...exported].some(key=>aliases.has(key))) reject(node(doc.steps[0].id),"missing value exports");
+    if(result!==undefined) code.push(`export const result = ${result};`);
+    else if(![...exported].some(key=>aliases.has(key))) reject(node(doc.steps[0].id),"missing value exports");
   }else for(const [i,s] of doc.steps.entries()){
     const n=node(s.id), [,key,value]=children(n);
     switch(s.kind){

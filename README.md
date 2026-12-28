@@ -210,6 +210,7 @@ backend's unsupported cases and checks that two planted faults are caught.
 ```sh
 ./forma test examples/tests/*.lisp
 ./forma test --suite expenses --test "team lunch" examples/tests/expenses.lisp
+node scripts/test.mjs examples/tests/*.lisp
 ```
 
 Each file runs in a fresh interpreter. The final expression must return
@@ -217,6 +218,11 @@ a vector of [test results](examples/tests/smoke.lisp). Selectors match
 exact names after evaluation. Failed expectations show their source
 location and both values. Empty results and selections with no matches
 exit unsuccessfully.
+
+The Node runner also builds a Blood host and checks generated Effect
+TypeScript using the [backend dependencies](#compile-checked-libraries).
+It compares every result with the interpreter before applying the same
+selectors. A disagreement fails even if the selected tests pass.
 
 ## Verify the implementation
 

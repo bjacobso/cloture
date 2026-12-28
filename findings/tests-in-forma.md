@@ -48,6 +48,20 @@ compiled library comparison independently checks the same references.
 The large batches require the Python host; invoking the suite file alone
 runs the nine fixed checks.
 
+## Running the same files on three targets
+
+The CLI loads each file independently. `scripts/test.mjs` exports its
+checked core once for the two compilers. Blood runs each generated module
+in a separate namespace in one executable. The host reads the returned
+display with `read-json` as inert syntax. Effect uses the library
+specializer to discover concrete functions reachable from the last
+expression, then evaluates that expression in a strict TypeScript module.
+Ordinary library generation still requires exports.
+
+The runner compares ordered rows, including locations and both displays.
+It applies exact name filters to verdicts after checking agreement. A
+fault control changes the generated Effect addition in `sum` to subtraction.
+
 ```sh
 node scripts/gate.mjs
 node bench/independent.mjs
@@ -57,4 +71,7 @@ node examples/expenses/run.mjs
 ./forma run examples/lending.lisp
 node scripts/build-native.mjs
 node bench/blood-library.mjs --parity
+node bench/test-cli.mjs
+node scripts/test.mjs examples/tests/*.lisp
+node bench/test-targets.mjs
 ```
