@@ -27,7 +27,13 @@ The [Python binding](native/forma.py) uses `ctypes`. Set `physical_memory_bytes`
 
 `session.heap_bytes` reports current engine mappings in isolated mode. The cap covers live page-rounded allocations, including the two 1 MiB exchange buffers and retained state. It excludes stacks, system-library overhead, Python allocations and the host's separate recovery log. On exhaustion, the host replaces the worker and synchronously replays successful loads before raising `FormaError`. Retry a smaller operation on the same session. If recovery fails, the binding closes the session. See [native isolation](native/README.md#isolated-workers) for costs and deployment details.
 
-Use `None`, booleans, signed 64-bit integers, finite floats, strings, `Keyword(":active")`, lists and dictionaries with nonempty string keys. Keys omit the leading colon. Per-call keyword limits override defaults using the [Blood field names](#execution-limits). The native API accepts trusted standalone scripts and offline calls. In-flight cancellation remains unavailable. See the [C header](native/forma.h) and [wire protocol](native/README.md) for other hosts.
+Use `None`, booleans, signed 64-bit integers, finite floats, strings, `Keyword(":active")`, lists and dictionaries with nonempty string keys. Keys omit the leading colon. Per-call keyword limits override defaults using the [Blood field names](#execution-limits). The native API accepts trusted standalone scripts and offline calls. See the [C header](native/forma.h) and [wire protocol](native/README.md) for other hosts.
+
+From a second Python thread, call `session.cancel()` to signal a running
+request in either native mode. It returns false when idle. Wait for the
+request to finish: a checkpoint raises `FormaError`, while short work
+may finish before the signal is observed. Failed loads leave prior
+definitions available. A paused debugger still needs its callback to return.
 
 ### Read-only session operations
 

@@ -12,8 +12,13 @@ engine header in `build/` are internal.
 3. `forma_v1_close(&handle)` joins the worker, frees session storage and clears
    the handle. Do not reuse aliases of a closed handle.
 
-Serialize access to each handle, including copying replies and closing. Separate
-handles can run concurrently. Close all handles before unloading the library.
+Serialize access to each handle, including copying replies and closing, with
+one exception: another thread may call `forma_v1_cancel(handle)` during
+`forma_v1_request`. Never race close. It returns 1 if it signalled a running
+request. Cancellation takes effect at the next cooperative checkpoint.
+A short request can finish first. Signals do not carry over to later calls
+or isolated recovery. Rebuild the library and isolated worker together.
+Separate handles can run concurrently. Close all handles before unloading the library.
 The default `forma_v1_open()` reserves an 8 MiB thread stack and three 1 MiB
 buffers, plus runtime allocations on the host heap. Use trusted scripts.
 

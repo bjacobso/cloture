@@ -101,6 +101,17 @@ static void transfer(void *data, size_t length, int writing) {
 uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *output,
                            size_t output_size, int32_t status) {
     static int load;
+    if (status == -2147483647) {
+#ifdef FORMA_PROFILE_MAPPINGS
+        return 0; // The benchmark streams a fixed batch without a live host.
+#else
+        int64_t poll[] = {status, 0, 0};
+        uint32_t cancelled;
+        transfer(poll, sizeof poll, 1);
+        transfer(&cancelled, sizeof cancelled, 0);
+        return cancelled;
+#endif
+    }
     if (status == -2147483643) return 0; // Debugging requires an in-process session.
     if (status == -2147483646) { load = 1; return 0; }
     if (status == -2147483645) { load = 2; return 0; }

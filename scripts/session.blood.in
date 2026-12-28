@@ -60,7 +60,7 @@ priv fn exchange_request(mut script: Script, input: [u8], capacity: u64) -> str 
         let status: i32 = if req.checkpoint != 0 || req.op == "project" { -2147483645 } else { -2147483646 }
         let _ = SessionHost.exchange(mut empty, reply, status)
     }
-    provide { SessionCheckpoint(interruptible) } {
+    provide { SessionCheckpoint(interruptible || !wasm) } {
         let result = try session_request(mut script, req, capacity)
         match result {
             .Ok(text) => return text,

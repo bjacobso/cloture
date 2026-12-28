@@ -28,6 +28,10 @@ forma_v1_session *forma_v1_open(void);
 forma_v1_session *forma_v1_open_isolated(const char *worker_path, size_t physical_memory_bytes);
 size_t forma_v1_heap_bytes(const forma_v1_session *session);
 
+/* May race a request, never close. Returns 1 when the active request
+ * was signalled. Completion can win before the next checkpoint. */
+int forma_v1_cancel(forma_v1_session *session);
+
 /* UTF-8 forma-session/v1 JSON in; printed load result, JSON data tokens,
  * or diagnostic out. Slices are length-delimited, without a trailing NUL.
  * The session owns *reply until the next request or close. A debug

@@ -221,7 +221,8 @@ session available again. Resource limits still apply during cleanup.
 changed sites, rejected journals, cancellation and subsequent reuse.
 `blood test` exercises native dispatch and `node bench/linked.mjs`
 compares interpreted and compiled hosts. The Python offline session
-does not offer live providers or in-flight cancellation.
+supports cooperative `Session.cancel()` from a second thread. Live
+providers remain outside the offline binding.
 
 ### Revisions and workspaces profile
 

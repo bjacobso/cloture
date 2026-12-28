@@ -14,6 +14,7 @@ struct forma_v1_session {
     pthread_mutex_t lock;
     pthread_cond_t changed;
     enum phase phase;
+    int cancelled;
     const uint8_t *request;
     size_t length;
     int32_t status;
@@ -28,6 +29,12 @@ __attribute__((visibility("hidden")))
 uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *output,
                            size_t output_size, int32_t status) {
     forma_v1_session *s = current;
+    if (status == -2147483647) {
+        pthread_mutex_lock(&s->lock);
+        int cancelled = s->cancelled;
+        pthread_mutex_unlock(&s->lock);
+        return (uint32_t)cancelled;
+    }
     if (status == -2147483646 || status == -2147483645) return 0;
     size_t bytes = status == -2147483643 ? output_size :
         (status < 0 ? (size_t)-(int64_t)status : (size_t)status);
@@ -111,6 +118,16 @@ size_t forma_v1_heap_bytes(const forma_v1_session *s) {
     return s && s->process ? isolated_bytes(s->process) : 0;
 }
 
+int forma_v1_cancel(forma_v1_session *s) {
+    if (!s) return 0;
+    if (s->process) return isolated_cancel(s->process);
+    pthread_mutex_lock(&s->lock);
+    int running = s->phase == RUNNING;
+    if (running) s->cancelled = 1;
+    pthread_mutex_unlock(&s->lock);
+    return running;
+}
+
 int32_t forma_v1_request(forma_v1_session *s, const uint8_t *input, size_t length,
                          const uint8_t **reply, size_t *reply_length) {
     if (!reply || !reply_length) return FORMA_V1_INVALID;
@@ -128,6 +145,7 @@ int32_t forma_v1_request(forma_v1_session *s, const uint8_t *input, size_t lengt
     if (s->phase == READY) {
         s->request = input;
         s->length = length;
+        s->cancelled = 0;
         s->phase = RUNNING;
         pthread_cond_signal(&s->changed);
         while (s->phase == RUNNING) pthread_cond_wait(&s->changed, &s->lock);

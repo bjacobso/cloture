@@ -2,6 +2,7 @@
 #include "isolated.h"
 #include <errno.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,7 @@ struct isolated {
     struct message *first, *last;
     pid_t pid;
     int fd;
+    atomic_int active; // 0 idle/recovering, 1 running, 2 cancellation requested
 };
 
 static int transfer(int fd, void *data, size_t size, int writing) {
@@ -54,7 +56,13 @@ static int exchange(isolated *s, const uint8_t *input, uint32_t length,
     int64_t h[3];
     if (length && (!transfer(s->fd, &length, sizeof length, 1) ||
                    !transfer(s->fd, (void *)input, length, 1))) return FORMA_V1_STOPPED;
-    if (!transfer(s->fd, h, sizeof h, 0) || h[0] < -(int64_t)FORMA_V1_CAPACITY ||
+    for (;;) {
+        if (!transfer(s->fd, h, sizeof h, 0)) return FORMA_V1_STOPPED;
+        if (h[0] != -2147483647) break;
+        uint32_t cancelled = atomic_load(&s->active) == 2;
+        if (!transfer(s->fd, &cancelled, sizeof cancelled, 1)) return FORMA_V1_STOPPED;
+    }
+    if (h[0] < -(int64_t)FORMA_V1_CAPACITY ||
         h[0] > FORMA_V1_CAPACITY || h[1] < 0 || (size_t)h[1] > s->ceiling)
         return FORMA_V1_STOPPED;
     size_t bytes = (size_t)llabs(h[0]);
@@ -120,6 +128,7 @@ isolated *isolated_open(const char *path, size_t ceiling) {
     if (!path || path[0] != '/' || !ceiling || ceiling > INT64_MAX) return NULL;
     isolated *s = calloc(1, sizeof *s);
     if (!s) return NULL;
+    atomic_init(&s->active, 0);
     s->path = strdup(path);
     s->ceiling = ceiling;
     if (s->path && start(s, NULL)) return s;
@@ -146,11 +155,18 @@ void isolated_close(isolated *s) {
     free(s);
 }
 
+int isolated_cancel(isolated *s) {
+    int running = 1;
+    return atomic_compare_exchange_strong(&s->active, &running, 2) || running == 2;
+}
+
 int isolated_request(isolated *s, const uint8_t *input, size_t length,
                      uint8_t *output, size_t *size) {
     if (!s->pid) return FORMA_V1_STOPPED;
     int load;
+    atomic_store(&s->active, 1);
     int code = exchange(s, input, (uint32_t)length, output, size, &load);
+    atomic_store(&s->active, 0);
     if (code == FORMA_V1_STOPPED) {
         if (!stop(s) || !start(s, output)) return FORMA_V1_STOPPED;
         return FORMA_V1_EXHAUSTED;

@@ -22,6 +22,8 @@ _lib.forma_v1_open_isolated.argtypes = [c.c_char_p, c.c_size_t]
 _lib.forma_v1_open_isolated.restype = c.c_void_p
 _lib.forma_v1_heap_bytes.argtypes = [c.c_void_p]
 _lib.forma_v1_heap_bytes.restype = c.c_size_t
+_lib.forma_v1_cancel.argtypes = [c.c_void_p]
+_lib.forma_v1_cancel.restype = c.c_int
 _lib.forma_v1_request.argtypes = [c.c_void_p, c.c_char_p, c.c_size_t,
                                   c.POINTER(c.c_void_p), c.POINTER(c.c_size_t)]
 _lib.forma_v1_request.restype = c.c_int32
@@ -120,6 +122,7 @@ class Session:
     def __init__(self, *, physical_memory_bytes=None, **limits):
         self._defaults = _limits(_DEFAULTS, limits)
         self._lock = threading.RLock()
+        self._lifetime = threading.Lock()
         self._paused = False
         self._ceiling = physical_memory_bytes
         self._revision = (None, 0)
@@ -162,7 +165,13 @@ class Session:
         with self._lock:
             if self._paused:
                 raise FormaError("close", "Session busy")
-            self._dispose()
+            with self._lifetime:
+                self._dispose()
+
+    def cancel(self):
+        """Signal the current operation from another thread; idle calls return False."""
+        with self._lifetime:
+            return bool(_lib.forma_v1_cancel(self._handle))
 
     def load(self, path, source, **limits):
         return self._request("load", path, source, [], limits)
@@ -244,7 +253,8 @@ class Session:
             if status == 0 and op in ("load", "project", "revise", "reviseProject"):
                 self._revision = (op, number)
             if status == 3:
-                self._dispose()
+                with self._lifetime:
+                    self._dispose()
                 raise FormaError(op, "Native session stopped")
             if status == 4:
                 raise FormaError(op, "Session message exceeds 1 MiB")

@@ -361,7 +361,9 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 ### HOST · Hosts and delivery
 
 - [x] **HOST-1.** [Worker mappings](native/README.md#measuring-isolated-worker-mappings) by operation, 32 temporary and retained forks, and two revision checkpoints. Wide records exhausted the 128 MiB cap.
-- [ ] **HOST-2.** Close gaps in in-flight native cancellation, concurrent MCP cancellation and compiled data contracts while keeping native and Wasm sessions isolated.
+- [x] **HOST-2a. Native cancellation.** `Session.cancel()` interrupts active calls and loads in both worker modes. Rollback, retry and independent peers passed.
+- [ ] **HOST-2b. Concurrent MCP cancellation.** Deliver matching notifications during an active tool call and verify isolation and retry.
+- [ ] **HOST-2c. Compiled data contracts.** Close compiled data contract gaps while keeping native and Wasm sessions isolated.
 - [ ] **HOST-3.** Deliver one database-backed HTTP executable with versioned migrations, host-issued grants and rollback on failure. Verify create, restart and read-back.
 - [ ] **HOST-4.** Remove the remaining generated sites that use printed positions; carry structured origins instead.
 - [ ] **HOST-5.** Independent implementation comparison for the lending rules and journeys.
@@ -401,7 +403,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Workspace migration | V3 restores [counter](conformance/counter.workspace.json), lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
 | [Forma 2.0](findings/forma-2.0.md) | Native, Wasm, Python and relocated Python passed 270/270 across 27 rules. Unchecked v1: 168/168; project v1: 15/15 on three targets. [Session boundaries](SPEC.md#session-boundary-profile) passed on Wasm. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Imported macros and types are outside project v1. Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled forks share storage. [32 retained forks](bench/allocations.py) used 9,551,872 mapped bytes for vectors and 20,070,400 for records | Includes checker and session costs. A 48-field run exhausted 128 MiB. |
-| Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
+| Execution budgets | [182 allowances](findings/0010-step-boundaries.md) agreed across native, Wasm and standalone. Wide allocations and [in-flight native cancellation](bench/native.py) passed. | Costs across releases remain implementation-defined; short requests may finish before cancellation. |
 | Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [dictionary elaboration](findings/0028-dictionaries.md), [six explicit absence cases](findings/0026-optional.md), [seven derived forms](findings/0027-forms.md) and [eight scope probes](findings/0021-hygiene.md) | Multi-method dictionary translation, polymorphic row signatures and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
@@ -512,6 +514,7 @@ node bench/expansion.mjs ../forma-lang
 node bench/session-sharing.mjs
 node bench/sessions.mjs
 python3 bench/native.py
+python3 bench/native.py NativeSessions.test_cancel_in_flight
 node bench/parity.mjs ../forma-lang --wasm
 ./forma emit-json examples/lending.lisp
 node bench/aot-domain.mjs

@@ -2,6 +2,7 @@
 import ctypes as c
 import json
 import sys
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -11,6 +12,32 @@ from forma import Session, Keyword, FormaError, _lib
 
 
 class NativeSessions(unittest.TestCase):
+    def test_cancel_in_flight(self):
+        fib = "(define fib [n] (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))"
+        for cap in (None, 32 << 20):
+            with self.subTest(cap=cap), Session(physical_memory_bytes=cap) as s, \
+                    Session() as peer, ThreadPoolExecutor(1) as pool:
+                self.assertFalse(s.cancel())
+                s.load("recursive", fib)
+                peer.load("other", "(define fib [n] (+ n 1))")
+                for operation, args in [(s.load, ("candidate", "(define staged 17) (fib 37)")),
+                                        (s.call, ("fib", [37]))]:
+                    pending = pool.submit(operation, *args)
+                    self.assertEqual(peer.call("fib", [41]), 42)
+                    deadline = time.monotonic() + 2
+                    while not s.cancel():
+                        self.assertFalse(pending.done())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(0.001)
+                    with self.assertRaisesRegex(FormaError, "execution cancelled") as failure:
+                        pending.result(timeout=3)
+                    self.assertEqual(failure.exception.diagnostic["code"], "cancelled")
+                    self.assertFalse(s.cancel())
+                    self.assertEqual(s.call("fib", [10]), 55)
+                self.assertRaisesRegex(FormaError, "unbound symbol", s.probe, "retry", "staged")
+                self.assertEqual(s.load("retry", "(define staged 42) staged"), "42")
+            self.assertFalse(s.cancel())
+
     def test_wide_allocations(self):
         with Session() as s:
             s.load("lib", "(define add [x] (+ 40 x))")

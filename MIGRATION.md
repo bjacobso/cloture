@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-2a · Native cancellation
+
+`python3 bench/native.py` passed 13 tests including cancellation of
+loads and calls in both native modes, rollback, retry and peer isolation.
+The isolated worker asks its parent at checkpoints; recovery runs with
+no pending signal. Rebuild the worker and library together. Cancellation
+is cooperative. Wasm sessions, web verification, allocation accounting
+and lending also passed.
+
 ## 2026-12-28 · HOST-1 · Physical allocations
 
 `python3 bench/allocations.py` compared temporary probes with retained
