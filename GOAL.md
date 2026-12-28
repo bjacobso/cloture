@@ -252,7 +252,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 
 - [x] **LIVE-11. Workspaces for any data-only model.** [Checked workspace v3](experiments/web/README.md#checked-data-models). Lending and review restored in a new process, including 32 expenses and eight errors.
 
-- [ ] **LIVE-13. Canvas layout.** As specified under [Later](#live--live-forma-development). Done here because the review desk needs a queue longer than the 400×320 frame. **Accept:** as written there, with the pixel contrast check from UI-1 applied at both widths.
+- [x] **LIVE-13. Canvas layout.** [Blood UI scrolling](experiments/web/README.md) verified with 19 tasks at 390 and 780 CSS pixels. Minimum sampled contrast in those views: 16.12:1.
 
 - [ ] **APP-8. The review desk.** A model-view-update application over the shared UI library: import a batch, list the queue with decision and reasons, search by text, filter by status and category, select a line, approve or reject with a note, and show totals by category and by approver. **Accept:** the same source runs through Blood UI on the desktop and in the browser; a scripted session covers every interaction on both; the workspace survives closing the process; the UI library gains only widgets a second application could use, each listed in the gap ledger.
 
@@ -328,7 +328,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 
 - [x] **LIVE-11. Workspaces for any data-only model.** `node experiments/web/model-snapshots.mjs` verifies checked initializer contracts, named rejection of functions and handles, rollback and subsequent events. Grants require fresh consent.
 - [ ] **LIVE-12. Exploration as a library.** The lending comparison enumerates 42 hand-listed accounts for one rule. Write a Forma library that takes two revisions of a decision function and a description of finite input bounds, enumerates the inputs, and returns the changed cases with a minimal one first. **Accept:** `examples/lending-explore.lisp` shrinks to a call into the library with the same 3 of 42 result; a second domain uses it unchanged; the report always states its bounds and never claims equivalence beyond them.
-- [ ] **LIVE-13. Canvas layout.** The canvas scene is fixed-size and rebuilds per view. Add scrolling and a responsive width, and expose roles and labels so a screen reader can operate the task list. **Accept:** `verify-canvas.mjs` covers a list longer than the viewport and two widths, plus an accessibility-tree check; note what was not tested with a real screen reader.
+- [x] **LIVE-13. Canvas layout.** `node experiments/web/verify-canvas.mjs --serve` checked scrolling, width, pixels, roles, names and state at the end of a long list. No physical screen-reader trial.
 - [ ] **LIVE-8. Debugger.** Inspect suspended evaluations and local bindings. **Accept:** stop inside a nested call in the task list, read two locals, resume, and get the same result as an uninterrupted run on native and Wasm.
 
 ### SPEC · Specification profiles
@@ -380,7 +380,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; task heading reused 29 bindings and rechecked 2 | Full check every 30 edits; wider project changes |
-| Libraries and UI | Twelve sequence checks, 34 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and seven captures | Scrolling and physical screen-reader testing |
+| Libraries and UI | Twelve sequence checks, 34 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing |
 | Workspace migration | V3 restores lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
@@ -402,7 +402,7 @@ Each item lists what was verified and the limit that a queue item now addresses.
 - [x] **LIVE-1. Incremental definition replacement** (`8efb7ba`, `b7f7cc0`). `revise` and the REPL recheck a changed function and its transitive callers transactionally; eight shared cases match fresh native and Wasm sessions. Limits: unsigned function files only, old syntax retained → LIVE-9, LIVE-2, LIVE-10.
 - [x] **LIVE-3. Projects and reusable libraries** (`e27cb84`). Explicit source bundles link in native and Wasm sessions; the browser loads `preludes/sequence.lisp` through its exports. Limit: a project edit rebuilds the graph → LIVE-9.
 - [x] **LIVE-4. Portable workspaces** (`782623c`). Versioned snapshots restore atomically in a fresh Wasm process; corrupt and mismatched snapshots are rejected. LIVE-11 extends snapshots to session data. Grants are never restored.
-- [x] **LIVE-6. Shared native and browser UI** (`de1646e`). The Blood UI scene renders on canvas with native HTML inputs; headless Chrome verifies search, selection, reload and rejection. Limits: fixed-size layout, no screen-reader qualification → LIVE-13.
+- [x] **LIVE-6. Shared native and browser UI** (`de1646e`). The Blood UI scene renders on canvas with native HTML inputs; headless Chrome verifies search, selection, reload and rejection. LIVE-13 adds scrolling and responsive width.
 - [x] **LIVE-7. Explore behavior** (`5dc4a60`). Book limit 5 → 4 changes 3 of 42 enumerated decisions; the minimal case replays on Wasm. Limits: one rule, hand-listed bounds → LIVE-12.
 
 ### 1. Library acceptance

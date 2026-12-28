@@ -14,7 +14,8 @@ try {
     await once(server,"listening");
     process.env.PORT = String(server.address().port);
   }
-  const page = await browser.newPage();
+  // The desktop reference is 400 points wide. Compare at that width first.
+  const page = await browser.newPage({viewport:{width:1112,height:900}});
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -38,7 +39,7 @@ try {
   };
   await contrast(page);
   const desktop = spawnSync("build/forma-ui",["experiments/ui/ui.lisp","experiments/ui/tasks.lisp",
-    "--rects","--headless-render","build/canvas-desktop.png","--frames","3"],{encoding:"utf8"});
+    "--rects","--headless-render","build/canvas-desktop.png","--frames","3"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});
   assert.equal(desktop.status,0,desktop.stderr);
   const native = desktop.stderr.split("\n").filter(s=>s.startsWith("rect|")).map(s=>{
     const [,name,...rect] = s.split("|");
@@ -141,6 +142,38 @@ try {
   await page.waitForSelector("#canvas[aria-pressed=true]");
   await check("Tasks   0 / 1 complete");
   assert.equal(await page.isVisible("#renderer-note"),false);
+  await page.reload();
+  await page.waitForSelector("#access input");
+  const extra=Array.from({length:16},(_,i)=>`{:id "more${i}" :title "Task ${i}" :done false}`).join("\n");
+  await page.fill("#source",source.replace(":done true}]",`:done true}\n${extra}]`));
+  await page.click("#apply");
+  await page.waitForFunction(()=>!document.querySelector("#apply").disabled);
+  await page.click("#reset");
+  await page.waitForFunction(()=>document.querySelector("#heading").textContent.includes("19 complete"));
+  for(const width of [390,780]) {
+    await page.setViewportSize({width,height:900});
+    await page.waitForFunction(()=>Math.abs(document.querySelector("#access input").getBoundingClientRect().width-
+      (document.querySelector("#surface").clientWidth-48))<2);
+    const surface=await page.locator("#surface").boundingBox();
+    assert.ok(width===390?surface.width<370:surface.width>=630);
+    await contrast(page);
+    assert.ok((await controls()).some(([role,label])=>role==="switch"&&label==="book train"));
+    await page.mouse.move(surface.x+80,surface.y+150);
+    await page.mouse.wheel(0,1200);
+    await page.waitForFunction(()=>[...document.querySelectorAll("#access button")].some(b=>{
+      const box=b.getBoundingClientRect(), frame=document.querySelector("#surface").getBoundingClientRect();
+      return b.ariaLabel.startsWith("Task 15")&&box.height>=24&&box.top>=frame.top&&box.bottom<=frame.bottom;
+    }));
+    const last=page.getByRole("switch",{name:/^Task 15/});
+    assert.ok((await controls()).some(([role,label])=>role==="switch"&&label.startsWith("Task 15")));
+    await last.focus();
+    await page.keyboard.press("Space");
+    assert.equal(await last.isChecked(),width===390);
+    assert.ok((await controls()).some(([role,label,state])=>role==="switch"&&
+      label.startsWith("Task 15")&&state===String(width===390)));
+    await page.mouse.wheel(0,-1200);
+    await page.waitForSelector("#access input");
+  }
   assert.deepEqual(errors,[]);
-  console.log("Chrome: default Blood UI, keyboard, selection, reload, rollback, resume, lamp, HTML fallback and retry passed");
+  console.log("Chrome: 19 tasks at two widths, scrolling, accessibility, contrast, keyboard, reload, rollback, resume, lamp and fallback passed");
 } finally { server?.close(); await browser.close(); }

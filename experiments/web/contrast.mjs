@@ -24,7 +24,10 @@ export async function contrast(page, lamp=false) {
     }
     const bounds = el.getBoundingClientRect();
     const controls = [...document.querySelectorAll("#access input,#access button, .scene section label,.scene section input[type=search]")];
-    const regions = controls.map(node=>{
+    const regions = controls.filter(node=>{
+      const box=node.getBoundingClientRect();
+      return box.height>=24 && box.top>=bounds.top && box.bottom<=bounds.bottom;
+    }).map(node=>{
       const box = node.getBoundingClientRect();
       const field = node.tagName==="INPUT";
       const name = node.value || node.ariaLabel || node.textContent;

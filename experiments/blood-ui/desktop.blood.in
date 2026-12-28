@@ -99,7 +99,7 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
     let title = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
     let input = v.style(ui.Style { bg: .Some(t.surface), color: .Some(t.text), radius: 8.0,
         border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(8.0) })
-    v.col("root", ui.Box { h: .Fill, gap: 12.0, style: root }) { mut v =>
+    v.scroll("root", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: root }) { mut v =>
         if !app.error.is_empty() { v.text("diagnostic", app.error, ui.StyleId.none()) }
         for row in app.widgets {
             if row.kind == "heading" { v.text_box(row.key, row.label, .Fill, .Fixed(26.0), title) }

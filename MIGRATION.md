@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · LIVE-13 · Scrollable Blood UI
+
+The shared scene uses a Blood UI scroll container. Rebuilt desktop and
+web scenes passed `python3 experiments/blood-ui/verify.py` and
+`node experiments/web/verify-canvas.mjs --serve`. Chrome showed 19
+tasks at viewport widths 390 and 780, scrolled to the last switch,
+activated it with Space and verified its accessible name and state.
+Visible row contrast was at least 16.12:1 in both long-list views.
+No human screen-reader or speech-output trial was performed.
+
 ## 2026-12-28 · LIVE-11 · Checked model workspaces
 
 `node experiments/web/model-snapshots.mjs` restored lending and review

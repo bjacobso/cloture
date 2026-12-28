@@ -35,13 +35,15 @@ The README uses `1-tasks-initial.png` and `3-live-edit-changes.png`.
 If the scene fails to load, the browser keeps HTML controls available.
 The build stages the desktop
 `ui_draw` function with Blood’s preview wrapper. A separate Wasm surface
-turns each Forma view into a 400×320 frame. Blood's `start` mounts its
+turns each Forma view into a 320-point-high frame that follows the
+preview column up to 640 points wide. Blood's `start` mounts its
 renderer and invisible semantics tree. Surface messages cross into Forma
 after the Wasm step; the host returns the new rows before painting.
 The build adapts the pinned preview wrapper to retain field text and
 selection marks otherwise left to HTML. Row replacement invalidates the
-existing scene. This demo has no scrolling or
-general icon renderer. See [desktop verification](../blood-ui/README.md).
+existing scene. Both hosts use the same vertical Blood UI scroll
+container. This demo has no general icon renderer.
+See [desktop verification](../blood-ui/README.md).
 
 `node experiments/web/verify-canvas.mjs --serve` launches a temporary
 server. It compares the four initial control rectangles with native
@@ -55,8 +57,12 @@ The test reads Chrome's accessibility tree for textbox and switch names,
 values and checked states. It tabs through the task rows and uses Chrome's
 IME protocol to compose `に` and commit `日`. The invisible editor supports
 composition, clipboard and keyboard selection. No person using a screen
-reader or platform candidate window has tested this path. The scene still
-accepts only one editable field and a short list.
+reader or platform candidate window has tested this path. In particular,
+speech output, virtual cursor navigation and focus announcements during
+scrolling remain unverified. The 19-task regression resizes Chrome to
+390 and 780 CSS pixels, checks contrast on fully visible rows, scrolls
+to the last switch, toggles it with Space and verifies its accessible
+name and state. The scene accepts one editable field.
 
 Run (Ctrl/Command + Enter) checks the draft and validates the current model
 and new view before replacing the previous app. Edit `Tasks   ` in the
