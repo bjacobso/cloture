@@ -2,6 +2,12 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-6 · Derived forms
+
+`node bench/form-library.mjs` matched seven L1 cases on native and Wasm
+after [rewriting declarations](findings/0027-forms.md) as named typed
+macros. The second expansion frame remains observable.
+
 ## 2026-12-28 · MIN-5 · Explicit absence
 
 `node bench/optional-library.mjs` matched six consumers on native and
