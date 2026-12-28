@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-1 · Physical allocations
+
+`python3 bench/allocations.py` compared temporary probes with retained
+forks and balanced mapped and released bytes on each request. At 32
+forks, retention added 4,521,984 bytes for vectors and 12,763,136 for
+eight-field records. The 48-field trial exhausted 128 MiB. Checkpoints
+30 and 60 each reclaimed over 1 MiB. [Scope and measurements](native/README.md#measuring-isolated-worker-mappings)
+include engine caches and exclude host memory. Instrumentation is
+compiled only into the benchmark worker.
+
 ## 2026-12-28 · SPEC-7 · Forma 2.0
 
 The [edition review](findings/forma-2.0.md) accounts for every EV-8

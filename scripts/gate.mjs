@@ -64,6 +64,7 @@ if (full) {
   stage("CLI and Wasm budgets", node, "bench/budgets.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
+  stage("worker allocation profile","python3","bench/allocations.py");
   stage("suspended local bindings",node,"bench/debug.mjs");
   stage("host data profile",node,"conformance/host-data.mjs");
   stage("revision profile",node,"conformance/revisions.mjs");

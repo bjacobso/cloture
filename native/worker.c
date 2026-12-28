@@ -11,6 +11,9 @@
 
 enum { EXHAUSTED = 75, FAILED = 76 };
 static size_t ceiling, used, page;
+#ifdef FORMA_PROFILE_MAPPINGS
+static int64_t mapped, released, peak, mappings;
+#endif
 
 static size_t rounded(size_t n) {
     if (n > SIZE_MAX - (page - 1)) _exit(EXHAUSTED);
@@ -23,6 +26,11 @@ void *bounded_mmap(void *addr, size_t length, int prot, int flags, int fd, off_t
     void *p = mmap(addr, length, prot, flags, fd, offset);
     if (p == MAP_FAILED) _exit(EXHAUSTED);
     used += bytes;
+#ifdef FORMA_PROFILE_MAPPINGS
+    mapped += bytes;
+    mappings++;
+    if (used > (size_t)peak) peak = (int64_t)used;
+#endif
     return p;
 }
 
@@ -30,6 +38,9 @@ int bounded_munmap(void *addr, size_t length) {
     size_t bytes = rounded(length);
     if (bytes > used || munmap(addr, length)) _exit(FAILED);
     used -= bytes;
+#ifdef FORMA_PROFILE_MAPPINGS
+    released += bytes;
+#endif
     return 0;
 }
 
@@ -98,6 +109,13 @@ uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *outpu
     int64_t header[] = {status, (int64_t)used, load};
     load = 0;
     transfer(header, sizeof header, 1);
+#ifdef FORMA_PROFILE_MAPPINGS
+    // Only the standalone benchmark reads this extended worker protocol.
+    int64_t counters[] = {mappings, mapped, released, peak};
+    transfer(counters, sizeof counters, 1);
+    mapped = released = mappings = 0;
+    peak = (int64_t)used;
+#endif
     transfer((void *)output, bytes, 1);
     uint32_t length;
     transfer(&length, sizeof length, 0);

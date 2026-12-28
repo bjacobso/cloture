@@ -113,3 +113,31 @@ service grants. The [Python binding](forma.py) implements this encoding.
 | `FORMA_V1_TOO_LARGE` | Request or diagnostic exceeded buffer capacity. |
 | `FORMA_V1_EXHAUSTED` | Engine heap exhausted. Prior loads restored; retry a smaller operation. |
 | `FORMA_V1_HISTORY_FULL` | Recovery record could not be retained. Prior loads restored. |
+## Measuring isolated worker mappings
+
+After `node scripts/build-native.mjs`, run `python3 bench/allocations.py`.
+It links a temporary worker with `FORMA_PROFILE_MAPPINGS` and reads an
+extended private header. Production worker messages stay unchanged.
+For each operation the CSV gives the count of new mappings, cumulative
+mapped and released bytes, peak live bytes, and end-of-request live
+bytes and change. Each row must balance against its predecessor, including
+requests omitted from the printed sample.
+
+On macOS with 16 KiB pages, replaying the same 32 fork definitions in
+temporary probes versus retaining them with loads gave these live bytes:
+
+| Source | Temporary, 8 | Temporary, 32 | Retained, 8 | Retained, 32 |
+| --- | ---: | ---: | ---: | ---: |
+| Append to a 512-element vector | 5,029,888 | 5,029,888 | 6,438,912 | 9,551,872 |
+| Replace a field in an eight-field record | 7,307,264 | 7,307,264 | 11,173,888 | 20,070,400 |
+
+Reading the original and two retained record versions together peaked
+at 39,747,584 bytes. The wider `PROFILE_RECORD_WIDTH=48` experiment
+exhausted the 128 MiB worker limit (exit 75). On a separate 60-edit
+file, checkpoint 30 released a net 1,245,184 bytes and checkpoint 60
+released 1,277,952. Each following call mapped and released one page.
+
+These figures include the worker buffers, cached storage, syntax,
+checking and definition environments. They measure page-rounded engine
+mappings. RSS, host history, stack use and individual collection object
+sizes require separate instrumentation.
