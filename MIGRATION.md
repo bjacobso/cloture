@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · CORE-5 · Structural descent of instances
+
+`node bench/instance-descent.mjs` resolved 150 generated calls through
+class cycles and rejected 57 attempts to reconstruct or duplicate type
+arguments. [The argument](findings/0020-instance-descent.md) bounds
+branch depth. All 262 fixtures passed on native, Wasm and Python.
+
 ## 2026-12-28 · CORE-4 · Record and effect rows
 
 `node bench/row-instances.mjs` checked 6,000 seed-1 signatures. All

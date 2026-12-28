@@ -1,6 +1,8 @@
 {
   "version": "forma/2-draft.1",
   "cases": [
+    {"id":"T10.mutual-descent","source":"(typeclass (C a) (signature c (-> a Int))) (typeclass (D a) (signature d (-> a Int))) (instance (C Int) (define c [i] i)) (instance (D Int) (define d [i] i))\n(instance (C (Vector a)) :where [(D a)] (define c [xs] (d (first xs))))\n(instance (D (Vector a)) :where [(C a)] (define d [xs] (c (first xs))))\n(c [[[42]]])","expect":{"type":"Int","value":"42"}},
+    {"id":"T11.mutual-rebuild","source":"(typeclass (C a) (signature c (-> a Int))) (typeclass (D a) (signature d (-> a Int)))\n(instance (C (Vector a)) :where [(D (Vector a))] (define c [xs] 1))\n(instance (D (Vector a)) :where [(C (Vector a))] (define d [xs] 1))","expect":{"phase":"check","code":"invalid-prerequisite","at":[2,37]}},
     {"id":"L5.site","source":"(macro (here) `~(syntax-site))\n(= (here) (here))","expect":{"type":"Bool","value":"false"}},
     {"id":"L5.site-repeat","source":"(macro (same) `(= ~(syntax-site) ~(syntax-site)))\n(same)","expect":{"type":"Bool","value":"true"}},
     {"id":"L5.site-arity","source":"(macro (bad) `~(syntax-site 1))\n(bad)","expect":{"phase":"check","code":"syntax-site-arity","at":[1,16]}},

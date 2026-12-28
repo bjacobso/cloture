@@ -35,6 +35,7 @@ for (const target of ["native","wasm"])
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
 stage("core judgments", node, "bench/core-cases.mjs");
 stage("row signature instances",node,"bench/row-instances.mjs");
+stage("instance descent",node,"bench/instance-descent.mjs");
 stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
