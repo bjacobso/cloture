@@ -351,7 +351,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 ### SPEC · Specification profiles
 
 - [x] **SPEC-1. Unchecked evaluation profile.** [Unchecked v1](SPEC.md#unchecked-profile--forma-uncheckedv1) passed 148 erasure observations and 20 dynamic cases on native, Wasm and Python.
-- [ ] **SPEC-2. Multi-file projects.** Profile for `import`, `export`, `:as`, private names, cycles and missing modules over a `forma-source/v1` bundle, with fixtures.
+- [x] **SPEC-2. Multi-file projects.** [Project v1](SPEC.md#project-profile--forma-projectv1) matched 15 bundles on native, Wasm and independent Python, including private names, aliases, cycles, missing files and shared dependencies.
 - [ ] **SPEC-3. Host data.** Profile for optional and nullable host data and for schema and IR serialization, including `forma-data/v1` round trips and rejected inputs.
 - [ ] **SPEC-4. Authority, cancellation and replay.** Profile for host grants, denied operations, cooperative cancellation and journal replay.
 - [ ] **SPEC-5. Revisions and workspaces.** Specify `revise`, `probe`, the reuse report and the workspace snapshot format as a profile another implementation could pass.
@@ -399,7 +399,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; [two locals inspected on both engines](EMBEDDING.md#pause-a-pure-call) | Full check every 30 edits; one breakpoint per pure call; isolated native debugging unavailable |
 | Libraries and UI | Twelve sequence checks, 38 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing |
 | Workspace migration | V3 restores lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
-| V2 language draft | Native, Wasm, Python and relocated Python passed 270/270 across 27 rules. Unchecked v1: 168/168 on three targets, including 145 equal values, two conversions and one missing field from A1. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
+| V2 language draft | Native, Wasm, Python and relocated Python passed 270/270 across 27 rules. Unchecked v1: 168/168; project v1: 15/15 on three targets. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Imported macros and types are outside project v1. Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
 | Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [dictionary elaboration](findings/0028-dictionaries.md), [six explicit absence cases](findings/0026-optional.md), [seven derived forms](findings/0027-forms.md) and [eight scope probes](findings/0021-hygiene.md) | Multi-method dictionary translation, polymorphic row signatures and higher kinds beyond unary constructors |
@@ -496,6 +496,7 @@ node conformance/run.mjs node conformance/blood.mjs native
 node conformance/run.mjs python3 conformance/reference.py
 node conformance/run.mjs --coverage
 node conformance/run.mjs --unchecked
+node conformance/projects.mjs
 node bench/independent.mjs
 node bench/first-contact.mjs
 node bench/compare.mjs ../forma-lang

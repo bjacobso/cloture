@@ -39,6 +39,7 @@ stage("instance descent",node,"bench/instance-descent.mjs");
 stage("source-free core",node,"bench/core-agreement.mjs",full?"10000":"10");
 stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("unchecked profile",node,"conformance/run.mjs","--unchecked");
+stage("project profile",node,"conformance/projects.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
 stage("Forma test CLI",node,"bench/test-cli.mjs");
 stage("Forma reference checks",node,"bench/test-references.mjs");

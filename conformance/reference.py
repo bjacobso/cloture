@@ -1,6 +1,7 @@
 """Independent Forma draft interpreter. Python stdlib only."""
 import hashlib
 import math
+import posixpath
 from decimal import Decimal
 import json
 import re
@@ -1277,7 +1278,7 @@ def register_runtime(program):
             constructors[name] = arrow(Var(), name)
 
 
-def observe(source, trace=False, unchecked=False):
+def observe(source, trace=False, unchecked=False, *, roots=None):
     global expander, constructors, families, awaits, classes, methods, evidence, deferred, aliases
     a = Var()
     families = {"Optional": 1, "Vector": 1, "Int": 0, "Bool": 0, "String": 0, "Unit": 0}
@@ -1292,7 +1293,7 @@ def observe(source, trace=False, unchecked=False):
         expander.arities.update(get=2, assoc=3, str=2)
     frames = expander.log
     try:
-        program = expander.program(read(source))
+        program = expander.program(read(source) if roots is None else roots)
         if unchecked:
             register_runtime(program)
         else:
@@ -1314,10 +1315,100 @@ def observe(source, trace=False, unchecked=False):
     return result
 
 
+def project(bundle):
+    """Value-module profile. Only virtual files participate in resolution."""
+    if bundle["format"] != "forma-source/v1":
+        raise ValueError("unsupported bundle")
+    files = {f["path"]: f["source"] for f in bundle["files"]}
+    loaded, visiting, program = {}, set(), []
+
+    def resolve(n, names):
+        if not n.children:
+            return replace(n, token=names.get(n.token, n.token))
+        if n.head == "quote":
+            return n
+        if n.head == "let":
+            op, bindings, body = n.children
+            local, pairs = names.copy(), []
+            for key, value in zip(bindings.children[::2], bindings.children[1::2]):
+                pairs.extend((key, resolve(value, local)))
+                local.pop(key.token, None)
+            return replace(n, children=(op, replace(bindings, children=tuple(pairs)), resolve(body, local)))
+        if n.head == "fn" or (n.head == "define" and len(n.children) == 4):
+            *header, params, body = n.children
+            local = names.copy()
+            for key in params.children:
+                local.pop(key.token, None)
+            return replace(n, children=(*[resolve(h, names) for h in header], params, resolve(body, local)))
+        return replace(n, children=tuple(resolve(x, names) for x in n.children))
+
+    def load(path, entry=False):
+        if path in loaded:
+            return loaded[path]
+        if path in visiting or path not in files:
+            raise Rejection(Node("", (path,)), "cycle" if path in visiting else "missing")
+        visiting.add(path)
+        names, public = {}, {}
+        roots = read(files[path])
+
+        def bind(target, key, value, site):
+            if key in target:
+                raise Rejection(site, "duplicate")
+            target[key] = value
+
+        def locate(n):
+            n.at = (path, *n.at)
+            for child in n.children:
+                locate(child)
+
+        for n in roots:
+            locate(n)
+            if n.head == "import":
+                _, file, selection, *alias = n.children
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(path), json.loads(file.token)))
+                exports = load(target)
+                if selection.token == ":as":
+                    for key, value in exports.items():
+                        bind(names, alias[0].token + "/" + key, value, n)
+                else:
+                    for child in selection.children:
+                        if child.token not in exports:
+                            raise Rejection(child, "private")
+                        bind(names, child.token, exports[child.token], child)
+            elif n.head == "define":
+                key = n.children[1]
+                bind(names, key.token, key.token if entry else f"@{path}/{key.token}", key)
+        for n in roots:
+            if n.head == "export":
+                for key in n.children[1:]:
+                    if key.token not in names:
+                        raise Rejection(key, "unknown-export")
+                    bind(public, key.token, names[key.token], key)
+            elif n.head != "import":
+                program.append(resolve(n, names))
+        visiting.remove(path)
+        loaded[path] = public
+        return public
+
+    try:
+        for path in [*bundle["preludes"], bundle["entry"]]:
+            load(path, True)
+        result = observe("", roots=program)
+        if "value" in result:
+            return {"value": result["value"]}
+    except Rejection as error:
+        result = error.result
+    path, *at = result["at"]
+    return dict(code=result["code"], path=path, **({"at": at} if at else {}))
+
+
 if __name__ == "__main__":
     batch = json.load(sys.stdin)
-    if batch["version"] not in ("forma/2-draft.1", "forma-unchecked/v1"):
+    if batch["version"] == "forma-project/v1":
+        results = [dict(id=c["id"], actual=project(c["bundle"])) for c in batch["cases"]]
+    elif batch["version"] in ("forma/2-draft.1", "forma-unchecked/v1"):
+        results = [dict(id=c["id"], actual=observe(c["source"], c.get("trace"),
+                                                   batch["version"] == "forma-unchecked/v1")) for c in batch["cases"]]
+    else:
         raise ValueError("unsupported draft")
-    results = [dict(id=c["id"], actual=observe(c["source"], c.get("trace"),
-                                               batch["version"] == "forma-unchecked/v1")) for c in batch["cases"]]
     print(json.dumps(dict(version=batch["version"], implementation="Python", results=results)))

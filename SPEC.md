@@ -78,6 +78,43 @@ every checked success, using a fixture's `unchecked.diagnostic` for a
 located failure. Supply an adapter command after `--unchecked` to test
 another implementation.
 
+### Project profile · `forma-project/v1`
+
+Each batch case supplies `id` and `bundle`. The [source bundle](examples/shop.json)
+has `format: "forma-source/v1"`, an `entry` path, an ordered `preludes`
+array and `files` containing `{path,source}` pairs. Use unique, normalized
+absolute virtual paths with `/` separators. Only supplied files are
+visible. This profile covers checked value definitions and functions,
+their lexical bindings and a final entry expression. Imported types,
+macros, malformed bundles and module initialization effects are extensions.
+
+1. Link preludes in order, then the entry, in a fresh program. Their
+   top-level definitions are visible by name. Ignore unreachable files.
+2. For each top-level `(import "./file" [a b])` or
+   `(import "../file" :as m)`, resolve the path relative to the importing
+   file's directory. Collapse `.` and `..` before lookup. Visit imports
+   in source order before evaluating the importer. A completed path
+   contributes its definitions only once, even in a diamond. A path
+   still being linked is a cycle, including through an empty selection.
+3. Each imported file owns distinct definition identities. `(export a b)`
+   publishes only listed names, including names imported into that file.
+   Exports can precede their definitions. A selection introduces the
+   named exports directly. An alias introduces `m/a`, `m/b` and so on
+   for every export. Private helpers remain visible inside their defining
+   module. A local parameter or `let` binding can shadow an import.
+4. After linking, check and evaluate. Return `{"value":"42"}` for a
+   final value of 42. A linking failure returns `code` and `path`:
+   `missing` identifies the absent normalized target; `cycle` identifies
+   the active path revisited. For a token error also include R1 `at`
+   within the reporting file. Use `private` for a requested selection
+   absent from the exports, `unknown-export` for an export without a
+   binding, `duplicate` at the second binding (the import form for an
+   alias collision), and `unbound` at an unresolved reference.
+
+`node conformance/projects.mjs --input` prints the request without
+answers. `node conformance/projects.mjs` compares the native CLI, Wasm
+session and isolated Python adapter. An adapter command may replace Python.
+
 ## 2. Source and grammar
 
 ### R1 · Reading and locations

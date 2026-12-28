@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-2 · Value modules
+
+`node conformance/projects.mjs` compared 15 source bundles across
+the native CLI, Wasm session and independent Python linker. The profile
+covers selection, aliases, re-export, lexical shadowing, distinct
+private helpers, diamond dependencies, prelude order and located errors.
+`--input` emits the request without expected answers. Imported types
+and macros remain extensions.
+
 ## 2026-12-28 · SPEC-1 · Unchecked evaluation
 
 `node conformance/run.mjs --unchecked` sends only IDs and sources to
