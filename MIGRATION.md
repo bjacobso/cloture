@@ -2,6 +2,18 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-11 · Import, decisions and totals
+
+`node bench/expense-batch.mjs` matched 10,000 seed-1 submissions in
+400 calls on each interpreter. The [profile](findings/0018-expense-batch.md)
+identified integer parsing inside money decoding. Direct ASCII digit
+checks reduced the first call from 168,301 to 122,843 steps. The
+largest single-call prefix rose from 60 to 67 records. Full-batch
+times in the measured runs fell from 5.074 to 3.409 s native and
+12.190 to 8.110 s Wasm. Larger inputs still need chunking.
+The text module changed; saved workspaces with that dependency require
+the matching version, as specified by their digest.
+
 ## 2026-12-28 · APP-10 · Operation descriptors and HTTP storage
 
 `node examples/expenses/service.mjs` compared the Wasm interpreter,

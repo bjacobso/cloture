@@ -86,7 +86,6 @@
 (define format-int [n] (str "" n))
 
 ; Accumulate below zero to represent Int's asymmetric minimum exactly.
-(define digits (text-chars "0123456789"))
 (define parse-int [s]
   (let [xs (text-chars s)
         sign (if (= (count xs) 0) "" (first xs))
@@ -95,8 +94,8 @@
         last-digit (if neg 8 7)
         r (reduce (fn [a c]
                     (if a.skip (assoc a :skip false)
-                      (let [d (locate digits [c])
-                            bad (if (< d 0) true
+                      (let [d (- (scalar-code c) 48)
+                            bad (if (if (< d 0) true (> d 9)) true
                                   (if (< a.n -922337203685477580) true
                                     (if (= a.n -922337203685477580) (> d last-digit) false)))]
                         (if bad (assoc a :ok false)

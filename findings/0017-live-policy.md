@@ -2,7 +2,7 @@
 
 Changing the desk’s `meal-limit` function from the configured 5,000 cents
 to 1,500 rejected ten previously approved meals. Forma rechecked six
-definitions, reused 49 and retained an earlier 72 linked forms. Editing
+definitions, reused 49 and retained an earlier 71 linked forms. Editing
 the imported policy declaration to the same value rebuilt all 14 modules.
 Both paths produced the same queue as a fresh load.
 
@@ -31,7 +31,8 @@ covered `ui-accept` and the desk’s `init-at`, `init`, `entry`, `ingest`,
 `total-widget` and `summary-view`, plus 27 imported definitions. APP-9
 originally counted 22 reused definitions and 106 retained forms.
 APP-10 moved the final display expression out of the policy module,
-making more imported definitions eligible for individual reuse.
+making more imported definitions eligible for individual reuse. APP-11
+removed one earlier definition from the text library.
 
 Each changed decision gained `line-limit`. IDs count accepted import
 records, excluding the header and eight invalid records.

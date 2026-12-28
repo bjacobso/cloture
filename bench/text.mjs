@@ -6,7 +6,7 @@ import {join} from "node:path";
 import {createSession} from "../wasm/session.mjs";
 
 const entry = "examples/text.lisp";
-const expected = `[${Array(34).fill("true").join(" ")}]`;
+const expected = `[${Array(38).fill("true").join(" ")}]`;
 const run = (cmd, args) => execFileSync(cmd, args, {encoding:"utf8"}).trimEnd();
 assert.equal(run("./forma", ["run",entry]), expected);
 const session = await createSession(readFileSync("build/forma-session-v1.wasm"));
@@ -21,4 +21,4 @@ try {
   run("scripts/build-native",[exe,entry]);
   assert.equal(run(exe,[]),expected);
 } finally { rmSync(dir,{recursive:true,force:true}); }
-console.log("34 text checks passed on native, Wasm and standalone");
+console.log("38 text checks passed on native, Wasm and standalone");

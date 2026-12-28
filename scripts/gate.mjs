@@ -77,6 +77,7 @@ if (full) {
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("expense libraries",node,"bench/expense-targets.mjs");
   stage("expense service",node,"examples/expenses/service.mjs");
+  stage("expense batch profile",node,"bench/expense-batch.mjs");
   stage("policy expansion", node, "bench/expense-policy.mjs");
   stage("standalone integer division", node, "bench/aot-quot.mjs");
   stage("text library", node, "bench/text.mjs");
