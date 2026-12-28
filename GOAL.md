@@ -179,7 +179,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
   - [x] TEST-2b. The full gate runs the compiled suites and `node bench/test-targets.mjs`, which caught a generated Effect fault at `arithmetic / sum`.
 - [x] **TEST-3. External references.** [Live functions and recorded tables](README.md#external-reference-checks) agreed on three targets. `node bench/test-references.mjs` verifies wrong answers and located registry, digest and JSON errors.
 - [x] **TEST-4. Properties.** [Seeded properties](README.md#seeded-properties). Six money and set laws passed at 1,000 draws each on three targets. Seed 73 reproduced the [minimum failing point](findings/tests-in-forma.md#property-search-and-shrinking).
-- [ ] **TEST-5. What it replaced. Finding.** Port every JavaScript suite that only builds cases and compares results. Repeat the EV-10 fault matrix against the ported suites. Report lines of harness before and after, faults caught before and after, gate time before and after, and what still needs JavaScript and why. **Accept:** `findings/tests-in-forma.md` with those four comparisons; no ported suite catches fewer planted faults than the one it replaced.
+- [x] **TEST-5. What it replaced. Finding.** [Comparison and limitations](findings/tests-in-forma.md#which-javascript-comparisons-moved). Three Wasm suites caught 11/20 faults, previously 10/20. No lost detections. JavaScript fell by 27 lines and total source grew by 24.
 
 ## Next mission · A real program
 
@@ -373,7 +373,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Tests in Forma | 34 checks, three reference cases and six laws at 1,000 draws agree on three targets. A generated Effect fault and a shrunk point violation were detected | Harness comparison |
+| Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

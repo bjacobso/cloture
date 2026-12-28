@@ -1,6 +1,4 @@
-import {readFileSync} from "node:fs";
-import assert from "node:assert/strict";
-import {createSession} from "../wasm/session.mjs";
+import {withSuite} from "./wasm-suite.mjs";
 import {random} from "./programs.mjs";
 
 // Draw raw binary64 patterns; using integer random values directly would
@@ -19,16 +17,11 @@ for(let e=-324;e<=308;e++){
     if(Number.isFinite(x)) samples.add(String(x));
   }
 }
-const session=await createSession(readFileSync("build/forma-session-v1.wasm"));
-try{
-  const path="/decimal.lisp";
-  session.project({format:"forma-source/v1",entry:path,preludes:[],files:[{path,
-    source:"(define check [xs] (map canonical-number? xs))"}]});
+await withSuite("decimal",[],check=>{
   const values=[...samples];
   for(let i=0;i<values.length;i+=64){
     const batch=values.slice(i,i+64);
-    const observed=session.call("check",[batch]);
-    batch.forEach((s,j)=>assert.equal(observed[j],Number.isFinite(Number(s))&&String(Number(s))===s,s));
+    check([batch.map(text=>({text,canonical:Number.isFinite(Number(text))&&String(Number(text))===text}))],batch.length);
   }
-}finally{session.dispose();}
+});
 console.log(`${samples.size} binary64 spellings matched ECMAScript in Wasm`);

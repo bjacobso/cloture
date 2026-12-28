@@ -41,6 +41,9 @@ stage("Forma test CLI",node,"bench/test-cli.mjs");
 stage("Forma reference checks",node,"bench/test-references.mjs");
 const properties=["money","sets","data"].map(name=>`examples/properties/${name}.lisp`);
 stage("Forma properties","./forma","test",...properties);
+stage("Text search and padding",node,"bench/text-search.mjs");
+stage("Binary64 decimal notation",node,"bench/decimal.mjs");
+stage("Expense import",node,"bench/expense-import.mjs");
 if (full) {
   stage("Three-target properties",node,"scripts/test.mjs",...properties);
   stage("Property shrinking",node,"bench/properties.mjs");
@@ -63,14 +66,12 @@ if (full) {
   stage("Effect TypeScript",node,"backends/effect/verify.mjs");
   stage("JSON agreement",node,"bench/json.mjs");
   stage("Unicode lowercasing",node,"bench/unicode.mjs");
-  stage("Binary64 decimal notation",node,"bench/decimal.mjs");
   stage("bounded DEFLATE",node,"bench/inflate.mjs");
   stage("IEEE checksum",node,"bench/crc32.mjs");
   stage("three-way program agreement",node,"bench/targets.mjs","--programs-only");
   stage("expense journeys", node, "examples/expenses/run.mjs", "--standalone");
   stage("expense libraries",node,"bench/expense-targets.mjs");
   stage("policy expansion", node, "bench/expense-policy.mjs");
-  stage("expense import", node, "bench/expense-import.mjs");
   stage("standalone integer division", node, "bench/aot-quot.mjs");
   stage("text library", node, "bench/text.mjs");
   stage("generated programs and core model", node, "bench/fuzz.mjs", "--model", "--seed", "1", "--count", "100");

@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-5 · Replacing JavaScript verdicts
+
+`node bench/faults.mjs --suites` ran 20 mutations and the clean control
+against three pairs of Wasm suites. Search went from 7 to 8 detections,
+decimal from 0 to 5, import from 10 to 11. No prior detection was lost.
+`node scripts/gate.mjs` passed in 28.00 seconds, previously 30.80 seconds
+without the three stages. Single samples cannot establish a speedup.
+[Source counts, host responsibilities and limitations](findings/tests-in-forma.md).
+
 ## 2026-12-28 · TEST-4 · Seeded properties
 
 `node scripts/test.mjs examples/properties/money.lisp examples/properties/sets.lisp`

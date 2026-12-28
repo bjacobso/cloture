@@ -1,0 +1,7 @@
+(import "../../preludes/test.lisp" [suite cases expect])
+(export checks)
+(type Sample {:text String :canonical Bool})
+(type Check {:site String :passed Bool :expected String :actual String :reference String})
+(signature spelling (-> Sample Check))
+(define spelling [row] (expect (canonical-number? row.text) => row.canonical))
+(define checks [rows] (suite "binary64" (cases "canonical spelling" rows spelling)))

@@ -1,5 +1,12 @@
 # Tests written in Forma
 
+Three ported suites caught **11 of 20 faults**, previously 10, and
+lost no detections. JavaScript shrank from 104 lines to 77; including
+51 new Forma lines, the total grew. I expected type-checked comparisons
+to reduce duplication without losing sensitivity to the [EV-10
+mutations](0012-generators.md). The gain came from exercising the test
+library itself. It says little about coverage of the domain algorithms.
+
 ## Capturing an expectation's location
 
 L5 could already highlight an argument with `syntax-error`, but doing so
@@ -88,6 +95,87 @@ Seeds 73 and 91 fail at different first indices and both shrink to index
 5, `(3, -3)`. The earlier x values are 0, 1, -1, 2 and -2. The smallest
 failing absolute x is 3. The script parses the reported seed, replays
 the case and checks the same witness on all three targets.
+
+## Which JavaScript comparisons moved?
+
+The comparison baseline is `c5823c1`. I counted physical lines with
+`wc -l`, including comments and blanks. The three Wasm drivers formerly
+constructed a Forma program inline and compared returned data themselves.
+They now supply independent inputs to `checks` functions in
+[bench/suites](../bench/suites/). The common Wasm adapter checks that
+the expected number of verdicts came back and fails on any false verdict.
+
+| Suite | JavaScript before | JavaScript after | Forma after |
+| --- | ---: | ---: | ---: |
+| Text search and padding | 25 | 14 | 11 |
+| Binary64 spellings | 34 | 27 | 7 |
+| Expense import | 45 | 18 | 33 |
+| Shared Wasm adapter | 0 | 18 | 0 |
+| Total | 104 | 77 | 51 |
+
+That saves 27 JavaScript lines. Counting the Forma case files too,
+the total grew by 24 lines. This comparison excludes the reusable
+testing library, runners and their own tests, which already existed
+in the baseline. The migration put the checks under Forma's type checker.
+It did not reduce total source size.
+
+For a narrower timing comparison, I ran the old and new scripts against
+one clean Wasm build three times, alternating which ran first. Median
+seconds including Node startup were 0.425 → 0.539 for search, 0.251 →
+1.972 for decimal and 0.698 → 0.703 for import. Decimal now returns
+9,679 full result records instead of booleans. These samples were
+collected during the mutation audit and include machine contention.
+
+The standard gate took 30.80 seconds before and 28.00 seconds after
+(`time node scripts/gate.mjs`, one wall-clock sample per version).
+The latter includes all three checks: decimal and import moved from
+`--full`, and search was previously separate. Cache state and machine
+load varied; the lower total does not establish a speedup.
+
+**Host responsibilities.** JavaScript supplies the independent ECMAScript
+binary64 spellings, scalar offsets and splits, reads the expense sample,
+and runs the native CLI to get the second implementation's import result.
+These parameterized suites use the Wasm session ABI. The Effect emitter
+rejects `str` on vector and record operands in the search and import
+checks, so their results here cover Wasm only. The separate closed suites
+remain in the three-target gate.
+
+Other harnesses exercise interfaces outside pure Forma: the lending
+host independently enumerates and replays a witness through the session
+API; text checks compare Wasm, CLI and a standalone executable; Unicode
+regenerates tables and exercises library exports; JSON checks host
+codecs; CRC and DEFLATE test resource exhaustion. Compiler diagnostics,
+module linking, generated programs, mutations, revision invalidation,
+service dispatch, memory measurements and browser events also require
+their hosts. The original EV-10 generator columns test language
+implementations, including rejected source and sequences of edits.
+
+**Fault protocol.** `node bench/faults.mjs --suites` retrieves the old
+drivers from `c5823c1` and runs each old/new pair against the same private
+Wasm session build. The native expense reference stays clean. The audit
+uses the 20 [EV-10 edits](0012-generators.md), with moved line numbers
+updated. A failing clean control, build error, timeout, unexpected process
+error or lost detection aborts the audit. A comparison failure or Forma
+rejection counts as a detection. These columns measure different programs
+from the original seven generator columns.
+
+| Suite | Before | After | Fault IDs caught before | Additional IDs |
+| --- | ---: | ---: | --- | --- |
+| Search | 7 | 8 | 3, 7, 8, 10, 11, 12, 13 | 5 |
+| Decimal | 0 | 5 | None | 3, 5, 7, 10, 13 |
+| Import | 10 | 11 | 1, 3, 6, 7, 8, 10, 11, 12, 13, 14 | 5 |
+
+All six clean controls passed. Fault 5 breaks `suite` splicing.
+Fault 13 reverses the condition that validates the `=>` separator.
+None of the selected mutations directly changes decimal recognition.
+The five revision faults survive because these suites never edit code.
+
+```sh
+node bench/faults.mjs --suites
+wc -l bench/{decimal,text-search,expense-import,wasm-suite}.mjs bench/suites/*.lisp
+git show c5823c1:bench/decimal.mjs | wc -l  # repeat for text-search and expense-import
+time node scripts/gate.mjs
+```
 
 ```sh
 node scripts/gate.mjs
