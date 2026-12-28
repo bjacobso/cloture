@@ -35,34 +35,101 @@ priv fn demo_http() -> str fails { Problem } {
     text
 }
 
-// One connection, sequential calls. The host chooses grants and keeps all
-// diagnostics and service journals off the JSON-RPC output stream.
-priv fn serve_mcp() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let startup = Budget {}
-    let loaded = try forma.app.load(mut startup)
-    let .Ok(app) = loaded else { std.sys.Stdio.eprintln("MCP startup failed"); return 1 }
-    let session = McpSession {}
-    let grants: Vec<str> = ["Users.find", "Users.save"]
+priv struct Lines { chunk: std.bytes.Bytes, pos: u64 = 0 }
+
+priv fn next_message(mut input: Lines) -> Option<str> needs { std.sys.Stdio } fails { Problem } {
     let line = std.bytes.Bytes.new()
     while true {
-        let chunk = std.bytes.Bytes.new()
-        if std.sys.Stdio.read_in(mut chunk)? == 0 { break }
-        for c in chunk.view_of() {
-            if c != '\n' {
-                if line.len() >= 1048576 { std.sys.Stdio.eprintln("MCP message exceeds 1 MiB"); return 1 }
-                line.push_byte(c)
-                continue
+        if input.pos == input.chunk.len() {
+            input.chunk.clear()
+            input.pos = 0
+            let .Ok(count) = try std.sys.Stdio.read_in(mut input.chunk) else { fail Problem { message: "MCP read failed" } }
+            if count == 0 {
+                if !line.is_empty() { fail Problem { message: "unterminated MCP message" } }
+                return .None
             }
-            let decoded = try line.to_str()
-            line.clear()
-            let .Ok(text) = decoded else { std.sys.Stdio.eprintln("invalid UTF-8"); return 1 }
-            let limits = Budget {}
-            let result = try forma.app.mcp_json(app, mut session, text, grants, .Handle(users), mut limits, Atomic.new<bool>(false))
-            if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
-            if result is .Ok(packet) && !packet.json.is_empty() { std.sys.Stdio.write_out("${packet.json}\n")? }
+        }
+        let c = input.chunk.view_of()[input.pos]
+        input.pos += 1
+        if c == '\n' { break }
+        if line.len() >= 1048576 { fail Problem { message: "MCP message exceeds 1 MiB" } }
+        line.push_byte(c)
+    }
+    let .Ok(text) = try line.to_str() else { fail Problem { message: "invalid UTF-8" } }
+    .Some(text)
+}
+
+priv fn tool_worker(session: McpSession, text: str, grants: Vec<str>, cancel: Atomic<bool>, active: McpId) -> bool
+    needs { std.sys.Stdio } {
+    let startup = Budget {}
+    let .Ok(app) = try forma.app.load(mut startup) else { return false }
+    let local = session
+    let limits = Budget {}
+    let result = try forma.app.mcp_json(app, mut local, text, grants, .Handle(users), mut limits, cancel)
+    if cancel.load(std.sync.Ordering.Acquire) { return true }
+    let json = match result {
+        .Ok(packet) => packet.json.clone(),
+        .Err(_) => {
+            let id = match active { .Number(n) => "$n", .Text(s) => std.json.encode(s) }
+            "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32603,\"message\":\"Internal error\"}}"
         }
     }
-    if !line.is_empty() { std.sys.Stdio.eprintln("unterminated MCP message"); return 1 }
+    let written = try std.sys.Stdio.write_out("$json\n")
+    written.is_ok()
+}
+
+priv fn read_notices(mut input: Lines, active: McpId, cancel: Atomic<bool>) -> Option<str>
+    needs { std.sys.Stdio } fails { Problem } {
+    while true {
+        let message = next_message(mut input)?
+        let .Some(text) = message else { return .None }
+        let limits = Budget {}
+        if cancel_mcp(text, active, cancel, mut limits)? { continue }
+        if (try mcp_notice(text)) is .Ok(true) { continue }
+        return message
+    }
+    .None
+}
+
+priv fn active_tool(mut input: Lines, active: McpId, session: McpSession, text: str, grants: Vec<str>) -> Option<str>
+    needs { std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    let cancel = Atomic.new<bool>(false)
+    let next = scope {
+        let task = fork { tool_worker(session, text, grants, cancel, active) }
+        let message = try read_notices(mut input, active, cancel)
+        if message.is_err() { cancel.store(true, std.sync.Ordering.Release) }
+        let ok = std.tasks.Task.join_ok(move task)
+        if !ok { fail Problem { message: "MCP tool failed" } }
+        message
+    }
+    match next { .Ok(value) => value, .Err(e) => fail e }
+}
+
+// One active tool. The reader owns the lifecycle and buffers at most one
+// subsequent ordinary request. The worker may write before the next read.
+priv fn serve_mcp() -> u8 needs { std.sys.Stdio, std.tasks.Tasks } fails { Problem } {
+    if std.tasks.Tasks.width() < 2 { fail Problem { message: "MCP requires two task workers" } }
+    let startup = Budget {}
+    let app = forma.app.load(mut startup)?
+    let session = McpSession {}
+    let grants: Vec<str> = ["Users.find", "Users.save"]
+    let input = Lines { chunk: std.bytes.Bytes.new() }
+    let pending = next_message(mut input)?
+    while pending.is_some() {
+        let text = pending ?? ""
+        let id = try mcp_tool_id(text)
+        if id is .Ok(.Some(active)) {
+            pending = active_tool(mut input, active, session, text, grants)?
+        } else {
+            let limits = Budget {}
+            let packet = forma.app.mcp_json(app, mut session, text, grants, .Handle(users), mut limits, Atomic.new<bool>(false))?
+            if !packet.json.is_empty() {
+                let sent = try std.sys.Stdio.write_out("${packet.json}\n")
+                if sent.is_err() { fail Problem { message: "MCP write failed" } }
+            }
+            pending = next_message(mut input)?
+        }
+    }
     0
 }
 
@@ -97,7 +164,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Pol
     if std.os.args().contains("--http-request") {
         return forma.app.http_worker(.Handle(users), Budget {})?
     }
-    if std.os.args().contains("--mcp") { return serve_mcp()? }
+    if std.os.args().contains("--mcp") {
+        provide { std.tasks.PoolTasks } {
+            let result = try serve_mcp()
+            if result is .Ok(code) { return code }
+            if result is .Err(e) { std.sys.Stdio.eprintln(e.message) }
+            return 1
+        }
+    }
     let result = try demo_http()
     if result is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
     if result is .Ok(text) { std.sys.Stdio.write_out(text)? }

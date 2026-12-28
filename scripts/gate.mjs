@@ -65,6 +65,7 @@ if (full) {
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
   stage("worker allocation profile","python3","bench/allocations.py");
+  stage("concurrent MCP cancellation","python3","bench/mcp-cancel.py");
   stage("suspended local bindings",node,"bench/debug.mjs");
   stage("host data profile",node,"conformance/host-data.mjs");
   stage("revision profile",node,"conformance/revisions.mjs");

@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-2b · Concurrent MCP cancellation
+
+`python3 bench/mcp-cancel.py` ran a cooperative provider while the
+stdio reader processed notifications. Numeric and text IDs stayed
+distinct, malformed reasons were ignored, and both calls retried on
+the same connection. `node bench/http.mjs` passed 126 comparisons and
+the stdio suite. One tool runs at a time; the next ordinary request
+ends the cancellation window.
+
 ## 2026-12-28 · HOST-2a · Native cancellation
 
 `python3 bench/native.py` passed 13 tests including cancellation of

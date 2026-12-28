@@ -48,6 +48,29 @@ priv fn mcp_id(doc: std.json.Cursor) -> str fails { std.json.Bad } {
     std.json.encode(id.as_str()?)
 }
 
+// Only tool calls may run on a copy of the initialized session. Leave
+// lifecycle messages and invalid requests to the normal dispatcher.
+pub fn mcp_tool_id(text: str) -> Option<McpId> fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let scan = std.json.Cursor.new(bytes)
+    scan.skip_value()?
+    if !scan.at_end() { return .None }
+    let doc = std.json.Cursor.new(bytes)
+    if mcp_string(doc, "method")? != "tools/call" { return .None }
+    let id = doc.field("id")?
+    if (try id.as_i64()) is .Ok(n) { return .Some(.Number(n)) }
+    .Some(.Text(id.as_str()?))
+}
+
+priv fn mcp_notice(text: str) -> bool fails { std.json.Bad } {
+    let bytes = std.bytes.of_str(text)
+    let scan = std.json.Cursor.new(bytes)
+    scan.skip_value()?
+    if !scan.at_end() { return false }
+    let doc = std.json.Cursor.new(bytes)
+    mcp_string(doc, "method")? == "notifications/cancelled" && !doc.get_field("id")?.is_some()
+}
+
 // An asynchronous transport can receive cancellation while the application
 // owns the session. Only the active call's flag is shared with that reader.
 priv fn cancellation_matches(text: str, active: McpId) -> bool fails { std.json.Bad } {

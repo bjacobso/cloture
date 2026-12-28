@@ -320,7 +320,18 @@ The last response has `isError: true` and `structuredContent` equal to `{"failur
 
 For in-memory use, keep one `forma.McpSession {}` per connection. Call `forma.app.mcp_json(app, mut session, text, grants, mode, mut limits, cancel)` for each message. An empty `packet.json` means no response. The adapter accepts up to 1 MiB per input message. Budget exhaustion, cancellation and invalid provider replies propagate as host diagnostics.
 
-The [stdio example](examples/http-host.blood.in) processes one line at a time and exits on host errors. For in-flight cancellation, a concurrent host reader can pass `notifications/cancelled` to `forma.cancel_mcp(text, active, cancel, mut limits)` with the active tool request's `McpId.Number` or `McpId.Text` and shared atomic flag. Only a matching ID sets the flag. Use a fresh flag for the next call. `node bench/http.mjs` checks all three adapters against direct interpreter calls and exercises the stdio example.
+The [stdio example](examples/http-host.blood.in) runs one active tool
+with a concurrent reader and requires at least two task workers. Each
+tool gets a fresh compiled app and cancellation flag. The reader owns
+the initialization state. While a tool runs it passes cancellation
+notifications to `forma.cancel_mcp`. Only the matching ID and kind
+(`McpId.Number` or `McpId.Text`) signal the worker. A cancelled tool
+suppresses its pending reply; a reply already sent cannot be recalled.
+Providers must cooperate. Send cancellation before the next ordinary
+request: the reader buffers that request and joins the tool before
+reading further. This transport does not multiplex simultaneous calls.
+`python3 bench/mcp-cancel.py` exercises an active provider and retry.
+`node bench/http.mjs` compares all three adapters with direct calls.
 
 ## Typed SQLite queries
 
