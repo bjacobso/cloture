@@ -331,6 +331,7 @@ export function generate(doc:Document,library:boolean|"suite"=false):string{
       if(step.kind==="Define") definitions.set(children(n)[1].id,n);
       else if(step.kind==="Expression"&&n.tag==="Lookup"&&n.binding!==undefined&&definitions.has(n.binding)) continue;
       else if(step.kind==="TypeDecl") declare(n);
+      else if(step.kind==="Service"&&!suite) service(n);
       else if(step.kind!=="Signature") reject(n,`${step.kind} in pure library`);
     }
     for(const [id,def] of definitions){

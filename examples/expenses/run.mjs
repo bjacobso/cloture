@@ -58,7 +58,7 @@ try {
   project.files[0].source = '(import "engine.lisp" [evaluate configuration])\n'+project.files[0].source+
     "\n(define evaluate-line [line org totals] (evaluate (get (configuration) :categories) org line totals 100))";
   session.project(project);
-  const {org} = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/policy.lisp"],{encoding:"utf8"})).value;
+  const {org} = JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/show-policy.lisp"],{encoding:"utf8"})).value;
   const meal = cases[0].input.lines[0], prior = [{key:"travel",value:123}];
   const evaluate = line=>session.call("evaluate-line",[line,org,prior]);
   assert.deepEqual(evaluate(meal).totals,[...prior,{key:"meal",value:1450}]);

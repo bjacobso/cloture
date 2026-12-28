@@ -5,7 +5,8 @@ import {createSession} from "../wasm/session.mjs";
 
 const entry = "examples/expenses/policy.lisp";
 const read = path => readFileSync(path,"utf8");
-const run = op => execFileSync("./forma",[op,entry],{encoding:"utf8"}).trim();
+const display = "examples/expenses/show-policy.lisp";
+const run = op => execFileSync("./forma",[op,display],{encoding:"utf8"}).trim();
 const source = read(entry);
 assert.deepEqual(JSON.parse(run("emit-json")), {format:"forma-data/v1", value:{
   org:{roles:["staff","manager","director"], people:[
@@ -19,8 +20,8 @@ const session = await createSession(readFileSync("build/forma-session-v1.wasm"))
 const dir = mkdtempSync("build/policy-");
 const path = `${dir}/policy.lisp`;
 try {
-  const bundle = {format:"forma-source/v1",entry:`/${entry}`,preludes:[],
-    files:[entry,"preludes/org.lisp","preludes/expenses.lisp"].map(path=>({path:`/${path}`,source:read(path)}))};
+  const bundle = {format:"forma-source/v1",entry:`/${display}`,preludes:[],
+    files:[entry,display,"preludes/org.lisp","preludes/expenses.lisp"].map(path=>({path:`/${path}`,source:read(path)}))};
   assert.equal(session.project(bundle),run("run"));
   for (const [old,edit,message,ancestry] of [
     ["5000 ","false ","expected Int, got Bool",["expense-policy","category"]],

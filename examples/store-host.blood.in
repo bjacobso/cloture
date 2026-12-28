@@ -1,0 +1,41 @@
+namespace forma
+
+// A single write-only service. Stage its argument in the invocation journal;
+// append only after the adapter has successfully encoded the response.
+priv fn stage_write(operation: str, args: Vec<Data>) -> Data { .Unit }
+priv fn provider() -> HostMode { .Record(stage_write) }
+
+priv fn append_record(path: str, data: Data) -> bool needs { std.sys.Fs } fails { std.sys.IoError, Problem } {
+    let writer = Writer {}
+    let budget = Budget {}
+    wire_json(mut writer, mut budget, from_data(data)?, Map.new())?
+    writer.text.push("\n")
+    let fd = std.sys.Fs.open(path, .Append)?
+    defer { let _ = try std.sys.Fs.close(move fd) }
+    std.sys.Fs.write_all(fd, std.bytes.of_str(writer.text))?
+    true
+}
+
+priv layer FileStore(path: str): HttpCommit needs { std.sys.Fs } {
+    fn commit(events: Vec<Event>) -> bool {
+        if events.is_empty() { return true }
+        if events.len() != 1 || events[0].operation != "Store.save" || events[0].arguments.len() != 1 { return false }
+        let result: Option<bool> = try append_record(path, events[0].arguments[0])
+        result ?? false
+    }
+}
+
+priv fn authorize(method: str, target: str, auth: str, expected: str) -> Option<Vec<str>> {
+    if std.crypto.ct_eq(std.bytes.of_str(auth), std.bytes.of_str(expected)) { return .Some(["Store.save"]) }
+    .None
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let .Some(token) = std.sys.Env.var("FORMA_HTTP_TOKEN") else { return 2 }
+    let .Some(path) = std.sys.Env.var("FORMA_STORE") else { return 2 }
+    if token.len() < 16 || token.len() > 256 || path.is_empty() { return 2 }
+    let config = SocketConfig { policy_data: "Bearer $token" }
+    provide { std.tasks.PoolTasks, FileStore(path) } {
+        return serve_http_committed(config, authorize, provider, Budget {})?
+    }
+}

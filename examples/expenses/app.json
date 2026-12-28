@@ -1,0 +1,10 @@
+{
+  "format": "forma-app/v1",
+  "preludes": [],
+  "program": "service.lisp",
+  "entries": [
+    {"name":"submit","grants":["Store.save"]},
+    {"name":"ingest","grants":[]}
+  ],
+  "descriptor": {"source":"api.lisp","binding":"API"}
+}

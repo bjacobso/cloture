@@ -227,9 +227,17 @@ priv fn socket_dispatch(fd: std.os.Fd, app: forma.app.App, call: AuthorizedReque
     reply
 }
 
+pub service HttpCommit {
+    fn commit(events: Vec<Event>) -> bool;
+}
+
+priv layer IgnoreHttpJournal: HttpCommit {
+    fn commit(events: Vec<Event>) -> bool { true }
+}
+
 priv fn socket_handle(fd: std.os.Fd, app: forma.app.App, config: SocketConfig, provider: fn() -> HostMode, limits: Budget,
                       authorize: fn(str,str,str,str) -> Option<Vec<str>>)
-    needs { std.sys.Poll, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { std.sys.IoError } {
+    needs { std.sys.Poll, std.sys.Net, std.sys.Clock, std.tasks.Tasks, HttpCommit } fails { std.sys.IoError } {
     let deadline = std.sys.Clock.now() + config.timeout_ms * 1000000
     std.sys.Net.set_nonblocking(fd, true)?
     let poll = std.sys.Poll.open()?
@@ -242,7 +250,7 @@ priv fn socket_handle(fd: std.os.Fd, app: forma.app.App, config: SocketConfig, p
     if parsed is .Ok(call) {
         let response = try socket_dispatch(fd, app, call, provider, limits, deadline)
         if response is .Err(e) { status = e.status }
-        if response is .Ok(reply) && reply.body.len() <= config.max_response {
+        if response is .Ok(reply) && reply.body.len() <= config.max_response && HttpCommit.commit(reply.events) {
             status = reply.status
             body = reply.body.clone()
         }
@@ -262,6 +270,12 @@ priv fn socket_handle(fd: std.os.Fd, app: forma.app.App, config: SocketConfig, p
 
 pub fn serve_http(config: SocketConfig, authorize: fn(str,str,str,str) -> Option<Vec<str>>, provider: fn() -> HostMode,
                   limits: Budget) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Poll, std.sys.Clock, std.tasks.Tasks }
+    fails { std.sys.IoError } {
+    provide { IgnoreHttpJournal } { return serve_http_committed(config, authorize, provider, limits)? }
+}
+
+pub fn serve_http_committed(config: SocketConfig, authorize: fn(str,str,str,str) -> Option<Vec<str>>, provider: fn() -> HostMode,
+                  limits: Budget) -> u8 needs { std.sys.Net, std.sys.Stdio, std.sys.Poll, std.sys.Clock, std.tasks.Tasks, HttpCommit }
     fails { std.sys.IoError } {
     if std.tasks.Tasks.width() < 2 || config.timeout_ms == 0 || config.timeout_ms > 300000 || config.backlog < 1 || config.backlog > 1024 ||
         config.max_body == 0 || config.max_body > 1048576 || config.max_response == 0 || config.max_response > 1048576 {

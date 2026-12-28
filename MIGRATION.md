@@ -2,6 +2,22 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · APP-10 · Operation descriptors and HTTP storage
+
+`node examples/expenses/service.mjs` compared the Wasm interpreter,
+an Effect service generated from the same source and a standalone
+loopback HTTP server. The sample produced 32 records and eight errors.
+Three submissions produced approval, review and rejection. Replay ran
+without storage, a mismatched request failed, denied grants wrote
+nothing and an unwritable destination returned 500. RPC and MCP are
+descriptors; this server exposes HTTP only. The append-only file has
+no transaction recovery. [Instructions](examples/expenses/README.md#submit-and-import-over-http).
+
+Moving the policy's display expression into `show-policy.lisp` allowed
+declaration-only application linking. This changed the APP-9 reuse
+counts to 49 retained definitions and 72 earlier forms; the six
+rechecked definitions and ten changed decisions stayed the same.
+
 ## 2026-12-28 · LIVE-12 · Finite comparisons
 
 `node bench/lending.mjs` retained the exact 3/42 report and replayed

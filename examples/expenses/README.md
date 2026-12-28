@@ -60,6 +60,36 @@ adds to spending. A rejection retains all applicable receipt and limit
 reasons. A missing or cyclic reporting chain returns `no-approver`.
 Each journey submits one normalized line or exercises the batch boundary.
 
+## Submit and import over HTTP
+
+Build the CLI and Wasm session, install the Effect dependencies as below,
+then run `node examples/expenses/service.mjs`. To keep a server binary,
+choose an unused output path. From the repository root:
+
+```sh
+scripts/build-app build/desk-http examples/store-host.blood.in --manifest examples/expenses/app.json
+export FORMA_HTTP_TOKEN="$(openssl rand -hex 32)"
+export FORMA_STORE="$PWD/build/submissions.jsonl"
+build/desk-http
+```
+
+Use the printed loopback origin and `Authorization: Bearer <token>`.
+Both routes accept `application/json`. `POST /expenses/import` takes a
+JSON string containing the complete delimited file and returns records
+and errors without writing. `POST /expenses` takes one request, for example:
+
+```json
+{"line":{"person":"ana","category":"meal","day":20000,"cents":1800,"receipt":"no"},"totals":[],"today":20000}
+```
+
+The [descriptor](api.lisp) also declares `expenses.submit` and
+`expenses.import` for RPC and `submit_expense` and `import_expenses` for
+MCP. The executable serves HTTP only. The host grants `Store.save`
+after authentication and appends one JSON request per submission,
+including rejected claims. Choose a private file in a trusted directory.
+This loopback demo has no TLS, deduplication or crash recovery. Retry
+after a lost reply can duplicate a write.
+
 ## Compiled libraries
 
 After the ordinary gate, run `npm ci --prefix backends/effect --ignore-scripts`
@@ -109,7 +139,7 @@ seeded amounts.
 ## Sample policy
 
 `policy.lisp` declares the organization and categories together.
-`./forma emit-json examples/expenses/policy.lisp` exports both as
+`./forma emit-json examples/expenses/show-policy.lisp` exports both as
 `forma-data/v1`. Use literal names so the outer macro can compare
 category names and resolve roles during expansion. `auto` is reserved
 for automatic approval. Manager IDs are resolved when deciding a claim.

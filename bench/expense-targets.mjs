@@ -47,7 +47,7 @@ tsc("consumer.ts");
 const consumer=await import(pathToFileURL(`${pkg}/consumer.js`));
 const engine=await import(pathToFileURL(`${pkg}/index.js`));
 const typed=v=>JSON.parse(JSON.stringify(v),(_,x)=>typeof x==="number"?BigInt(x):x);
-assert.deepEqual(engine.configuration(),typed(data("policy")));
+assert.deepEqual(engine.configuration(),typed(data("show-policy")));
 assert.deepEqual(consumer.checkJourneys(typed(cases)),typed(reference));
 assert.deepEqual(consumer.checkJourneys(typed(changed)),typed(failure));
 for(const [i,c] of cases.entries())

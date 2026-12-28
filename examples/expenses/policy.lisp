@@ -11,4 +11,3 @@
     ; Category, line limit, receipt threshold, monthly cap, approval.
     [(category "meal" 5000 2000 10000 "auto")
      (category "travel" 50000 2000 100000 "director")]))
-policy
