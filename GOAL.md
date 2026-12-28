@@ -156,7 +156,7 @@ Starting point: `b7f7cc0`. Ten items in order. Item IDs are stable and match the
 **TEST-1 steps**, each verified separately:
 
 - [x] TEST-1a. [Capture the authored invocation](findings/tests-in-forma.md) as data during macro expansion.
-- [ ] TEST-1b. Build the pure testing library, port journeys and check located negative controls.
+- [x] TEST-1b. [Pure testing library](preludes/test.lisp) and journey adapter. `node bench/test-prelude.mjs` checks wrong values, offsets, authored diagnostics and empty groups.
 - [ ] TEST-1c. Run expense, money and calendar comparisons from Forma suites.
 
 **Sketch, not a commitment.**
@@ -371,7 +371,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
-| Tests in Forma | `~(syntax-site)` captures the invocation path, line and byte column. 260 fixtures passed on all three interpreters. | Testing library and runner |
+| Tests in Forma | `~(syntax-site)` captures the invocation path, line and byte column. Five smoke checks and seven negative controls passed. | Domain suites and runner |
 | Expense desk | 20 journeys passed on native, Wasm, standalone, generated Blood and Node; 10,000 seeded decisions matched across four modes (15 ms plain Blood); 10 ranked reasons, 73,414 dates, 10,000 amounts, four policy diagnostics and 32 imported records with eight errors | Workspaces and review |
 | Reproducibility | Three README findings rerun from a fresh clone, including 125 uncached Blood tests | Verify on additional platforms |
 | Core size | [CORE.md](CORE.md): 21 successful expression variants and 25 primitive names; [MIN-1](findings/0003-vector-library.md) retained three for D1 equality. [Executable model](CORE.md#executable-model): 10,000 generated programs agreed | Prove the pure fragment's properties and measure further library alternatives |

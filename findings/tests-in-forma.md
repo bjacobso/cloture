@@ -16,7 +16,27 @@ different paths can therefore change the path prefix. The portable L5
 fixtures compare sites within a source; the Blood regression checks an
 exact path, line and column across two submissions.
 
+## Pure suites
+
+[The smoke suite](../examples/tests/smoke.lisp) demonstrates the five
+forms. `suite` concatenates groups in declaration order. `test` groups
+one or more checks. `cases` maps a checked function over a vector of
+rows; named fields replace positional table columns. `expect` binds its
+two operands once, compares them with Forma equality and retains their
+displays. It checks the `=>` separator at expansion time. `expect-error`
+compares a nonempty `error` string and `next` offset returned by a parser.
+It does not intercept evaluator faults. Empty suites, tests and tables
+return a failed result at the enclosing invocation.
+
+The result is a vector of `{suite, name, site, passed, expected, actual}`
+records. The journey adapter reuses typed comparison and failure counting
+while preserving its existing report format, including raw values.
+
 ```sh
 node scripts/gate.mjs
 node bench/independent.mjs
+./forma emit-json examples/tests/smoke.lisp
+node bench/test-prelude.mjs
+node examples/expenses/run.mjs
+./forma run examples/lending.lisp
 ```

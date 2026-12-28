@@ -1,4 +1,5 @@
 ; A journey runs the same pure function as the application.
+(import "test.lisp" [compare-values failure-count])
 (export journey run-journeys)
 
 (define journey [title input expected]
@@ -6,9 +7,6 @@
 
 (define run-journeys [decide cases]
   (let [results (map (fn [test]
-                       (let [actual (decide test.input)]
-                         {:name test.name :passed (= actual test.expected)
-                          :expected test.expected :actual actual}))
+                       (compare-values test.name (decide test.input) test.expected))
                      cases)]
-    {:results results
-     :failed (count (filter (fn [result] (not result.passed)) results))}))
+    {:results results :failed (failure-count results)}))

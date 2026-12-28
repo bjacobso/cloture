@@ -51,7 +51,7 @@ const session = await createSession(readFileSync("build/forma-session-v1.wasm"))
 const dir = mkdtempSync("build/journeys-");
 try {
   const files = ["run","engine","decide","policy","journeys","import"].map(n=>`examples/expenses/${n}.lisp`)
-    .concat(["org","expenses","dict","set","journeys","money","text","days","delimited"].map(n=>`preludes/${n}.lisp`));
+    .concat(["org","expenses","dict","set","journeys","test","money","text","days","delimited"].map(n=>`preludes/${n}.lisp`));
   const project = {format:"forma-source/v1",entry:`/${entry}`,preludes:[],
     files:files.map(path=>({path:`/${path}`,source:readFileSync(path,"utf8")}))};
   assert.equal(session.project(project)+"\n",reference);

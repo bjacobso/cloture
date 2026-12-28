@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-1b · Pure testing prelude
+
+`node bench/test-prelude.mjs` verified five successful expectations,
+the authored positions of a wrong value and wrong error offset, two
+check failures and three empty groups. `node examples/expenses/run.mjs`
+preserved the 4,208-byte report and caught the planted failure.
+`./forma emit-json examples/lending.lisp` still reports three passes.
+`expect-error` checks located errors returned as data. The test forms
+are implemented entirely in [Forma](preludes/test.lisp).
+
 ## 2026-12-28 · TEST-1a · Authored locations in templates
 
 `~(syntax-site)` inserts the caller's location during template expansion.
