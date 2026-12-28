@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-10 · Core size
+
+Reran all nine [replacement experiments](findings/core-size.md) and
+`node bench/core-inventory.mjs`. The inventory remains 21 expression
+variants and 33 primitives. The revised thesis distinguishes reusable
+domain logic from the observations that blocked transparent replacement.
+
 ## 2026-12-28 · MIN-9 · Group OpenAPI errors in Forma
 
 `node bench/response-groups.mjs` checked interleaved errors, ordered
