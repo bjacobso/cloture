@@ -61,18 +61,14 @@ try {
       const body = media(operation.requestBody);
       body.schema = JSON.parse(body.schema);
     }
-    for (const {status,description,content} of [op.success,...op.errors]) {
-      const item = {description,content};
-      const payload = media(item);
-      if (status === 200) payload.schema = JSON.parse(payload.schema);
-      else payload.schema.properties.payload = JSON.parse(payload.schema.properties.payload);
-      const previous = responses[status];
-      if (!previous) responses[status] = item;
-      else {
-        previous.description += ` or ${description}`;
-        const prior = media(previous);
-        prior.schema = {oneOf:[...(prior.schema.oneOf ?? [prior.schema]),payload.schema]};
-      }
+    const {status,description,content} = op.success;
+    responses[status] = {description,content};
+    const result = media(op.success);
+    result.schema = JSON.parse(result.schema);
+    for (const {status,description,schemas} of op.errors) {
+      for (const {properties} of schemas) properties.payload = JSON.parse(properties.payload);
+      const schema = schemas.length === 1 ? schemas[0] : {oneOf:schemas};
+      responses[status] = {description,content:{"application/json":{schema}}};
     }
   }
 } finally { session.dispose(); }

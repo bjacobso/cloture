@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-9 · Group OpenAPI errors in Forma
+
+`node bench/response-groups.mjs` checked interleaved errors, ordered
+alternatives and an empty session. `node bench/openapi.mjs --projection-only`
+checked both manifest formats and the generated `oneOf`. The descriptor
+example's two output files matched the pre-change bytes. The internal
+`generate-route` result now groups errors by status; deploy the generator
+and [library](preludes/openapi.lisp) together.
+
 ## 2026-12-28 · MIN-8 · Implicit resumption
 
 `node bench/handlers.mjs` verified outward forwarding, two charged

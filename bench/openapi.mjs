@@ -41,6 +41,7 @@ try {
   writeFileSync(file,JSON.stringify(spec));
   generate(file,"shared");
   const shared=JSON.parse(read("shared","openapi.json")).paths["/users/{id}"].post;
+  assert.equal(shared.responses[404].description,"Missing or Rejected");
   assert.deepEqual(schema(shared.responses[404]).oneOf.map(x=>x.properties.error.const),["Missing","Rejected"]);
   const conflict=structuredClone(spec);
   conflict.http[0].path="/users/:user";
@@ -62,6 +63,10 @@ try {
   reject(/missing grant Users.find/);
   console.log("OpenAPI: identical Lisp and JSON generation, checked schemas, shared statuses and rejection passed");
 
+  if (!process.argv.includes("--projection-only")) await verifyClient();
+} finally { rmSync(root,{recursive:true,force:true}); }
+
+async function verifyClient() {
   const binary=join(root,"host");
   execFileSync("scripts/build-app",[binary,"bench/http.blood.in","--manifest",manifest],{env});
   const {createClient}=await import(pathToFileURL(join(root,"lisp","client.mjs")));
@@ -89,4 +94,4 @@ try {
   assert.throws(()=>client.lookup(),/expected 1 arguments/);
   assert.throws(()=>client.adjust(1,true,{amounts:[2**53],note:""}),/safe JSON integer/);
   console.log("Generated client: seven compiled requests, recovery, grant denial, Unicode and invalid inputs passed");
-} finally { rmSync(root,{recursive:true,force:true}); }
+}

@@ -327,6 +327,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-28 (MIN-6, derived explicitly) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-7, experimental elaboration) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-8, retained) | 14,707 | 1,594 | 21 | 33 |
+| 2026-12-28 (MIN-9, OpenAPI grouping) | 14,707 | 1,607 | 21 | 33 |
 
 - [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
   - [x] **MIN-2a. Stateless Wasm checking.** Guard descending linear stack frames. The 40-pair `do!` reports the physical stack limit in checked modes and a following call succeeds.
@@ -336,7 +337,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **MIN-6. `form` and `macro` typed slots.** [Derived declaration](findings/0027-forms.md) passed seven reauthored cases. The extra expansion frame precludes transparent replacement.
 - [x] **MIN-7. Typeclasses as elaboration.** [Explicit dictionaries](findings/0028-dictionaries.md) matched all six accepted T5–T6 fixtures. Five failed before translation. Manual dictionary choice can distinguish two vector instances.
 - [x] **MIN-8. Handlers.** [Implicit resumption](findings/0029-handlers.md): success continues once, typed failure skips the continuation. Replacing requests with calls loses request accounting.
-- [ ] **MIN-9. Reauthor an elaborator.** Move one piece of reusable elaboration or tooling, such as JSON Schema projection in `emit-json`, into Forma while the Blood compiler still builds alone and the empty-prelude path still works.
+- [x] **MIN-9. Reauthor an elaborator.** [OpenAPI response grouping](findings/0030-response-groups.md) moved from JavaScript into Forma. Generated client and schema bytes matched the original example.
 - [ ] **MIN-10. Synthesis.** Write `findings/core-size.md`: what moved, what could not, and the smallest core the evidence supports. Revise the thesis sentence at the top of this file to match.
 
 ### LIVE · Live Forma development
@@ -404,7 +405,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
-| Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons | Native persistent database integration, concurrent workers and deployment checks |
+| Native app delivery | 10 HTTP responses match native, Node and in-memory; 126 descriptor comparisons; [OpenAPI grouping in Forma](findings/0030-response-groups.md) | Native persistent database integration, concurrent workers and deployment checks |
 
 ## Completed
 

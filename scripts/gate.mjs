@@ -46,6 +46,8 @@ stage("Forma properties","./forma","test",...properties);
 stage("Text search and padding",node,"bench/text-search.mjs");
 stage("Binary64 decimal notation",node,"bench/decimal.mjs");
 stage("Expense import",node,"bench/expense-import.mjs");
+stage("OpenAPI response groups",node,"bench/response-groups.mjs");
+stage("OpenAPI generation",node,"bench/openapi.mjs","--projection-only");
 if (full) {
   stage("Three-target properties",node,"scripts/test.mjs",...properties);
   stage("Property shrinking",node,"bench/properties.mjs");
