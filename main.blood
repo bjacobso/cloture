@@ -6,6 +6,9 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     if configured is .Err(e) { std.sys.Stdio.eprintln(e.message); return 2 }
     let .Ok(limits) = configured else { return 2 }
     let budget = limits.clone()
+    if args.len() > 0 && args[0] == "test" {
+        return run_tests(args, limits)?
+    }
     if args.len() == 1 && args[0] == "emit-blood-library" {
         let bytes = std.sys.Stdio.read_all_bytes(16777216)?
         let .Ok(input) = try bytes.to_str() else { return 1 }
@@ -178,6 +181,79 @@ priv fn cli_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails 
     if !last.is_empty() { std.sys.Stdio.write_out("$last\n")? }
     if interactive { repl(Script { session, checker }, limits)? }
     0
+}
+
+@derive(std.Json)
+priv struct TestResult {
+    suite: str
+    name: str
+    site: str
+    passed: bool
+    expected: str
+    actual: str
+}
+
+@derive(std.Json)
+priv struct TestArtifact { format: str, value: Vec<TestResult> }
+
+priv fn suite_file(path: str, limits: Budget) -> Vec<TestResult> needs { std.sys.Fs } fails { Problem } {
+    let graph = Graph { source_budget: limits.clone() }
+    let session = Session {}
+    let checker = Checker {}
+    let _ = load_file(mut graph, mut session.nodes, path, true)?
+    let program = expand_forms(mut session, graph.roots, mut graph.source_budget)?
+    let checked = check_nodes(mut checker, mut session.nodes, program, mut graph.source_budget)?
+    let text = execute_artifact(mut session, checker, checked.steps, mut graph.source_budget)?
+    let .Ok(report) = try std.json.decode<TestArtifact>(text) else {
+        fail Problem { message: "$path: expected a vector of test results" }
+    }
+    if report.value.is_empty() { fail Problem { message: "$path: no expectations" } }
+    report.value
+}
+
+priv fn run_tests(args: Vec<str>, limits: Budget) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let suite: Option<str> = .None
+    let name: Option<str> = .None
+    let paths: Vec<str> = []
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "--suite" || arg == "--test" {
+            i += 1
+            if i == args.len() { std.sys.Stdio.eprintln("$arg requires a name"); return 2 }
+            if arg == "--suite" { suite = .Some(args[i].clone()) }
+            else { name = .Some(args[i].clone()) }
+        } else if arg.starts_with("--") {
+            std.sys.Stdio.eprintln("unknown test option $arg")
+            return 2
+        } else { paths.push(std.path.normalize(arg)) }
+        i += 1
+    }
+    if paths.is_empty() {
+        std.sys.Stdio.eprintln("usage: forma test [--suite NAME] [--test NAME] FILE ...")
+        return 2
+    }
+    let total: u64 = 0
+    let failed: u64 = 0
+    for path in paths {
+        let attempt = try suite_file(path, limits)
+        if attempt is .Err(e) { std.sys.Stdio.eprintln(e.message); return 1 }
+        if attempt is .Ok(rows) {
+            for row in rows {
+                if suite is .Some(s) && s != row.suite { continue }
+                if name is .Some(n) && n != row.name { continue }
+                total += 1
+                if !row.passed {
+                    failed += 1
+                    std.sys.Stdio.eprintln("${row.site}: FAIL ${row.suite} / ${row.name}: expected ${std.json.encode(row.expected)}, actual ${std.json.encode(row.actual)}")
+                }
+            }
+        }
+    }
+    if total == 0 { std.sys.Stdio.eprintln("no matching expectations"); return 1 }
+    let label = if total == 1 { "expectation" } else { "expectations" }
+    std.sys.Stdio.write_out("Interpreter: $total $label, $failed failed\n")?
+    if failed == 0 { 0 } else { 1 }
 }
 
 priv fn call_command(text: str, args: Vec<str>, mut budget: Budget) -> str fails { Problem } {

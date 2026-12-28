@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-2a · Interpreter test command
+
+`./forma test examples/tests/*.lisp` ran 34 expectations across three
+files. Each gets a fresh checked session and budget. `node bench/test-cli.mjs`
+exercises exact `--suite` and `--test` matches, a planted failure,
+a type error, invalid output, empty results and empty selections.
+Selectors filter the result data after evaluation.
+
 ## 2026-12-28 · TEST-1c · Domain suites
 
 `node bench/test-prelude.mjs` passed 34 checks including 20 journeys

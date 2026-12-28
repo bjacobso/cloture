@@ -205,6 +205,19 @@ dictionary still produces a located error. One helper may have up to
 after the ordinary gate has built the CLI and Wasm session. It lists each
 backend's unsupported cases and checks that two planted faults are caught.
 
+## Run Forma tests
+
+```sh
+./forma test examples/tests/*.lisp
+./forma test --suite expenses --test "team lunch" examples/tests/expenses.lisp
+```
+
+Each file runs in a fresh interpreter. The final expression must return
+a vector of [test results](examples/tests/smoke.lisp). Selectors match
+exact names after evaluation. Failed expectations show their source
+location and both values. Empty results and selections with no matches
+exit unsuccessfully.
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
