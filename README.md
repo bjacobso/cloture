@@ -241,6 +241,22 @@ bytes of `JSON.stringify(rows)` in order. Each input must match exactly
 one row. Use strings for integers outside JavaScript's safe range.
 `./forma test` alone fails on unresolved requests.
 
+### Seeded properties
+
+```sh
+node scripts/test.mjs examples/properties/*.lisp
+node bench/properties.mjs
+```
+
+Inside a `suite`, `(property "identity" [x gen-int] (= (+ x 0) x))`
+checks 1,000 draws with seed 42. Use `(property-seeded 73 "identity"
+[x gen-int] (= (+ x 0) x))` to choose a seed. A generator takes an
+index from 0 to 999 and returns a record with `value` and a string
+`display`. See [the point generator](examples/properties/data.lisp)
+for a user record. Put smaller cases first: the shrinker reports the
+lowest failing index. Multiple generators share a draw with a different
+permutation per binding; this samples a finite set of tuples.
+
 ## Verify the implementation
 
 `blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.

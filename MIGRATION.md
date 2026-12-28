@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · TEST-4 · Seeded properties
+
+`node scripts/test.mjs examples/properties/money.lisp examples/properties/sets.lisp`
+passed six laws with 1,000 draws each on all three targets. The data
+suite also exercises a user record and scalar, vector, optional and unit
+generators. `node bench/properties.mjs` reproduced the planted failure
+at seed 73 on every target, shrinking from index 73 to 5, `(3, -3)`.
+The [minimality claim](findings/tests-in-forma.md#property-search-and-shrinking)
+is relative to the generator's finite ordering.
+
 ## 2026-12-28 · TEST-3 · External references
 
 The [square suite](examples/references/squares.lisp) passed three

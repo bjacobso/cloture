@@ -73,6 +73,22 @@ The [examples](../examples/references/) use the same suite with a live
 function and a recorded table. The digest detects stale rows; the module
 itself must be trusted. This boundary uses JavaScript JSON numbers.
 
+## Property search and shrinking
+
+The draw at position `j` has index `(seed + 919*j) mod 1000`. Since
+919 and 1,000 are coprime, this visits every index once. A new seed
+changes the order, with the same finite coverage. Subsequent bindings
+use `(37*i + 1) mod 1000` on the preceding index. These tuples are
+correlated. The balanced search limits stack depth and stops at the
+first failure. Searching all lower indices in ascending order establishes
+minimality in the generator's ordering, even for nonmonotone predicates.
+
+`node bench/properties.mjs` plants `x < 3` for points `(x, -x)`.
+Seeds 73 and 91 fail at different first indices and both shrink to index
+5, `(3, -3)`. The earlier x values are 0, 1, -1, 2 and -2. The smallest
+failing absolute x is 3. The script parses the reported seed, replays
+the case and checks the same witness on all three targets.
+
 ```sh
 node scripts/gate.mjs
 node bench/independent.mjs

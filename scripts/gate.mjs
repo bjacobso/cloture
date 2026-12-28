@@ -39,7 +39,11 @@ stage("unchecked agreement", node, "bench/agreement.mjs");
 stage("Forma expectations",node,"bench/test-prelude.mjs");
 stage("Forma test CLI",node,"bench/test-cli.mjs");
 stage("Forma reference checks",node,"bench/test-references.mjs");
+const properties=["money","sets","data"].map(name=>`examples/properties/${name}.lisp`);
+stage("Forma properties","./forma","test",...properties);
 if (full) {
+  stage("Three-target properties",node,"scripts/test.mjs",...properties);
+  stage("Property shrinking",node,"bench/properties.mjs");
   stage("Forma live reference",node,"scripts/test.mjs","--references","examples/references/live.mjs","examples/references/squares.lisp");
   stage("Forma suites",node,"scripts/test.mjs","examples/tests/smoke.lisp","examples/tests/money-days.lisp","examples/tests/expenses.lisp");
   stage("Forma backend fault",node,"bench/test-targets.mjs");
