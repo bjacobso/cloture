@@ -1,5 +1,5 @@
 {
-  "version": "forma/2-draft.1",
+  "version": "forma/2.0",
   "cases": [
     {"id":"L2.local-scope","source":"(macro (m x) `(let [tmp 1] (+ tmp ~x)))\n(let [tmp 41] (m tmp))","expect":{"type":"Int","value":"42"}},
     {"id":"L2.lambda-scope","source":"(macro (m x) `((fn [tmp] (+ tmp ~x)) 1))\n(m tmp)","expect":{"phase":"check","code":"unbound","at":[2,4]}},

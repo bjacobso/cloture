@@ -1406,7 +1406,7 @@ if __name__ == "__main__":
     batch = json.load(sys.stdin)
     if batch["version"] == "forma-project/v1":
         results = [dict(id=c["id"], actual=project(c["bundle"])) for c in batch["cases"]]
-    elif batch["version"] in ("forma/2-draft.1", "forma-unchecked/v1"):
+    elif batch["version"] in ("forma/2.0", "forma/2-draft.1", "forma-unchecked/v1"):
         results = [dict(id=c["id"], actual=observe(c["source"], c.get("trace"),
                                                    batch["version"] == "forma-unchecked/v1")) for c in batch["cases"]]
     else:

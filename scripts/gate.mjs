@@ -33,6 +33,7 @@ stage("fixture coverage", node, "conformance/run.mjs", "--coverage");
 for (const target of ["native","wasm"])
   stage(`conformance ${target}`, node, "conformance/run.mjs", node, "conformance/blood.mjs", target);
 stage("conformance Python", node, "conformance/run.mjs", "python3", "conformance/reference.py");
+stage("edition compatibility",node,"conformance/edition.mjs");
 stage("core judgments", node, "bench/core-cases.mjs");
 stage("row signature instances",node,"bench/row-instances.mjs");
 stage("instance descent",node,"bench/instance-descent.mjs");

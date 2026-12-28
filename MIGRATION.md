@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · SPEC-7 · Forma 2.0
+
+The [edition review](findings/forma-2.0.md) accounts for every EV-8
+miss. `node scripts/gate.mjs` and `node bench/independent.mjs` passed
+270/270 under `forma/2.0`. Blood and Python accept draft clients and
+reject unknown versions. `node bench/first-contact.mjs` reproduced
+171/192 on the historical draft. No fresh clean-room trial is claimed.
+
 ## 2026-12-28 · SPEC-6 · Session boundaries
 
 `node conformance/boundaries.mjs` verified UTF-8 byte spans and columns,

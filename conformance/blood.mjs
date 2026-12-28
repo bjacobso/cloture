@@ -8,7 +8,8 @@ import {load} from "../bench/wasm.mjs";
 const {version,cases}=JSON.parse(readFileSync(0,"utf8"));
 const target=process.argv[2];
 const unchecked=version==="forma-unchecked/v1";
-if ((!unchecked && version!=="forma/2-draft.1") || !["native","wasm"].includes(target)) throw Error("Unsupported version or target");
+if ((!unchecked && !["forma/2-draft.1","forma/2.0"].includes(version)) ||
+    !["native","wasm"].includes(target)) throw Error("Unsupported version or target");
 const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!key.startsWith("FORMA_")));
 const wasm={};
 if (target==="wasm") {

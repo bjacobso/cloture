@@ -1,10 +1,16 @@
 # Forma v2 language specification
 
-**Draft identifier:** `forma/2-draft.1` · **Scope:** portable checked programs, one UTF-8 source, empty prelude, no host grants.
+**Frozen edition:** `forma/2.0` (2026-12-28) · **Scope:** portable checked programs, one UTF-8 source, empty prelude, no host grants.
 
 This is the language contract for implementers. [GOAL.md](GOAL.md) tracks delivery and [MIGRATION.md](MIGRATION.md) records implementation evidence. The examples in [conformance/cases.json](conformance/cases.json) have stable IDs prefixed by the rules below. The rules define behavior beyond those examples.
 
-**Must** means required for this draft. **May** means an implementation choice. An implementation may interpret, compile, cache or otherwise transform the program if its observable results are preserved. Extensions must be disabled when they change the meaning of a portable case.
+**Must** means required for this edition. **May** means an implementation choice. An implementation may interpret, compile, cache or otherwise transform the program if its observable results are preserved. Extensions must be disabled when they change the meaning of a portable case.
+
+The [edition review](findings/forma-2.0.md) accounts for all 21 first-contact
+discrepancies. The 27 checked rules stand alone. Qualify unchecked,
+project, host data, authority, revision and session boundary profiles
+separately. A checked pass implies no support for those profiles, native
+code generation, UI rendering, networking or resource limits.
 
 ## 1. Program model
 
@@ -624,18 +630,18 @@ body retain their own locations.
 `node conformance/run.mjs` runs both bundled adapters. `node conformance/run.mjs COMMAND [ARGS...]` invokes any compatible executable once, with a UTF-8 JSON request on stdin. The executable must return one JSON response on stdout and exit zero for a completed batch, including rejected programs. Infrastructure failures exit nonzero. Diagnostics for humans belong on stderr.
 
 ```json
-{"version":"forma/2-draft.1","cases":[{"id":"example","source":"(+ 20 22)"}]}
+{"version":"forma/2.0","cases":[{"id":"example","source":"(+ 20 22)"}]}
 ```
 
 ```json
-{"version":"forma/2-draft.1","implementation":"example","results":[{"id":"example","actual":{"type":"Int","value":"42"}}]}
+{"version":"forma/2.0","implementation":"example","results":[{"id":"example","actual":{"type":"Int","value":"42"}}]}
 ```
 
 Return exactly one result for each ID, in any order. Each `actual` is either `{type,value}` or `{phase,code,at}`. Values and types are **strings** to preserve exact integers and syntax. Use the S-expression spellings in this document, single spaces between elements, quoted strings with escaped control characters, `#<function>` for a closure and `#<effect>` for an action. Show both effect rows, sorting labels within each. An error such as `{"phase":"check","code":"unbound","at":[1,11]}` names a rule's phase and category plus its line and byte column. Fixtures with several potential failures specify the first required observation. Human wording, paths, stack traces and timing are excluded.
 
-The optional request field `trace: true` adds the L7 `trace` array to either result shape. Omit this array for ordinary cases. The [runner](conformance/run.mjs) sends no expected answers. The [Blood adapter](conformance/blood.mjs) translates local diagnostics to portable categories. A tested implementation must report its draft identifier, target and passing case count. Two builds of the same engine provide target coverage. Independent implementations must be tracked separately.
+The optional request field `trace: true` adds the L7 `trace` array to either result shape. Omit this array for ordinary cases. The [runner](conformance/run.mjs) sends no expected answers. The [Blood adapter](conformance/blood.mjs) translates local diagnostics to portable categories. A tested implementation must report its edition identifier, target and passing case count. Two builds of the same engine provide target coverage. Independent implementations must be tracked separately.
 
-`node conformance/run.mjs python3 conformance/reference.py` runs the entire draft against the independent Python interpreter. `node bench/independent.mjs` runs it from a temporary directory with only the interpreter file, reversed inputs, new case IDs and a line offset. The harness checks the shifted locations, including expansion traces. For a partial implementation, select complete rule groups with `--rules R1,B1` before the command. Report the selected fraction and excluded rules as subset coverage. An unfiltered run remains the gate for the whole draft.
+`node conformance/run.mjs python3 conformance/reference.py` runs the entire edition against the independent Python interpreter. `node bench/independent.mjs` runs it from a temporary directory with only the interpreter file, reversed inputs, new case IDs and a line offset. The harness checks the shifted locations, including expansion traces. For a partial implementation, select complete rule groups with `--rules R1,B1` before the command. Report the selected fraction and excluded rules as subset coverage. An unfiltered run remains the gate for the whole edition.
 
 ### Portable observations and diagnostic conventions
 
@@ -645,13 +651,13 @@ The following clarifications use the question numbers in the
 **Program and reader (1–9).** A successful test must supply a final
 expression. Empty and declaration-only successes have no portable
 observation (1). `trace` is a per-case flag, defaulting to false (2).
-Read failures precede static failures, which precede execution; the draft
+Read failures precede static failures, which precede execution; the edition
 does not impose a total order on independent static errors (3). Locate
 `read/unclosed` at the innermost unmatched opener (4). Other malformed
 reader inputs have no portable category unless specified by a rule (5).
 Decimal literals use ASCII digits, an optional leading minus and no leading
 plus. Leading zeroes are decimal; `+01` is a name (6). The literal itself
-must fit in `Int`; diagnostics for larger literals are outside this draft.
+must fit in `Int`; diagnostics for larger literals are outside this edition.
 N1 overflow applies to arithmetic results (7). A keyword is its own
 singleton type; print both as `:key` (8). Expand abbreviated quotation
 inside printed syntax, e.g. `''x` produces `(quote x)` (9).
@@ -713,4 +719,17 @@ after ordinary runtime diagnostics has no portable guarantee (35).
 
 ## 7. Evolution
 
-Every new rule needs positive cases and a rejection or boundary case where applicable. Preserve fixture IDs. Version incompatible semantics, protocol changes and changed expectations together. Optional additive fields may keep the current identifier if omitting them preserves the existing request and response shapes and meaning. For example, draft.1 adds `trace` only for cases explicitly requesting it. An adapter without this extension can still run ordinary cases; it cannot claim the L7 cases unless it supplies the requested traces. Record intentional v1 differences in [PORTING.md](PORTING.md). If a fixture conflicts with a rule, resolve the discrepancy explicitly before claiming conformance. The next profiles and evidence required to advance this draft are in [GOAL.md](GOAL.md).
+The checked version changes from `forma/2-draft.1` to `forma/2.0`.
+Echo the requested identifier exactly. Reject unsupported versions.
+Blood and Python also accept the draft identifier for old clients.
+All 270 checked expectations carry forward unchanged. The new identifier
+requires explicit adapter opt-in. A draft-only response fails a 2.0 run.
+
+Preserve IDs. Add positive and boundary cases for each new rule. Publish
+a new major identifier for incompatible semantics, changed observations
+(including locations and traces), or incompatible wire shapes. Version
+fixtures and adapters together. Use a minor edition for new compatible
+rules; editorial corrections and optional fields preserving existing
+requests and responses may retain the identifier. Record v1 differences
+in [PORTING.md](PORTING.md). Resolve conflicts between prose and fixtures
+explicitly before claiming conformance.

@@ -26,7 +26,7 @@ What does `display-name` need to know about a user? Just that `:name` exists. Th
 
 - **How small can the core stay?** The [reader](reader.blood), [type inference](infer.blood) and [evaluator](eval.blood) are written in Blood. The [libraries](preludes/) use those building blocks to define new vocabulary, from vector operations to borrowing rules.
 - **What can change while a program is running?** The [REPL](repl.blood) lets you replace a definition and compare the old and new results. The [browser workspace](experiments/web/README.md) applies the same idea to a running application with state.
-- **What should stay the same across hosts?** A program can run natively or in a browser through WebAssembly. The host controls external operations and resource limits. A [draft specification](SPEC.md), [shared examples](conformance/cases.json) and an [independent Python interpreter](conformance/reference.py) let us check which behavior is portable.
+- **What should stay the same across hosts?** A program can run natively or in a browser through WebAssembly. The host controls external operations and resource limits. The [Forma 2.0 specification](SPEC.md), [shared examples](conformance/cases.json) and an [independent Python interpreter](conformance/reference.py) let us check which behavior is portable.
 
 Cloture is experimental. The executable is called `forma`.
 
