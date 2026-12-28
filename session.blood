@@ -82,7 +82,10 @@ priv fn session_request(mut script: Script, req: SessionRequest, capacity: u64) 
     if req.op == "load" || req.op == "loadAsync" {
         return load_checked(mut script, req.name, req.source, mut budget, cancel)?
     }
-    if req.op != "call" && req.op != "callAsync" && req.op != "invokeAsync" {
+    if req.op == "debug" || req.op == "debugAsync" {
+        if req.source.is_empty() { fail Problem { message: "session: missing breakpoint" } }
+        budget.break_at = req.source.clone()
+    } else if req.op != "call" && req.op != "callAsync" && req.op != "invokeAsync" {
         fail Problem { message: "session: unknown operation" }
     }
     scratch(mut budget.temporary_bytes, req.args.len(), 32, "session", "argument decoding")?

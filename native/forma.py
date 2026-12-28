@@ -119,7 +119,8 @@ class Session:
 
     def __init__(self, *, physical_memory_bytes=None, **limits):
         self._defaults = _limits(_DEFAULTS, limits)
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._paused = False
         self._ceiling = physical_memory_bytes
         self._revision = (None, 0)
         if physical_memory_bytes is None:
@@ -159,6 +160,8 @@ class Session:
 
     def close(self):
         with self._lock:
+            if self._paused:
+                raise FormaError("close", "Session busy")
             self._dispose()
 
     def load(self, path, source, **limits):
@@ -183,18 +186,28 @@ class Session:
         return self._request("probe", path, source, [], limits)
 
     def call(self, name, args=(), **limits):
+        return self._call("call", name, args, "", None, limits)
+
+    def debug(self, name, args, at, on_pause, **limits):
+        if self._ceiling is not None:
+            raise ValueError("Debugging requires an in-process session")
+        if not isinstance(at, str) or not at or not callable(on_pause):
+            raise TypeError("Expected breakpoint location and pause callback")
+        return self._call("debug", name, args, at, on_pause, limits)
+
+    def _call(self, op, name, args, at, on_pause, limits):
         if not isinstance(args, (tuple, list)):
             raise TypeError("Expected argument list")
         tokens = []
         for item in args:
             _encode(item, tokens)
-        result = iter(json.loads(self._request("call", name, "", tokens, limits)))
+        result = iter(json.loads(self._request(op, name, at, tokens, limits, on_pause)))
         value = _decode(result)
         if next(result, None) is not None:
             raise ValueError("Trailing Forma data")
         return value
 
-    def _request(self, op, name, source, args, options):
+    def _request(self, op, name, source, args, options, on_pause=None):
         if not isinstance(name, str) or not name or not isinstance(source, str):
             raise TypeError("Expected a name and source text")
         limits = _limits(self._defaults, options)
@@ -207,6 +220,8 @@ class Session:
         reply, size = c.c_void_p(), c.c_size_t()
         # ctypes releases the GIL. Keep the lock until the borrowed reply is copied.
         with self._lock:
+            if self._paused:
+                raise FormaError(op, "Session busy")
             if self.disposed:
                 raise FormaError(op, "Session disposed")
             last, number = self._revision
@@ -215,6 +230,17 @@ class Session:
                 request["checkpoint"] = number
             message = json.dumps(request, ensure_ascii=False, separators=(",", ":")).encode()
             status = _lib.forma_v1_request(self._handle, message, len(message), c.byref(reply), c.byref(size))
+            if status == 7:
+                self._paused = True
+                try:
+                    key, (site, depth, bindings) = _decode(iter(json.loads(c.string_at(reply, size.value))))
+                    if key != "F#debug" or on_pause is None:
+                        raise FormaError(op, "Unexpected breakpoint")
+                    on_pause(dict(site=site, depth=depth, bindings=bindings))
+                finally:
+                    self._paused = False
+                    resume = b'["s","n"]'
+                    status = _lib.forma_v1_request(self._handle, resume, len(resume), c.byref(reply), c.byref(size))
             if status == 0 and op in ("load", "project", "revise", "reviseProject"):
                 self._revision = (op, number)
             if status == 3:

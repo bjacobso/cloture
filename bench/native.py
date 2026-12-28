@@ -211,6 +211,17 @@ class NativeSessions(unittest.TestCase):
             s.load("service", "(service Lookup (: read (-> Int (Effect Int)))) (define fetch [x] (Lookup.read x))")
             self.assertRaisesRegex(FormaError, "missing grant", s.call, "fetch", [1])
 
+    def test_close_suspended_worker(self):
+        with Session() as session:
+            session.load("test", "(define id [x] x)")
+            message = json.dumps(dict(op="debug", name="id", source="test:1:16",
+                                      args=["i42"], limits=[100, 0, 128, 4096, 128, 10, 128, 100])).encode()
+            reply, size = c.c_void_p(), c.c_size_t()
+            self.assertEqual(_lib.forma_v1_request(session._handle, message, len(message),
+                                                   c.byref(reply), c.byref(size)), 7)
+            self.assertIn("sF#debug", json.loads(c.string_at(reply, size.value)))
+        self.assertTrue(session.disposed)
+
     def test_abi_errors_and_lifetime(self):
         for _ in range(20):
             handle = c.c_void_p(_lib.forma_v1_open())

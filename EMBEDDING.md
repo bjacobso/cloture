@@ -43,6 +43,35 @@ the same optional limits as `load`. None enter the session recovery log.
 * `probe` checks and runs a submission on a temporary copy and returns the
   rendered result. Even successful definitions are discarded.
 
+### Pause a pure call
+
+Rebuild both engines and run `node bench/debug.mjs` for the task list
+example. `debug` runs a checked call with one breakpoint. Use an exact
+expression location (`path:line:column`), including the leading slash for
+bundle paths. Here `view` calls `matches` inside its filter callback:
+
+```js
+const view = await session.debug("view", [model], "/tasks.lisp:13:30",
+  async ({site, depth, bindings}) => {
+    console.log(site, depth, Object.fromEntries(bindings));
+    await waitForContinue(); // supplied by the debugger UI
+  });
+```
+
+In Python, `session.debug("view", [model], "/tasks.lisp:13:30", print)`
+uses a synchronous callback on the calling thread. It requires an
+in-process session. Returning from the callback resumes execution. In
+JavaScript the session waits for the returned promise. Avoid calling
+the same session from the callback. A missed breakpoint runs to completion.
+
+The snapshot contains evaluation depth and pairs of resolved names
+and printed values. Names retain their scope IDs to distinguish shadowed
+bindings. Only the first visit pauses. The snapshot is read-only with
+respect to the running program. Printing and transporting locals consume
+the call's budgets and may expose sensitive data to the debugger. Use a
+trusted host. The breakpoint is local to this request and never enters
+the recovery log.
+
 ### Persistent Wasm sessions · `forma-session/v1`
 
 Build with `node scripts/build-wasm.mjs` and test with `node bench/sessions.mjs`. The [JavaScript module](wasm/session.mjs) accepts Wasm bytes or a compiled `WebAssembly.Module`. Compile once and create a session per independent script environment:

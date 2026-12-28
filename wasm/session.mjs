@@ -11,6 +11,7 @@ const exhausted = Symbol("Wasm memory growth denied");
 // Outside the range of signed byte counts returned by write_result.
 const checkpoint = -2147483647;
 const service = -2147483645, maskedService = -2147483644;
+const paused = -2147483643;
 const yieldToHost = () => new Promise(resolve => setTimeout(resolve, 0));
 
 export class FormaError extends Error {
@@ -199,7 +200,7 @@ export async function createSession(bytes, defaults = {}) {
       return reply;
     }
     status = result;
-    if (status===service || status===maskedService)
+    if (status===service || status===maskedService || status===paused)
       pending={input:_in,capacity:_inLen,output:_out,length:_outLen};
     e.asyncify_start_unwind(stack);
     return 0;
@@ -352,14 +353,16 @@ export async function createSession(bytes, defaults = {}) {
     try {
       const {signal, message} = start(op, name, source, args, options, true);
       let hostError;
-      while (status === checkpoint || status === service || status === maskedService) {
+      while (status === checkpoint || status === service || status === maskedService || status === paused) {
         if (status!==checkpoint) {
           // Resume even on host errors: Blood must unwind the invocation
           // and may request a masked release before returning a diagnostic.
-          const active=status===service ? signal : undefined;
+          const active=status===maskedService ? undefined : signal;
           let size=0, cancelled=false;
           try {
             const [key,values]=decode(decoder.decode(new Uint8Array(memory.buffer,pending.output,pending.length)));
+            if ((status===paused)!==(op==="debug") || (status===paused && key!=="F#debug"))
+              throw new FormaError(op,"Unexpected debugger exchange");
             const handler=services?.get(key);
             if (!handler) throw new FormaError(op,`No provider for ${key}`);
             cancelled=active?.aborted;
@@ -410,6 +413,15 @@ export async function createSession(bytes, defaults = {}) {
     const events=entries.map(([operation,site,args,error,response])=>({operation,site,arguments:args,error,response}));
     return {error,value,events};
   }
+  async function debug(name,args,at,onPause,options) {
+    if (typeof onPause!=="function" || typeof at!=="string" || !at)
+      throw new TypeError("Expected breakpoint location and pause callback");
+    const stop=async ([site,depth,bindings])=>{
+      await onPause({site,depth,bindings});
+      return {value:null};
+    };
+    return requestAsync("debug",name,at,args,options,new Map([["F#debug",stop]]));
+  }
   return Object.freeze({
     version,
     physicalMemoryBytes: ceiling,
@@ -426,6 +438,7 @@ export async function createSession(bytes, defaults = {}) {
     call: (name, args = [], options) => request("call", name, "", args, options),
     loadAsync: (path, source, options) => requestAsync("load", path, source, [], options),
     callAsync: (name, args = [], options) => requestAsync("call", name, "", args, options),
+    debug,
     invokeAsync,
     dispose() {
       if (!e) return;

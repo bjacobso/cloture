@@ -96,6 +96,9 @@ priv fn calculate(at: str, op: forma.Direct, key: str, left: forma.Value, right:
 
 pub fn eval(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
              locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {
+    if !budget.break_at.is_empty() && budget.break_at == nodes[id].at {
+        forma.pause_at(nodes[id].at, locals, depth, mut budget)?
+    }
     if nodes[id].origin == 0 { return eval_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)? }
     let result = try eval_node(nodes, id, globals, locals, limit, depth, mut budget, cancel)
     match result {
@@ -106,6 +109,23 @@ pub fn eval(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
         }
     }
 }
+
+namespace forma
+
+pub fn pause_at(at: str, locals: Map<str, forma.Value>, depth: u64,
+                 mut budget: forma.Budget) needs { forma.Checkpoint } fails { forma.Problem } {
+    budget.break_at = ""
+    let values: Vec<forma.Data> = []
+    for key in locals.keys_view() {
+        let .Some(value) = locals.get_view(key) else { continue }
+        let w = forma.Writer {}
+        forma.write_value(mut w, mut budget, at, value)?
+        values.push(.Vector([.Text(key.clone()), .Text(w.text)]))
+    }
+    let _ = forma.Checkpoint.host_reply("F#debug", [.Text(at.clone()), .Int(depth.to_i64()), .Vector(values)], mut budget)?
+}
+
+namespace forma.evaluator
 
 priv fn eval_node(nodes: Vec<forma.Node>, id: u64, globals: Map<str, forma.Binding>,
                   locals: Map<str, forma.Value>, limit: u64, depth: u64, mut budget: forma.Budget, cancel: Atomic<bool>) -> forma.Value needs { forma.Checkpoint } fails { forma.Problem } {

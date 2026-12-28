@@ -58,6 +58,7 @@ if (full) {
   stage("CLI and Wasm budgets", node, "bench/budgets.mjs");
   stage("Wasm sessions", node, "bench/sessions.mjs");
   stage("native sessions", "python3", "bench/native.py");
+  stage("suspended local bindings",node,"bench/debug.mjs");
   stage("generator blind spots", "python3", "bench/fault-fixtures.py");
   stage("web", node, "experiments/web/verify.mjs");
   stage("desktop scene", "sh", "experiments/blood-ui/build.sh");

@@ -25,7 +25,8 @@ priv layer SessionCheckpoint(enabled: bool): Checkpoint needs { SessionHost } {
         budget.temporary_bytes = wire.temporary
         scratch(mut budget.temporary_bytes, 1048576, 1, key, "service reply buffer")?
         let bytes = std.Vec.zeroed_u8(1048576)
-        let status: i32 = if budget.masked { -2147483644 } else { -2147483645 }
+        let status: i32 = if key == "F#debug" { -2147483643 }
+            else if budget.masked { -2147483644 } else { -2147483645 }
         let size = SessionHost.exchange(mut bytes, std.bytes.of_str(wire.text), status).to_u64()
         if size == 0 { fail Problem { message: "$key: host service failed" } }
         if size == 1048577 { fail Problem { message: "$key: execution cancelled" } }
@@ -48,7 +49,7 @@ priv fn exchange_request(mut script: Script, input: [u8], capacity: u64) -> str 
     let .Ok(req) = try std.json.decode_bytes<SessionRequest>(input) else {
         fail Problem { message: "session: invalid request" }
     }
-    let interruptible = req.op == "loadAsync" || req.op == "callAsync" || req.op == "invokeAsync"
+    let interruptible = req.op == "loadAsync" || req.op == "callAsync" || req.op == "invokeAsync" || req.op == "debugAsync"
     let wasm = TARGET_IS_WASM
     if interruptible && !wasm { fail Problem { message: "session: unknown operation" } }
     // Tell the native host which messages change state, using the decoded

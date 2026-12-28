@@ -17,6 +17,7 @@ struct forma_v1_session {
     const uint8_t *request;
     size_t length;
     int32_t status;
+    size_t paused_size;
     uint8_t reply[FORMA_V1_CAPACITY];
 };
 
@@ -28,9 +29,17 @@ uint32_t forma_exchange_v1(uint8_t *input, size_t capacity, const uint8_t *outpu
                            size_t output_size, int32_t status) {
     forma_v1_session *s = current;
     if (status == -2147483646 || status == -2147483645) return 0;
-    size_t bytes = status < 0 ? (size_t)-(int64_t)status : (size_t)status;
+    size_t bytes = status == -2147483643 ? output_size :
+        (status < 0 ? (size_t)-(int64_t)status : (size_t)status);
     if (!s || bytes > output_size || bytes > sizeof s->reply) return 0;
     pthread_mutex_lock(&s->lock);
+    // Closing at a breakpoint resumes the interpreter with a failed
+    // reply. Do not wait for another request as that failure unwinds.
+    if (s->phase == STOPPING) {
+        pthread_mutex_unlock(&s->lock);
+        return 0;
+    }
+    s->paused_size = status == -2147483643 ? bytes : 0;
     memcpy(s->reply, output, bytes);
     s->status = status;
     s->phase = READY;
@@ -123,7 +132,11 @@ int32_t forma_v1_request(forma_v1_session *s, const uint8_t *input, size_t lengt
         pthread_cond_signal(&s->changed);
         while (s->phase == RUNNING) pthread_cond_wait(&s->changed, &s->lock);
         if (s->phase == READY) {
-            if (s->status == -1) {
+            if (s->paused_size) {
+                *reply = s->reply;
+                *reply_length = s->paused_size;
+                result = FORMA_V1_PAUSED;
+            } else if (s->status == -1) {
                 result = FORMA_V1_TOO_LARGE;
             } else {
                 *reply = s->reply;

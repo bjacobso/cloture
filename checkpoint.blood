@@ -1,6 +1,7 @@
 namespace forma
 
-// Only an explicitly authorized session invocation can use the host bridge.
+// Session invocations use granted services. A debug call can also yield
+// one read-only frame to its host on the reserved F#debug channel.
 pub service Checkpoint {
     fn cancelled() -> bool;
     fn host_reply(key: str, args: Vec<Data>, mut budget: Budget) -> Reply fails { Problem };

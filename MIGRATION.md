@@ -2,6 +2,18 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · LIVE-8 · Suspended local bindings
+
+Rebuild the Wasm and native session engines together with their adapters.
+`node bench/debug.mjs` stopped a task-list `view` at `/tasks.lisp:13:30`
+inside `matches`. Both engines exposed the search query `"rain"` and
+the first task, then returned the same three widgets as uninterrupted
+execution. Callback failure left both sessions usable. The Wasm check
+also aborts during the pause; `python3 bench/native.py` covers closing a
+suspended native worker. The [debug API](EMBEDDING.md#pause-a-pure-call)
+supports one exact expression site per pure call, printed locals and
+in-process native sessions. It does not expose caller frames or stepping.
+
 ## 2026-12-28 · MIN-10 · Core size
 
 Reran all nine [replacement experiments](findings/core-size.md) and

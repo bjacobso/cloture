@@ -11,6 +11,8 @@ pub struct Budget {
     priv versions: Vec<Version> = []
     // Set only for the isolated evaluator used by compute.
     priv syntax_site: str = ""
+    // One-shot, host-selected expression site for a pure session call.
+    priv break_at: str = ""
     // Runtime state for scoped acquisition and cleanup. Leave false on
     // entry. Blood requires public fields for external Budget literals.
     pub masked: bool = false
