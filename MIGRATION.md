@@ -2,6 +2,13 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · MIN-5 · Explicit absence
+
+`node bench/optional-library.mjs` matched six consumers on native and
+Wasm. `node bench/agreement.mjs` still reports two value differences
+and one missing field among 148 successful checked fixtures. Retain
+[contextual insertion and raw nullable values](findings/0026-optional.md).
+
 ## 2026-12-28 · MIN-4 · Direct-style transformation
 
 `node bench/direct-library.mjs` compared [recursive L5 lowering](findings/0025-direct.md)

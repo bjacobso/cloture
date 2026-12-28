@@ -104,5 +104,6 @@ if (full) {
   stage("sequencing macro",node,"bench/do-library.mjs");
   stage("resource macros",node,"bench/resource-library.mjs");
   stage("direct-style expansion",node,"bench/direct-library.mjs");
+  stage("explicit absence",node,"bench/optional-library.mjs");
   stage("evaluator negative control", node, "bench/fuzz.mjs", "--plant", "--count", "100");
 }

@@ -323,12 +323,13 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 | 2026-12-28 (MIN-2, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-3, retained) | 14,707 | 1,594 | 21 | 33 |
 | 2026-12-28 (MIN-4, retained) | 14,707 | 1,594 | 21 | 33 |
+| 2026-12-28 (MIN-5, retained) | 14,707 | 1,594 | 21 | 33 |
 
 - [x] **MIN-2. `do!`.** [Sequencing macro](findings/0023-sequencing.md) passed six small cases but exhausted expansion depth on twenty bindings.
   - [x] **MIN-2a. Stateless Wasm checking.** Guard descending linear stack frames. The 40-pair `do!` reports the physical stack limit in checked modes and a following call succeeds.
 - [x] **MIN-3. `with-resource`.** [Specialized catch and sequencing](findings/0024-resources.md) preserved E2 release order and typed precedence but skipped cleanup on a runtime diagnostic. Keep the scope operation.
 - [x] **MIN-4. `effect` and `await`.** [L5 transformation](findings/0025-direct.md) matched nine examples. The stock spelling lowers before macro expansion and rebuilt calls lose the authored operation site.
-- [ ] **MIN-5. `Optional` and `Nullable`.** Define `Optional` as an ordinary tagged type. The omitted-field rule in T3 is type-directed; decide with evidence from EV-2 whether it stays in the checker, becomes an explicit form, or goes.
+- [x] **MIN-5. `Optional` and `Nullable`.** [Explicit tagged values](findings/0026-optional.md) matched six consumers. Retain contextual conversion for T3 and use explicit constructors when erasure agreement matters.
 - [ ] **MIN-6. `form` and `macro` typed slots.** Express L1 `form` in terms of L2 `macro` plus a binding, or the reverse. One of them should be derived.
 - [ ] **MIN-7. Typeclasses as elaboration.** Elaborate T5–T6 dispatch to explicit dictionaries in the core. Compare with the current dispatch on the outer constructor: what programs does each accept, and what does each cost?
 - [ ] **MIN-8. Handlers.** State what `handle` needs from the core given that clauses resume exactly once. Compare with Koka, Effekt and Unison abilities and say what single resumption gives up and buys.
@@ -396,7 +397,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | V2 language draft | Native, Wasm, Python and relocated Python passed 232/232 across 27 rules. A1: 121 same, 2 different, 1 unchecked failure per Blood target. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled vector and record forks share storage; generated parent indices and four budget boundaries verified | Physical allocation profiles and longer-lived snapshots |
 | Execution budgets | [182 allowances](findings/0010-step-boundaries.md) across ten programs agreed on native, Wasm and standalone. Persistent sessions support wider cumulative allocations (LIVE-14). | Costs across releases remain implementation-defined |
-| Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), structural GADT refinement, existential packages, typed macros, [eight scope probes](findings/0021-hygiene.md), nested quasiquotation and expansion traces | Polymorphic row signature coverage, multi-parameter superclasses and higher kinds beyond unary constructors |
+| Types and macros | [6,000 row signature checks](findings/0019-rows.md), [207 instance tests](findings/0020-instance-descent.md), [six explicit absence cases](findings/0026-optional.md), typed macros and [eight scope probes](findings/0021-hygiene.md) | Polymorphic row signature coverage, multi-parameter superclasses and higher kinds beyond unary constructors |
 | V1 checker audit | 53 matching types + 34 matching rejection categories + 6 reviewed changes across 93 fixtures | Cover v1 suites outside this sample. |
 | Blood architecture | Structural type comparison, phase interface checks, structured diagnostics in embedding and LSP, tagged expression dispatch and standalone slots | Type grammar, binders and quoted syntax still use text. |
 | Library lending | Two rules and 3/3 journeys; 3/42 changed accounts for book limit 5 → 4, minimal example replayed on Wasm | Independent implementation comparison |
