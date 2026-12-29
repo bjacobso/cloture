@@ -22,7 +22,12 @@ jobs:
           echo '7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128  blood.tar.gz' | shasum -a 256 -c -
           mkdir sdk
           tar xzf blood.tar.gz -C sdk
-          brew install lld@21 binaryen
+          # Binaryen 134 --all-features can emit imports Node 24 rejects.
+          curl -fsSL --retry 3 -o binaryen.tar.gz https://github.com/WebAssembly/binaryen/releases/download/version_129/binaryen-version_129-arm64-macos.tar.gz
+          echo 'd1bb014775ca3002506712b81b4406d126ff6845e8b2f343bc2696a1a88b7117  binaryen.tar.gz' | shasum -a 256 -c -
+          tar xzf binaryen.tar.gz
+          echo "$PWD/binaryen-version_129/bin" >> "$GITHUB_PATH"
+          brew install lld@21
           # Blood also probes absolute tool paths ahead of PATH.
           cat > sdk/forma-cc <<'EOF'
           #!/bin/sh
@@ -42,6 +47,7 @@ jobs:
           "$BLOOD_CC" --version
           "$BLOOD_CC" --target=wasm32 --version
           "$BLOOD_WASM_LD" --version
+          wasm-opt --version
           node scripts/gate.mjs < /dev/null
       - name: Check README examples
         run: node bench/quick-start.mjs < /dev/null

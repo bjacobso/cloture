@@ -70,7 +70,7 @@ fixtures. The first-contact question remains open.
 ## Reproduce the comparisons
 
 Follow the [tool setup](../README.md#reproduce-the-lending-result) and
-install Node 24, Python 3, Binaryen and `wasm-ld` 21. Use a full Git
+install Node 24, Python 3, Binaryen 129 and `wasm-ld` 21. Use a full Git
 clone for the historical adapter, which reads fixtures from `121f243`.
 
 ```sh

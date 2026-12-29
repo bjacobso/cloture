@@ -27,7 +27,7 @@ or that other collections and dates behave the same way.
 
 **Reproduce.** Follow the [native quick start](../README.md#reproduce-the-lending-result)
 for the first two commands. For the optional cross-host checks, add
-Node.js 24, Python 3, Binaryen and `wasm-ld` 21 to `PATH`.
+Node.js 24, Python 3, Binaryen 129 and `wasm-ld` 21 to `PATH`.
 
 ```sh
 blood build

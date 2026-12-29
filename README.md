@@ -335,7 +335,7 @@ permutation per binding; this samples a finite set of tuples.
 
 ## Verify the implementation
 
-`blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen](https://github.com/WebAssembly/binaryen) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
+`blood test` runs the implementation tests. To compare the native and Wasm interpreters, install Node.js 24, `wasm-ld` 21 and [Binaryen 129](https://github.com/WebAssembly/binaryen/releases/tag/version_129) on your `PATH`. The independent reference interpreter uses Python 3 and its standard library.
 
 ```sh
 node scripts/gate.mjs

@@ -27,6 +27,8 @@ Apple Clang for native code. With LLVM 21, running `-Oz` before Asyncify
 failed on non-number locals. Reversing the passes cleared the build.
 The standard gate, `node bench/sessions.mjs`, native sessions, revision
 profile, web verification and lending replay passed locally.
+The runner's Binaryen 134 then produced an import kind rejected by
+Node 24 after assembly. Pin the verified Binaryen 129 release in CI.
 
 ## 2026-12-28 · WRITE-3 · Public quick start
 
