@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · WRITE-5 · Four research questions
+
+`findings/overview.md` summarizes RQ1–4. Repeated the standard gate,
+`node bench/agreement.mjs` (145/2/1), `node bench/revise-fuzz.mjs --seed 1 --count 1000`
+(5,000 matching edits, 797 rejected), web verification and snapshots.
+The current task workspace reused 56 definitions and rechecked two.
+`node bench/first-contact.mjs` reproduced 171/192 on the draft;
+`node bench/independent.mjs` passed 270/270 on the frozen edition.
+The latter run used an existing implementation.
+
 ## 2026-12-28 · WRITE-4 · Push verification
 
 Added a macOS 15 Actions job for `node scripts/gate.mjs` and

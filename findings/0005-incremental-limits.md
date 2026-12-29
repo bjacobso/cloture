@@ -1,7 +1,9 @@
 # Which definitions survive a live edit?
 
-Changing the task heading reused **29 definitions** and rechecked
-`view` and `ui-check`. Editing an imported fee function rechecked that
+Changing the task heading reused **56 definitions** in the current
+workspace (`node experiments/web/verify.mjs`). The original smaller
+workspace reused 29. Both rechecked `view` and `ui-check`.
+Editing an imported fee function rechecked that
 function and its caller while leaving an independent function alone.
 The full gate exercises both edits and compares the fee result with a
 fresh load on native and Wasm.

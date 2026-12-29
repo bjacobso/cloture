@@ -16,7 +16,7 @@
 | RQ7 · Can the tests be Forma too? | A testing library and one runner replace per-suite drivers, catch the same planted faults, and need no new primitive. | TEST |
 | RQ5 · Is it enough for a real program? | A complete application of about 1,000 lines can be written in Forma, with every missing capability supplied by a library or by a primitive whose need is shown. | APP |
 
-**Where we are.** The five live development milestones passed on 2026-12-24 (`8efb7ba` to `b7f7cc0`); see [Completed](#completed). They work on hand-written cases and narrow inputs. The next batch replaces hand-written confidence with generated evidence, writes the core down, and widens live editing past its current limits.
+**Where we are.** The [overview](findings/overview.md) summarizes the first four questions. The queue is complete through WRITE-5. [Needs a decision](#needs-a-decision) lists the remaining choices.
 
 ## The loop
 
@@ -374,7 +374,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **WRITE-1. Related work.** [Four comparisons](RELATED.md) link primary sources to CORE, MIN, EV and LIVE experiments.
 - [x] **WRITE-3. Reader's path.** [Native lending quick start](README.md#reproduce-the-lending-result) and REPL verified from a public shallow clone.
 - [x] **WRITE-4. Continuous integration.** [Push workflow](.github/workflows/gate.yml) runs EV-1 and the README check with the public macOS Blood 0.0.19 archive.
-- [ ] **WRITE-5. Overview draft.** After MIN-10: `findings/overview.md` answering the four research questions from the notes, with limitations stated as plainly as results.
+- [x] **WRITE-5. Overview draft.** [Four research questions](findings/overview.md) with evidence, limitations and reproduction commands.
 
 ### Needs a decision
 
@@ -384,13 +384,13 @@ The loop does not act on these. It may add evidence under an item.
 - **Backends.** Which of interpreter, Wasm and standalone compilation are first-class, and whether the v1 bytecode VM is retired.
 - **Old documents.** Whether `PORTING.md` and the v1 audit stay in this repository, since both need a checkout readers do not have.
 
-## Scorecard · 2026-12-24
+## Scorecard · 2026-12-28
 
 Each row measures a different obligation. There is no aggregate migration percentage.
 
 | Gate | Evidence | Remaining work |
 | --- | --- | --- |
-| Research context | [Four comparisons](RELATED.md) with language documentation and research papers | No cross-language performance comparison |
+| Research context | [Four comparisons](RELATED.md) and [answers to RQ1–4](findings/overview.md) | Lower bound, general migration and a fresh specification trial remain open |
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
 | Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage. [Hosted standard gate](https://github.com/bjacobso/cloture/actions/workflows/gate.yml) | Extended checks run locally |
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |

@@ -55,7 +55,7 @@ try {
   assert.match(await app.evaluate(":changes"), /rebuilt graph/);
   assert.equal(app.rows[0].label, "Today   1 / 1 complete");
   await app.apply(tasks.replace("Tasks   ", "New   "));
-  assert.match(await app.evaluate(":changes"), /reused graph; edited \/tasks.lisp; reused [1-9]\d*, rechecked 2: \["view","ui-check"\]/);
+  assert.match(await app.evaluate(":changes"), /reused graph; edited \/tasks.lisp; reused 56, rechecked 2: \["view","ui-check"\]/);
   assert.equal(app.rows[0].label, "New   1 / 1 complete");
   await app.move(-1);
   await app.move(-1);

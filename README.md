@@ -32,7 +32,9 @@ Cloture is experimental. The executable is called `forma`.
 
 ## Findings
 
-- [Which definitions survive a live edit?](findings/0005-incremental-limits.md) Changing the task heading rechecked two definitions and reused 29.
+Start with the [four research questions](findings/overview.md) or try an experiment:
+
+- [Which definitions survive a live edit?](findings/0005-incremental-limits.md) Changing the task heading rechecked two definitions and reused 56.
 - [What survives closing the workspace?](findings/0006-portable-workspaces.md) A fresh process restored the task list and reproduced the next event.
 - [Which borrowers notice a lower book limit?](findings/0007-lending-limits.md) Three of 42 decisions changed. The example replays the smallest changed account.
 
