@@ -7,11 +7,11 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
       - name: Install Blood 0.0.19 and Wasm tools
@@ -23,9 +23,15 @@ jobs:
           mkdir sdk
           tar xzf blood.tar.gz -C sdk
           brew install lld@21 binaryen
+          # Blood also probes absolute tool paths ahead of PATH.
+          echo "BLOOD_CC=/usr/bin/clang" >> "$GITHUB_ENV"
+          echo "BLOOD_WASM_LD=$(brew --prefix lld@21)/bin/wasm-ld" >> "$GITHUB_ENV"
           echo "$PWD/sdk" >> "$GITHUB_PATH"
           echo "$(brew --prefix lld@21)/bin" >> "$GITHUB_PATH"
       - name: Run EV-1
-        run: node scripts/gate.mjs < /dev/null
+        run: |
+          "$BLOOD_CC" --version
+          "$BLOOD_WASM_LD" --version
+          node scripts/gate.mjs < /dev/null
       - name: Check README examples
         run: node bench/quick-start.mjs < /dev/null

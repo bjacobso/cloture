@@ -11,6 +11,11 @@ A clean local clone passed both commands with 130 uncached Blood tests,
 zero lint findings and 270/270 on each checked target. The extended
 gate still runs separately.
 
+The first hosted build failed in `wasm-ld` with “input module has no
+datalayout”. Set `BLOOD_CC` to Apple Clang and `BLOOD_WASM_LD` to
+Homebrew LLD 21 explicitly. Homebrew Clang 21 produced SIMD values
+that Binaryen Asyncify could not process in a local session build.
+
 ## 2026-12-28 · WRITE-3 · Public quick start
 
 A clean shallow clone of `32e153a` built with Blood 0.0.19 on macOS.
