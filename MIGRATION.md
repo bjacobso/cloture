@@ -2,6 +2,12 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · WRITE-1 · Related work
+
+`RELATED.md` connects four design comparisons to the experiments.
+Checked the cited sources and local finding links. The comparisons
+describe semantics; they do not benchmark the other systems.
+
 ## 2026-12-28 · HOST-6 · Forma banner and window lifetime
 
 After `sh experiments/blood-ui/build.sh` and `node experiments/web/build-scene.mjs`,
