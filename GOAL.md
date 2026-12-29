@@ -373,7 +373,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 
 - [x] **WRITE-1. Related work.** [Four comparisons](RELATED.md) link primary sources to CORE, MIN, EV and LIVE experiments.
 - [x] **WRITE-3. Reader's path.** [Native lending quick start](README.md#reproduce-the-lending-result) and REPL verified from a public shallow clone.
-- [ ] **WRITE-4. Continuous integration.** Run EV-1 on push if Blood 0.0.19 can be installed on a hosted runner; otherwise document why and publish the gate's output with each finding.
+- [x] **WRITE-4. Continuous integration.** [Push workflow](.github/workflows/gate.yml) runs EV-1 and the README check with the public macOS Blood 0.0.19 archive.
 - [ ] **WRITE-5. Overview draft.** After MIN-10: `findings/overview.md` answering the four research questions from the notes, with limitations stated as plainly as results.
 
 ### Needs a decision
@@ -392,7 +392,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | --- | --- | --- |
 | Research context | [Four comparisons](RELATED.md) with language documentation and research papers | No cross-language performance comparison |
 | Two targets | Source-free evaluation matched 141 fixture values and previously 10,000 generated programs; six Blood libraries passed nine host tests; 83,525 money/date comparisons and 45 Effect goldens passed; 115/159 programs matched on both targets | JSON: 183 printer outputs and 12 errors matched on both targets. Effect supports imported recursive JSON, lending, text, days and money; generic dictionary exports remain unsupported |
-| Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage | Hosted CI |
+| Verification | `node scripts/gate.mjs --full` passed; both planted failures stopped at the intended stage. [Hosted standard gate](https://github.com/bjacobso/cloture/actions/workflows/gate.yml) | Extended checks run locally |
 | Tests in Forma | 34 checks, three reference cases and 11 properties agree on three targets. Three Wasm ports caught 11/20 faults, previously 10/20 | Structured displays in Effect; decimal report cost |
 | Expense desk | [981 Forma lines including libraries](findings/expense-desk.md); 20 journeys across five modes; both UIs restored reviews; three service hosts agreed; 10,000 seeded lines at 2,934 native and 1,233 Wasm lines/s | 67 seeded lines per call; file storage lacks crash recovery |
 | Reproducibility | Three README findings rerun from a fresh clone; [quick start](bench/quick-start.mjs), standard gate and lending replay repeated at `32e153a` | Verify on additional platforms |

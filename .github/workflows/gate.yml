@@ -1,0 +1,31 @@
+name: Forma gate
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install Blood 0.0.19 and Wasm tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          test "$(uname -m)" = arm64
+          curl -fsSL --retry 3 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.19/blood-0.0.19-macos-arm64.tar.gz
+          echo '7cbb55dae59d7224e2d1fb1c6a204a4d360105c258f7a8a0e463637ced922128  blood.tar.gz' | shasum -a 256 -c -
+          mkdir sdk
+          tar xzf blood.tar.gz -C sdk
+          brew install lld@21 binaryen
+          echo "$PWD/sdk" >> "$GITHUB_PATH"
+          echo "$(brew --prefix lld@21)/bin" >> "$GITHUB_PATH"
+      - name: Run EV-1
+        run: node scripts/gate.mjs < /dev/null
+      - name: Check README examples
+        run: node bench/quick-start.mjs < /dev/null

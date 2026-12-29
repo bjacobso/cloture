@@ -339,6 +339,11 @@ permutation per binding; this samples a finite set of tuples.
 node scripts/gate.mjs
 ```
 
+[GitHub Actions](https://github.com/bjacobso/cloture/actions/workflows/gate.yml)
+runs this standard gate and `node bench/quick-start.mjs` on pushes
+using an Apple Silicon macOS runner. The [workflow](.github/workflows/gate.yml)
+pins the Blood SDK archive by checksum.
+
 The gate builds the CLI and Wasm artifacts, runs Blood tests and lint,
 then checks native, Wasm and Python conformance. It stops at the first
 failure. Use `BLOOD=blood node scripts/gate.mjs --full` to include native and Wasm

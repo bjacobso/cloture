@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · WRITE-4 · Push verification
+
+Added a macOS 15 Actions job for `node scripts/gate.mjs` and
+`node bench/quick-start.mjs`. Downloaded the public Apple Silicon SDK,
+verified the release checksum and extracted it into a temporary directory.
+A clean local clone passed both commands with 130 uncached Blood tests,
+zero lint findings and 270/270 on each checked target. The extended
+gate still runs separately.
+
 ## 2026-12-28 · WRITE-3 · Public quick start
 
 A clean shallow clone of `32e153a` built with Blood 0.0.19 on macOS.
