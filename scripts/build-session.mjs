@@ -20,8 +20,10 @@ execFileSync("wasm-metadce", [raw, "--all-features", "-f", "build/session.graph.
   "-o", "build/session.trimmed.wasm"]);
 const asyncified = "build/session.async.wasm";
 const target = "build/forma-session-v1.wasm";
-execFileSync("wasm-opt", ["build/session.trimmed.wasm", "--all-features", "--disable-tail-call", "-Oz",
-  "--asyncify", "--pass-arg=asyncify-imports@env.forma_exchange_v1", "-o", asyncified]);
+// Optimize after Asyncify: inlining first can leave SIMD locals live
+// across suspension points on LLVM 21, which Asyncify cannot spill.
+execFileSync("wasm-opt", ["build/session.trimmed.wasm", "--all-features", "--disable-tail-call",
+  "--asyncify", "--pass-arg=asyncify-imports@env.forma_exchange_v1", "-Oz", "-o", asyncified]);
 boundMemory(asyncified, target);
 assert.deepEqual(WebAssembly.Module.imports(moduleOf(target)).map(x => `${x.module}.${x.name}:${x.kind}`).sort(),
   ["env.forma_exchange_v1:function", "env.forma_grow_v1:function", "env.memory:memory"]);

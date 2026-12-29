@@ -21,10 +21,12 @@ A clean local clone passed both commands with 130 uncached Blood tests,
 zero lint findings and 270/270 on each checked target. The extended
 gate still runs separately.
 
-The first hosted build failed in `wasm-ld` with “input module has no
-datalayout”. Set `BLOOD_CC` to Apple Clang and `BLOOD_WASM_LD` to
-Homebrew LLD 21 explicitly. Homebrew Clang 21 produced SIMD values
-that Binaryen Asyncify could not process in a local session build.
+The hosted runner's Apple Clang 17 failed to link Wasm with LLD 21
+(`input module has no datalayout`). Use Homebrew LLVM 21 for Wasm and
+Apple Clang for native code. With LLVM 21, running `-Oz` before Asyncify
+failed on non-number locals. Reversing the passes cleared the build.
+The standard gate, `node bench/sessions.mjs`, native sessions, revision
+profile, web verification and lending replay passed locally.
 
 ## 2026-12-28 · WRITE-3 · Public quick start
 
