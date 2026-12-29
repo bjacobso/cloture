@@ -36,6 +36,26 @@ Cloture is experimental. The executable is called `forma`.
 - [What survives closing the workspace?](findings/0006-portable-workspaces.md) A fresh process restored the task list and reproduced the next event.
 - [Which borrowers notice a lower book limit?](findings/0007-lending-limits.md) Three of 42 decisions changed. The example replays the smallest changed account.
 
+### Reproduce the lending result
+
+Install the [Blood 0.0.19 SDK](https://github.com/anomalyco/blood/releases/tag/v0.0.19)
+for your platform. Keep the extracted directory together and add the
+directory containing `blood` to `PATH`. On Apple Silicon use macOS 15+
+and Xcode Command Line Tools. On Linux use Clang 16+ and glibc 2.27+.
+
+```sh
+git clone --depth 1 https://github.com/bjacobso/cloture.git
+cd cloture
+blood build
+./forma emit-json examples/lending-explore.lisp
+```
+
+Look for `"checked":42` and `"changed":3` inside `value`. The first
+changed borrower has four books, no overdue loans and a request on day
+zero. The old policy approves a loan due on day 21; the new policy
+returns `limit`. The [finding](findings/0007-lending-limits.md) explains
+the sample and how to replay it in WebAssembly.
+
 ## Start a REPL
 
 Install [Blood 0.0.19](https://github.com/anomalyco/blood/releases/tag/v0.0.19), put `blood` on your `PATH`, and run these commands from the repository root:

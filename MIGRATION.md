@@ -2,6 +2,14 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · WRITE-3 · Public quick start
+
+A clean shallow clone of `32e153a` built with Blood 0.0.19 on macOS.
+The REPL compared 12 with 14. Native lending found three changes out of
+42, and the standard gate and Wasm replay passed. `node bench/quick-start.mjs`
+checks the README transcript and witness after `blood build`. Native
+reproduction needs neither a Wasm toolchain nor the full gate.
+
 ## 2026-12-28 · WRITE-1 · Related work
 
 `RELATED.md` connects four design comparisons to the experiments.

@@ -25,8 +25,14 @@ depends on the listed bounds and ordering. The hosts share the same
 decision code. Agreement gives no assurance that the policy is desirable
 or that other collections and dates behave the same way.
 
+**Reproduce.** Follow the [native quick start](../README.md#reproduce-the-lending-result)
+for the first two commands. For the optional cross-host checks, add
+Node.js 24, Python 3, Binaryen and `wasm-ld` 21 to `PATH`.
+
 ```sh
-node scripts/gate.mjs --full
+blood build
 ./forma emit-json examples/lending-explore.lisp
+node scripts/gate.mjs
 node bench/lending.mjs
+node bench/lending-independent.mjs
 ```
