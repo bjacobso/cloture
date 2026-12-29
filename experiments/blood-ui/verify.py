@@ -25,6 +25,18 @@ def capture(name, app, *actions):
 
 
 start = capture("start", tasks)
+highlight = out / "highlight.lisp"
+highlight.write_text(tasks.read_text().replace('(heading "count"', '(banner "count"'))
+layout = capture("banner", tasks, "--trace-window", "--rects", "--reload", highlight,
+                 "--rects", "--tap", "book")
+tops = [float(line.split("|")[3]) for line in layout.splitlines() if line.startswith("rect|Search tasks|")]
+assert len(tops) == 2 and tops[1] - tops[0] == 22, layout
+assert "Tasks   2 / 3 complete" in layout and layout.count("window-open-after-close|false") == 1, layout
+aborted = subprocess.run([root / "build/forma-ui", ui / "ui.lisp", tasks, "--trace-window",
+                          "--invalid", "x", "--headless-render", out / "abort.png", "--frames", "3"],
+                         stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20)
+assert aborted.returncode == 2 and aborted.stderr.count("window-open-after-close|false") == 1, aborted
+print("Banner moved search 22 points; tap and window closure on normal and error exits passed")
 assert "Tasks   1 / 3 complete" in start and "call|call sam||true" in start, start
 search = ["--tap", "search", "--type", "rainx", "--key", "backspace"]
 after = capture("after", tasks, *search, "--dump", "--tap", "book")

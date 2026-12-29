@@ -62,8 +62,10 @@ Failed updates or malformed views never commit a new model.
 
 Use trusted local programs. Script calls receive no service grants. The host
 reads files and owns window and input resources. Calls and source checks run
-synchronously. Layout and styling are fixed, there is no scrolling, and
-state compatibility checks validate concrete data, not business meaning.
+synchronously. Forma controls row order in a scrolling column. Replace
+`(heading "count" label)` with `(banner "count" label)` to reserve 48
+points instead of 26 and select a larger font, padding and background.
+The scene defines the two styles. State checks validate concrete data only.
 
 ## Verify
 
@@ -75,5 +77,7 @@ The macOS shell renders through Metal to `build/blood-ui/out/`. Tests route
 pointer down/up through measured scene rectangles, commit text and send
 Backspace. They check model-derived rows, PNG generation, changed handlers,
 failed edits, incompatible state, explicit reset and a real file replacement.
-The PNGs are for inspection; there is no pixel golden. Desktop interaction,
-other platforms and resource leak behavior remain unverified.
+The banner shifts the search field by 22 points on both hosts. The desktop
+test taps a task after the shift and checks `Window.is_open()` after
+deferred close on success and early error. This verifies handle lifetime;
+GPU allocations and physical input devices remain unmeasured.

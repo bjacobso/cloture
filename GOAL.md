@@ -367,7 +367,7 @@ Each item moves one feature out of Blood into a Forma library, or shows why it c
 - [x] **HOST-3.** [SQLite contacts](HOSTS.md#sqlite-contacts-executable) packages the Wasm session into one Node 24 executable script. Verified grants, create, pair rollback, restart, read-back and two migration versions.
 - [x] **HOST-4.** [Structured origins](CORE-FORMAT.md#origin-representation) pass source IDs through generation and store typed macro locations. The wire format still renders strings.
 - [x] **HOST-5.** [Independent Python policy](bench/lending-reference.py) matched native and Wasm on 126 decisions and three journeys.
-- [ ] **HOST-6.** Stretch: Forma-controlled layout and styling, desktop interaction and resource lifetime verification.
+- [x] **HOST-6.** [Forma banners](experiments/blood-ui/README.md#verify) changed layout on desktop and web. Verified desktop input and window closure on success and error.
 
 ### WRITE · Making it legible
 
@@ -399,7 +399,7 @@ Each row measures a different obligation. There is no aggregate migration percen
 | Generated agreement | EV-4: 10,000 programs (7/20); [EV-5](findings/0008-checked-failures.md): 10,000 triples (7/20). [EV-10](findings/0012-generators.md): fractions measure faults caught at 100 draws per suite, 13/20 combined. EV-7: 51 standalone binaries outside the audit; four additional division cases | More result types; rules without generators |
 | Generated features | Tagged and indexed match: 10,000 (5/20); classes: 10,000 (6/20); templates: 10,000 (6/20); actions: 10,000 (5/20) | [Unreached rule clauses](findings/generator-reach.md) |
 | Live development | 33 shared cases, 16 deletion subsets, 24 permutations and [5,000 generated edits](findings/0002-generated-revisions.md) (12/20); 10,000 alternating edits under 32 MiB per engine; [two locals inspected on both engines](EMBEDDING.md#pause-a-pure-call) | Full check every 30 edits; one breakpoint per pure call; isolated native debugging unavailable |
-| Libraries and UI | Twelve sequence checks, 38 text checks and 1,460 Unicode lowercase mappings; matching rectangles, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing |
+| Libraries and UI | Twelve sequence checks, 38 text checks and 1,460 Unicode lowercase mappings; matching rectangles, 22-point banner shift, window closure, Chrome accessibility tree, Tab order, IME protocol and 19 scrolling tasks at two widths | Physical screen-reader testing and GPU leak checks |
 | Workspace migration | V3 restores [counter](conformance/counter.workspace.json), lending and review against checked initializer types. Live and saved task upgrades, rollback, undo and redo passed | Migration edges support one task schema transition with identical dependencies |
 | [Forma 2.0](findings/forma-2.0.md) | Native, Wasm, Python and relocated Python passed 270/270 across 27 rules. Unchecked v1: 168/168; project v1: 15/15 on three targets. [Session boundaries](SPEC.md#session-boundary-profile) passed on Wasm. [First contact](findings/0009-first-contact.md): 171/192 on the earlier draft | Imported macros and types are outside project v1. Repeat the independent experiment after clarification. |
 | Persistent collections | Interpreter and compiled forks share storage. [32 retained forks](bench/allocations.py) used 9,551,872 mapped bytes for vectors and 20,070,400 for records | Includes checker and session costs. A 48-field run exhausted 128 MiB. |

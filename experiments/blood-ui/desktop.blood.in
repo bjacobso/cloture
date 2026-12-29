@@ -97,12 +97,15 @@ priv fn ui_draw(app: Desktop, mut v: ui.View<UiMsg>) {
     let t = ui.Theme.light()
     let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(24.0) })
     let title = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+    let banner = v.style(ui.Style { color: .Some(t.text), bg: .Some(t.surface), radius: 8.0,
+        pad: ui.Insets.all(8.0), font: ui.Font.sized(24.0, ui.FACE_SEMIBOLD) })
     let input = v.style(ui.Style { bg: .Some(t.surface), color: .Some(t.text), radius: 8.0,
         border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(8.0) })
     v.scroll("root", ui.Box { w: .Fill, h: .Fill, gap: 12.0, style: root }) { mut v =>
         if !app.error.is_empty() { v.text("diagnostic", app.error, ui.StyleId.none()) }
         for row in app.widgets {
-            if row.kind == "heading" { v.text_box(row.key, row.label, .Fill, .Fixed(26.0), title) }
+            if row.kind == "heading" && row.active { v.text_box(row.key, row.label, .Fill, .Fixed(48.0), banner) }
+            else if row.kind == "heading" { v.text_box(row.key, row.label, .Fill, .Fixed(26.0), title) }
             else if row.kind == "field" {
                 v.field(row.key, row.label, row.value, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: input }, |move text| .Edit(move text))
             } else {
@@ -168,14 +171,20 @@ priv fn desktop_resume(mut app: Desktop, text: str) fails { Problem } {
     app.widgets = rows
 }
 
+priv fn release_window(mut sh: ui.Window, trace: bool) needs { ui.WindowHost, std.sys.Stdio } {
+    sh.close()
+    if trace { std.sys.Stdio.eprintln("window-open-after-close|${sh.is_open()}") }
+}
+
 priv fn run_ui(mut app: Desktop, args: Vec<str>, prelude: Libraries, move source: str) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
     let sh = ui.Window.open(400.0, 320.0, "Forma", .Light, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2 }
-    defer sh.close()
+    let trace = args.len() > 2 && args[2] == "--trace-window"
+    defer release_window(mut sh, trace)
     let scene = ui.Scene.new<UiMsg>(400.0, 320.0)
     let ev = std.buf.filled<ui.engine.HostEvent>(16, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
     let text = ui.OutlineText { advance: 8.5 }
-    let i = 2u64
+    let i = if trace { 3u64 } else { 2u64 }
     let watch = false
     let save = ""
     loop {

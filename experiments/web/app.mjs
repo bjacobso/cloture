@@ -74,7 +74,10 @@ function render(paint=true) {
         node.append(box, document.createElement("span"));
       } else node.setAttribute("aria-live", "polite");
     }
-    if (kind === "heading") node.textContent = label;
+    if (kind === "heading") {
+      node.textContent = label;
+      node.style.cssText = active ? "height:48px;padding:8px;font-size:24px;background:#eef2f6;color:#182330;border-radius:8px;box-sizing:border-box" : "";
+    }
     if (kind === "field") {
       node.setAttribute("aria-label", label);
       node.placeholder = label;

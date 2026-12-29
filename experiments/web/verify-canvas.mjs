@@ -51,6 +51,17 @@ try {
     return [node.ariaLabel,box.left-root.left,box.top-root.top,box.width,box.height];
   })),native);
   await check("Tasks   1 / 3 complete");
+  const original = await page.inputValue("#source");
+  const fieldTop = () => page.locator("#access input").first().evaluate(node =>
+    node.getBoundingClientRect().top-node.parentNode.getBoundingClientRect().top);
+  const top = await fieldTop();
+  await page.fill("#source",original.replace('(heading "count"', '(banner "count"'));
+  await page.click("#apply");
+  await page.waitForFunction(() => !document.querySelector("#apply").disabled);
+  assert.equal(await fieldTop(),top+22);
+  await page.click("#undo");
+  await page.waitForFunction(() => !document.querySelector("#apply").disabled);
+  assert.equal(await fieldTop(),top);
   const cdp = await page.context().newCDPSession(page);
   async function controls() {
     const {nodes} = await cdp.send("Accessibility.getFullAXTree");

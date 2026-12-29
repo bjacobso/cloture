@@ -2,6 +2,15 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-28 · HOST-6 · Forma banner and window lifetime
+
+After `sh experiments/blood-ui/build.sh` and `node experiments/web/build-scene.mjs`,
+`python3 experiments/blood-ui/verify.py` and `node experiments/web/verify-canvas.mjs --serve`
+measured the same 22-point shift. Desktop taps reached the relocated
+task. The native window handle closed on normal and error paths.
+The experiment covers two heading styles in one column and does not
+measure GPU memory.
+
 ## 2026-12-28 · HOST-5 · Lending comparison
 
 `node bench/lending-independent.mjs` compared an isolated Python policy
