@@ -39,6 +39,10 @@ task. The native window handle closed on normal and error paths.
 The experiment covers two heading styles in one column and does not
 measure GPU memory.
 
+The initial prelude addition invalidated the v3 counter dependency
+fingerprint. Moved `banner` into application code. `node conformance/revisions.mjs`
+restored the unchanged snapshot and both hosts retained the 22-point shift.
+
 ## 2026-12-28 · HOST-5 · Lending comparison
 
 `node bench/lending-independent.mjs` compared an isolated Python policy

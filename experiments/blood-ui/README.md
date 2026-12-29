@@ -62,7 +62,9 @@ Failed updates or malformed views never commit a new model.
 
 Use trusted local programs. Script calls receive no service grants. The host
 reads files and owns window and input resources. Calls and source checks run
-synchronously. Forma controls row order in a scrolling column. Replace
+synchronously. Forma controls row order in a scrolling column. Define
+`(define banner [key label] (assoc (heading key label) :active true))`
+in the application before `view`. Replace
 `(heading "count" label)` with `(banner "count" label)` to reserve 48
 points instead of 26 and select a larger font, padding and background.
 The scene defines the two styles. State checks validate concrete data only.

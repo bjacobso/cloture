@@ -55,7 +55,8 @@ try {
   const fieldTop = () => page.locator("#access input").first().evaluate(node =>
     node.getBoundingClientRect().top-node.parentNode.getBoundingClientRect().top);
   const top = await fieldTop();
-  await page.fill("#source",original.replace('(heading "count"', '(banner "count"'));
+  await page.fill("#source",'(define banner [key label] (assoc (heading key label) :active true))\n'
+    +original.replace('(heading "count"', '(banner "count"'));
   await page.click("#apply");
   await page.waitForFunction(() => !document.querySelector("#apply").disabled);
   assert.equal(await fieldTop(),top+22);

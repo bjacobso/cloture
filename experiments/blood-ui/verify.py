@@ -26,7 +26,8 @@ def capture(name, app, *actions):
 
 start = capture("start", tasks)
 highlight = out / "highlight.lisp"
-highlight.write_text(tasks.read_text().replace('(heading "count"', '(banner "count"'))
+highlight.write_text('(define banner [key label] (assoc (heading key label) :active true))\n'
+                     + tasks.read_text().replace('(heading "count"', '(banner "count"'))
 layout = capture("banner", tasks, "--trace-window", "--rects", "--reload", highlight,
                  "--rects", "--tap", "book")
 tops = [float(line.split("|")[3]) for line in layout.splitlines() if line.startswith("rect|Search tasks|")]

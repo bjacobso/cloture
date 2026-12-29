@@ -7,10 +7,6 @@
 (define heading [key label]
   {:kind "heading" :key key :label label :value "" :active false})
 
-; A highlighted heading reserves extra vertical space above the next row.
-(signature banner (-> String String Widget))
-(define banner [key label] (assoc (heading key label) :active true))
-
 (signature field (-> String String String Widget))
 (define field [key hint value]
   {:kind "field" :key key :label hint :value value :active false})
