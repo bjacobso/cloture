@@ -24,6 +24,8 @@
 
 > Read `GOAL.md` and the latest evidence in `MIGRATION.md`. Take the first unchecked item in “Current mission”, top to bottom, unless I name an item ID; when it is complete, do the same in “Next mission”. Follow “Each iteration” exactly. When the item is checked off, continue with the next one. When the mission is complete, continue into “Later” in track order. Do not stop to ask about routine implementation decisions. If an item is blocked, record the blocker under it and move to the next unblocked item. Stop only when the queue is empty, every remaining item is blocked, or an item under “Needs a decision” is the only way forward. Preserve the original Forma checkout.
 
+> Close stdin for non-interactive commands and their children (`< /dev/null` or `stdin: ignore`). Pass deliberate payloads as finite input and enable non-interactive options on tools that prompt. Use short timeouts except for gates and long builds, with a 60-minute maximum per command. After 15 silent minutes check for a wait on input before continuing. Investigate timeouts before retrying.
+
 **Each iteration:**
 
 1. **Baseline.** Run the gate before changing anything. If it fails, fixing it is the iteration.

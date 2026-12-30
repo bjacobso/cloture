@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
+import {spawnSync} from "../scripts/child.mjs";
 import {writeFileSync} from "node:fs";
 import {compiled} from "./standalone.mjs";
 

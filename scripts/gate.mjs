@@ -1,4 +1,4 @@
-import {spawnSync} from "node:child_process";
+import {spawnSync} from "./child.mjs";
 import {fileURLToPath} from "node:url";
 import {features} from "../bench/programs.mjs";
 
@@ -13,7 +13,9 @@ const blood = process.env.BLOOD || "blood";
 const node = process.execPath;
 
 function stage(name, command, ...args) {
-  const run = spawnSync(command, args, {cwd, encoding:"utf8", maxBuffer:16 << 20});
+  console.log(`RUN ${name}`);
+  const run = spawnSync(command, args, {cwd, encoding:"utf8", maxBuffer:16 << 20,
+    stdio:["ignore","pipe","pipe"],timeout:3600000});
   if (run.error || run.status !== 0) {
     console.error(`FAIL ${name}`);
     console.error(run.error?.message || run.signal || `${run.stdout}${run.stderr}`.trim());
@@ -23,6 +25,7 @@ function stage(name, command, ...args) {
   console.log(`PASS ${name}${summary ? ` — ${summary}` : ""}`);
 }
 
+stage("non-interactive children", node, "bench/child.mjs");
 stage("build CLI", blood, "build");
 stage("build Wasm", node, "scripts/build-wasm.mjs");
 if (full) stage("build native session", node, "scripts/build-native.mjs");

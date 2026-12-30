@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {createSession} from "../wasm/session.mjs";
@@ -50,7 +50,7 @@ report("Node",elapsed);
 writeFileSync(`${cwd}/main.blood`,template.replace("PLAIN","engine.assess(input)")
   .replace("METERED","engine.assess_with_limits(input, .Some(engine.Limits {}))"));
 const exe=resolve(cwd,"measure");
-execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
+execFileSync(blood,["build","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
 const journeys=JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/journeys.lisp"])).value;
 const reference=JSON.parse(execFileSync("./forma",["emit-json","examples/expenses/run.lisp"])).value;
 assert.ok(journeys.some(j=>!j.input.lines.length));

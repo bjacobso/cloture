@@ -1,6 +1,6 @@
 // Reproduce the historical EV-8 experiment even after adding new fixtures.
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {isDeepStrictEqual} from "node:util";
 import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";

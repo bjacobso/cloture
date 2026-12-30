@@ -1,5 +1,5 @@
 // macOS sampling of just the local benchmark subprocess, never a running host.
-import {spawn,execFileSync} from "node:child_process";
+import {spawn,execFileSync} from "../scripts/child.mjs";
 import {resolve} from "node:path";
 import {readFileSync} from "node:fs";
 import {once} from "node:events";
@@ -8,11 +8,11 @@ import {batch} from "../examples/expenses/batch.mjs";
 const input=JSON.stringify({inputs:batch(100000).inputs,metered:false});
 const compiler=process.env.BLOOD??"blood", blood=compiler.includes("/")?resolve(compiler):compiler;
 const cwd=resolve("build/library-loop"), exe=resolve(cwd,"profile");
-execFileSync(blood,["build","--symbols","-o",exe],{cwd,stdio:"inherit"});
+execFileSync(blood,["build","--symbols","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
 const child=spawn(exe,[],{stdio:["pipe","ignore","inherit"]});
 const finished=once(child,"exit");
 const sample=spawn("/usr/bin/sample",[String(child.pid),"2","1","-file","build/library-loop/sample.txt"],
-  {stdio:"inherit"});
+  {stdio:["ignore","inherit","inherit"]});
 child.stdin.end(input);
 const [[status],[sampleStatus]]=await Promise.all([finished,once(sample,"exit")]);
 if(status||sampleStatus) throw Error(`host ${status}, sample ${sampleStatus}`);

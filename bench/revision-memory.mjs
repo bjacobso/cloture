@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {readFileSync} from "node:fs";
 import {createSession} from "../wasm/session.mjs";
 import {Workspace} from "../experiments/web/live.mjs";

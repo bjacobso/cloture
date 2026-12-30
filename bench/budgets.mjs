@@ -1,7 +1,7 @@
 // Run after blood build and node scripts/build-wasm.mjs.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "../scripts/child.mjs";
 import { load } from "./wasm.mjs";
 
 const consoleProgram = readFileSync("examples/console.lisp", "utf8");

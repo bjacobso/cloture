@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "./child.mjs";
 import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 
@@ -29,7 +29,7 @@ export function buildEngine(target, args) {
         '#!/bin/sh\nexec "$FORMA_WASM_LD" "$@" -z stack-size=8388608 --import-memory --export-memory --initial-memory=9437184\n', {mode:0o755});
     }
     execFileSync(blood.includes("/") ? resolve(blood) : blood,
-      ["build", "forma.session_v1", ...args], {cwd:dir, env, stdio:"inherit"});
+      ["build", "forma.session_v1", ...args], {cwd:dir, env, stdio:["ignore","inherit","inherit"]});
   } finally {
     rmSync(dir, {recursive:true, force:true});
   }

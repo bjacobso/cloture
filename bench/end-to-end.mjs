@@ -2,7 +2,7 @@
 // blood test (which exercises the matching host record/replay scenario).
 import { strict as assert } from "node:assert";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "../scripts/child.mjs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 

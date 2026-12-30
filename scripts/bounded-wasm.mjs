@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "./child.mjs";
 import assert from "node:assert/strict";
 
 // Instrument after optimization and Asyncify. A failed memory.grow normally

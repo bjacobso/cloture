@@ -1,6 +1,6 @@
 // Compile each program in an isolated package. No generated source is added
 // to the interpreter's Blood package, even when a compiler invocation fails.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "../scripts/child.mjs";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";

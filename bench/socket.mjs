@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync,spawn,spawnSync} from "node:child_process";
+import {execFileSync,spawn,spawnSync} from "../scripts/child.mjs";
 import {channel} from "node:diagnostics_channel";
 import {once} from "node:events";
 import {mkdtempSync,rmSync,writeFileSync} from "node:fs";

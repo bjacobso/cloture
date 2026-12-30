@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -55,7 +55,7 @@ if attempt${i} is .Ok(r) { std.sys.Stdio.write_out(std.json.encode(r))?; std.sys
   }
   writeFileSync(`${cwd}/main.blood`,main+"0\n}\n");
   const exe=resolve(temp,`host${index}`);
-  execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
+  execFileSync(blood,["build","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
   const values=execFileSync(exe,{encoding:"utf8"}).trimEnd().split("\n").map(x=>JSON.parse(x));
   assert.equal(entries.length,values.length);
   entries.forEach((c,i)=>compare("Blood",c,values[i]));
@@ -154,8 +154,8 @@ try{
   const both=[...observed.values()].filter(set=>set.size===2).length;
   console.log(`${cases.length} programs: Blood ${compiled.length-1}, Effect ${modules.length-1}, both ${both}; both mutations caught`);
   if(!process.argv.includes("--programs-only")){
-    execFileSync(process.execPath,["scripts/build-native.mjs"],{stdio:"inherit"});
-    execFileSync(process.execPath,["bench/blood-library.mjs","--parity"],{stdio:"inherit"});
+    execFileSync(process.execPath,["scripts/build-native.mjs"],{stdio:["ignore","inherit","inherit"]});
+    execFileSync(process.execPath,["bench/blood-library.mjs","--parity"],{stdio:["ignore","inherit","inherit"]});
   }
 }finally{
   rmSync(temp,{recursive:true,force:true});

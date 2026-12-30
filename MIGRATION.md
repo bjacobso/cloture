@@ -2,6 +2,16 @@
 
 Selected experiments in implementing Forma in Blood. See [GOAL.md](GOAL.md) for the current roadmap and [SPEC.md](SPEC.md) for the language rules.
 
+## 2026-12-30 · Non-interactive builds and tests
+
+The standard gate passed with stdin closed: 130 Blood tests (five cached),
+zero lint findings, 270/270 fixtures each on native, Wasm and Python, and
+148 source-free fixtures. `node bench/child.mjs` gives the parent a pending
+request and checks that a synchronous child sees EOF, the parent retains
+the request, explicit payloads arrive and fd 3 remains usable. Interactive
+protocols retain their own pipes. `node bench/independent.mjs` also passed
+all 270 relocated fixtures. This run did not include `--full`.
+
 ## 2026-12-28 · WRITE-5 · Four research questions
 
 `findings/overview.md` summarizes RQ1–4. Repeated the standard gate,

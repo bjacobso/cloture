@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdtempSync,writeFileSync,rmSync,readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import assert from "node:assert/strict";
@@ -106,10 +106,10 @@ try{
   writeFileSync(`${cwd}/text_tests.blood`,"namespace compiled\n"+textTests());
   writeFileSync(`${cwd}/oracle.blood`,await lendingOracle());
   writeFileSync(`${cwd}/parity.blood`,readFileSync("bench/blood-parity.blood.in"));
-  for(const op of ["check","test"]) execFileSync(compiler,[op],{cwd,stdio:"inherit"});
+  for(const op of ["check","test"]) execFileSync(compiler,[op],{cwd,stdio:["ignore","inherit","inherit"]});
   if(process.argv.includes("--parity")){
     const exe=resolve(dir,"parity");
-    execFileSync(compiler,["build","-o",exe],{cwd,stdio:"inherit"});
-    execFileSync("python3",["bench/money-days.py",exe],{stdio:"inherit"});
+    execFileSync(compiler,["build","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
+    execFileSync("python3",["bench/money-days.py",exe],{stdio:["ignore","inherit","inherit"]});
   }
 }finally{rmSync(dir,{recursive:true,force:true});}

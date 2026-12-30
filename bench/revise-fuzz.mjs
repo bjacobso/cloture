@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
+import {spawnSync} from "../scripts/child.mjs";
 import {readFileSync} from "node:fs";
 import {parseArgs} from "node:util";
 import {createSession, FormaError} from "../wasm/session.mjs";

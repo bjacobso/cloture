@@ -1,4 +1,4 @@
-import {execFileSync,spawnSync} from "node:child_process";
+import {execFileSync,spawnSync} from "../../scripts/child.mjs";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync,mkdirSync} from "node:fs";
 import {fileURLToPath,pathToFileURL} from "node:url";
 import {join} from "node:path";

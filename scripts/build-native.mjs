@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "./child.mjs";
 import {resolve} from "node:path";
 import {existsSync} from "node:fs";
 import {buildEngine} from "./session-engine.mjs";
@@ -12,7 +12,7 @@ execFileSync(process.env.CC ?? "cc", ["-std=c11", "-Wall", "-Wextra", "-Werror",
   "-fPIC", "-Ibuild", "native/session.c", "native/isolated.c", archive, "-lm",
   ...(mac ? ["-dynamiclib", "-Wl,-exported_symbol,_forma_v1_*"] :
     ["-shared", "-ldl", "-Wl,--exclude-libs,ALL", "-Wl,-z,defs"]),
-  "-o", output], {stdio:"inherit"});
+  "-o", output], {stdio:["ignore","inherit","inherit"]});
 console.log(output);
 // Scope allocator redirection to the isolated worker's copy of Blood.
 const prefix = mac ? "_" : "";
@@ -24,7 +24,7 @@ const objcopy = mac ? ["/opt/homebrew", "/usr/local"]
 execFileSync(process.env.OBJCOPY ?? objcopy, [
   ...symbols.flatMap(name => ["--redefine-sym", `${prefix}${name}=${prefix}bounded_${name}`]),
   archive, bounded,
-], {stdio:"inherit"});
+], {stdio:["ignore","inherit","inherit"]});
 const refs = new Set(execFileSync("nm", ["-u", bounded], {encoding:"utf8", maxBuffer:16*1024*1024})
   .split("\n").map(line => line.trim().split(/\s+/).at(-1)));
 for (const name of [...symbols, "aligned_alloc", "memalign", "mmap64", "reallocarray", "valloc", "sbrk"]) {
@@ -33,4 +33,4 @@ for (const name of [...symbols, "aligned_alloc", "memalign", "mmap64", "realloca
 if (!refs.has(prefix + "bounded_malloc")) throw new Error("Missing bounded Blood allocator");
 execFileSync(process.env.CC ?? "cc", ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-pthread",
   "-Ibuild", "native/worker.c", bounded, "-lm", ...(mac ? [] : ["-ldl"]), "-o", "build/forma-worker-v1"],
-  {stdio:"inherit"});
+  {stdio:["ignore","inherit","inherit"]});

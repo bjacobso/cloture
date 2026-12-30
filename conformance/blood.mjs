@@ -42,7 +42,7 @@ const dir=mkdtempSync(join(tmpdir(),"forma-spec-"));
 const path=join(dir,"input.lisp");
 function invoke(op,source) {
   if (target==="wasm") return wasm[op](source);
-  const p=spawnSync(fileURLToPath(new URL("../forma",import.meta.url)),op==="eval"?[path]:[op,path],{encoding:"utf8",timeout:5000,env});
+  const p=spawnSync(fileURLToPath(new URL("../forma",import.meta.url)),op==="eval"?[path]:[op,path],{stdio:["ignore","pipe","pipe"],encoding:"utf8",timeout:5000,env});
   if (p.error || ![0,1].includes(p.status)) throw p.error??Error(`CLI failure ${p.signal??p.status}`);
   if (p.status) throw Error(p.stderr.trimEnd());
   return p.stdout.trimEnd();

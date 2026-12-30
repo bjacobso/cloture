@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdirSync,readFileSync,renameSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -37,7 +37,7 @@ write(`${pkg}/index.ts`,await moduleText(doc,true));
 check([`${pkg}/index.ts`]);
 const tsc=(...args)=>execFileSync(`${base}/node_modules/.bin/tsc`,[
   "--strict","--exactOptionalPropertyTypes","--skipLibCheck","--target","ES2023",
-  "--module","NodeNext","--noEmitOnError",...args],{cwd:pkg,stdio:"inherit"});
+  "--module","NodeNext","--noEmitOnError",...args],{cwd:pkg,stdio:["ignore","inherit","inherit"]});
 tsc("--declaration","index.ts");
 // Keep the source available for inspection without shadowing index.d.ts.
 renameSync(`${pkg}/index.ts`,`${pkg}/generated.ts`);
@@ -64,7 +64,7 @@ write(`${host}/main.blood`,read("bench/json-call.blood.in")
   .replace("INPUT_TYPE",`Vec<engine.${row}>`).replace("FUNCTION","engine.report"));
 write(`${host}/package.blood`,'Package {\n    name: "compiled"\n    version: "0.1.0"\n    entry: "compiled.main"\n}\n');
 const exe=resolve(host,"observe");
-execFileSync(blood,["build","-o",exe],{cwd:host,stdio:"inherit"});
+execFileSync(blood,["build","-o",exe],{cwd:host,stdio:["ignore","inherit","inherit"]});
 const run=input=>JSON.parse(execFileSync(exe,{input:JSON.stringify(input),encoding:"utf8"}));
 assert.deepEqual(run(cases),reference);
 assert.deepEqual(run(changed),failure);

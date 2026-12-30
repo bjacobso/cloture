@@ -1,4 +1,4 @@
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "./child.mjs";
 import {readFileSync, writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {gzipSync} from "node:zlib";

@@ -1,4 +1,4 @@
-import {spawnSync} from "node:child_process";
+import {spawnSync} from "../scripts/child.mjs";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync} from "node:fs";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";

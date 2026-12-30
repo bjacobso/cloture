@@ -1,6 +1,6 @@
 // Exercise the actual emitted representation in a disposable Blood package.
 // Output parity alone would also pass with full copies on every update.
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdtempSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
@@ -51,5 +51,5 @@ test "compiled record edits share their root across compaction" {
     assert access(mut budget, "test", right, keyword(":x"))? is .Int(z) && z == 2
 }
 `);
-  execFileSync(blood,["test"],{cwd:pkg,stdio:"inherit"});
+  execFileSync(blood,["test"],{cwd:pkg,stdio:["ignore","inherit","inherit"]});
 } finally { rmSync(root,{recursive:true,force:true}); }

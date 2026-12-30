@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync, spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "../scripts/child.mjs";
 import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
   symlinkSync, truncateSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";

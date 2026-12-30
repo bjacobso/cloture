@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {coreGraph} from "./core-graph.mjs";
-import {execFileSync,spawnSync} from "node:child_process";
+import {execFileSync,spawnSync} from "../scripts/child.mjs";
 import {readFileSync,mkdtempSync,writeFileSync,rmSync} from "node:fs";
 import Ajv from "../build/core-tools/node_modules/ajv/dist/ajv.js";
 

@@ -1,5 +1,5 @@
 // Optional migration audit. Read the pinned git objects, never the working tree.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "../scripts/child.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { load } from "./wasm.mjs";
 import assert from "node:assert/strict";

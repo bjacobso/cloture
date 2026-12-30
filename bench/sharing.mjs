@@ -1,6 +1,6 @@
 // Optional argument: a pre-sharing forma executable built with the same flags.
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {load} from "./wasm.mjs";
 import {tmpdir} from "node:os";

@@ -1,6 +1,6 @@
 // Run real negative controls without modifying the working tree.
 import assert from "node:assert/strict";
-import {spawnSync} from "node:child_process";
+import {spawnSync} from "../scripts/child.mjs";
 import {cpSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";

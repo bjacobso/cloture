@@ -1,7 +1,7 @@
 // Mutate only the private native library. Wasm and Python remain clean.
 import {cpSync,mkdirSync,readFileSync,writeFileSync,readdirSync,symlinkSync,mkdtempSync} from "node:fs";
 import {resolve} from "node:path";
-import {execFileSync,spawnSync} from "node:child_process";
+import {execFileSync,spawnSync} from "../scripts/child.mjs";
 import assert from "node:assert/strict";
 import {features} from "./programs.mjs";
 

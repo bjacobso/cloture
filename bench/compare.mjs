@@ -1,5 +1,5 @@
 // Run from the Cloture root. Only the benchmark needs a Forma v1 checkout.
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "../scripts/child.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gzipSync, brotliCompressSync } from "node:zlib";
 import { resolve } from "node:path";

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync as run} from "node:child_process";
+import {execFileSync as run} from "../scripts/child.mjs";
 import {mkdirSync,readFileSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {createSession} from "../wasm/session.mjs";
@@ -49,6 +49,6 @@ pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     0
 }`);
 const compiler=process.env.BLOOD??"blood";
-run(compiler.includes("/")?resolve(compiler):compiler,["build","-o",exe],{cwd,stdio:"inherit"});
+run(compiler.includes("/")?resolve(compiler):compiler,["build","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
 assert.deepEqual(inputs.map(input=>run(exe,{input,encoding:"utf8"})),expected);
 console.log(`Unicode 16: all ${changed} changed scalars and 15 context probes passed on Wasm, Blood and Effect`);

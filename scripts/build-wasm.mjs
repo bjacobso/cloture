@@ -1,6 +1,6 @@
 // Blood 0.0.19 retains all @export roots regardless of selected entry.
 // Keep only the exports used by the adapter for each delivery target.
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./child.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
@@ -11,7 +11,7 @@ mkdirSync("build", {recursive: true});
 const raw = "build/forma-all.wasm";
 execFileSync(process.env.BLOOD ?? "blood", [
   "build", "forma.wasm_api", "--target", "wasm32", "--emit", "cdylib", "-o", raw,
-], {stdio: "inherit"});
+], {stdio: ["ignore","inherit","inherit"]});
 const exportsOf = bytes => WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(x => x.name);
 const original = readFileSync(raw);
 const names = exportsOf(original);

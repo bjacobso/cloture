@@ -2,7 +2,7 @@
 // fixture files or stable case names. Moving all input by one line must
 // move every reported source position by exactly one line as well.
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {copyFileSync,mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";

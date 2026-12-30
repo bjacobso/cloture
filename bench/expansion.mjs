@@ -1,7 +1,7 @@
 // Compare the public expansion endpoints, including their different outputs:
 // v1 builds a located AST, v2 serializes expansion frames.
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {readFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {load} from "./wasm.mjs";

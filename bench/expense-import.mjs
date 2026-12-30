@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {withSuite} from "./wasm-suite.mjs";
 
 const read = path => readFileSync(path,"utf8");

@@ -1,7 +1,7 @@
 // Compare the two example listeners using the same compiled application.
 // Run separately from build/test jobs. RSS is the idle listener only.
 import assert from "node:assert/strict";
-import {execFileSync,spawn} from "node:child_process";
+import {execFileSync,spawn} from "../scripts/child.mjs";
 import {randomBytes} from "node:crypto";
 import {once} from "node:events";
 import {mkdtempSync,rmSync} from "node:fs";

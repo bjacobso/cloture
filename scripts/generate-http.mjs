@@ -1,5 +1,5 @@
 // Usage: node scripts/generate-http.mjs MANIFEST NEW_DIRECTORY
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "./child.mjs";
 import {mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";

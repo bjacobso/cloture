@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync} from "../scripts/child.mjs";
 import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {resolve} from "node:path";
 import {pathToFileURL} from "node:url";
@@ -115,7 +115,7 @@ try{
   writeFileSync(`${cwd}/json.blood`,library(core));
   writeFileSync(`${cwd}/main.blood`,readFileSync("bench/json.blood.in"));
   const exe=resolve(dir,"probe");
-  execFileSync(blood,["build","-o",exe],{cwd,stdio:"inherit"});
+  execFileSync(blood,["build","-o",exe],{cwd,stdio:["ignore","inherit","inherit"]});
   const output=execFileSync(exe,{encoding:"utf8",input:JSON.stringify([longText,JSON.stringify(wideKeys),...inputs]),timeout:30000});
   const [long,ordered,...rows]=output.trimEnd().split("\n");
   assert.equal(long,quoted);
